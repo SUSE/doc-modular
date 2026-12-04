@@ -34,26 +34,37 @@
   <section xml:id="ha-dlm-what-is-shared-cluster-resources">
     <title>Shared resources and cluster resources</title>
     <para>
-      Clarify meaning of shared resources and cluster resources
+      This article refers to both <emphasis>shared resources</emphasis> and
+      <emphasis>cluster resources</emphasis>. In the context of &dlm;, these terms
+      are defined as follows:
     </para>
-    <!-- Gemini:
-     In the context of a Distributed Lock Manager (DLM), a resource (or shared resource) is a generalized entity across cluster nodes whose concurrent access must be synchronized and controlled to maintain consistency and prevent data corruption.
-A lock resource does not have to be a physical item; rather, it is an abstract identifier that can represent different levels of physical or logical objects depending on the application’s design
-It is helpful to distinguish between two related concepts in high-availability clustering:
-    A DLM lock resource is the data entity or object (file, record, metadata block) being locked to serialize access.
-    A HA cluster resource refers to a service, daemon, or virtual IP managed by the cluster stack.
-     -->
+    <itemizedlist>
+      <listitem>
+        <para>
+          A <emphasis>shared resource</emphasis> is an entity that all the cluster nodes can
+          access concurrently.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          A <emphasis>cluster resource</emphasis> is an application or service managed by a
+          resource agent.
+        </para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      So, for example, a &gfs; file system is a <emphasis>shared</emphasis> resource that can be
+      managed as a <emphasis>cluster</emphasis> resource by the <literal>Filesystem</literal>
+      resource agent.
+    </para>
   </section>
   <section xml:id="ha-dlm-what-is-communication-protocols">
     <title>Protocols for &dlm; communication</title>
     <para>
       To avoid single points of failure, redundant communication paths are important for &dlm;
       communication. If you can't use network bonding, we highly recommend defining a redundant
-      communication channel (a second ring) in &corosync;.
-    </para>
-    <para>
-      &dlm; communicates through port 21064 using either the TCP or SCTP protocol, depending on the
-      configuration in <filename>/etc/corosync/corosync.conf</filename>:
+      communication channel (a second ring) in &corosync;. &dlm; communicates through port 21064 using either the TCP or SCTP protocol, depending on the &corosync;
+      configuration:
     </para>
     <itemizedlist>
       <listitem>
@@ -66,7 +77,7 @@ It is helpful to distinguish between two related concepts in high-availability c
       <listitem>
       <para>
         If <guimenu>rrp_mode</guimenu> is set to <literal>passive</literal> and a second
-        communication ring is configured correctly in <filename>/etc/corosync/corosync.conf</filename>,
+        communication ring is configured in &corosync;,
         &dlm; automatically uses SCTP. In this case, &dlm; messaging has the redundancy capability
         provided by SCTP.
       </para>
@@ -74,15 +85,90 @@ It is helpful to distinguish between two related concepts in high-availability c
     </itemizedlist>
   </section>
   <section xml:id="ha-dlm-what-is-independent-vs-group-resource">
-    <title>Group vs independent &dlm;</title>
+    <title>&dlm; configuration options</title>
     <para>
-      As &gfs;, &clustermd;, and &clvm; (lvmlockd) all use &dlm;, it is enough to configure one resource for &dlm;. As the &dlm; resource runs on all nodes in the cluster it is configured as a clone resource.
-   </para>
-   <para>
-      Configure &dlm; with a group when: you only need to add one storage resource along with &dlm;, so the group won't create any dependency; or to use with &clvm; whether it's one or multiple VGs, because <systemitem>lvmlockd</systemitem> can go in the group with &dlm;.
-   </para>
-   <para>
-      However, if you need to keep the resources that use &dlm; independent from one another (such as multiple &gfs; mount points), use separate colocation and order constraints instead of a group. In this case, configure &dlm; using xref linkend=pro-dlm-multiple-resources
-   </para>
+      &gfs;, &clvm; and &clustermd; all use &dlm;. You only need to configure one cluster resource
+      for &dlm;, even if the cluster includes multiple &dlm;-dependent resources. How to configure
+      the &dlm; cluster resource depends on your setup:
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term>Adding &dlm; and its dependent resources to a cloned group</term>
+        <listitem>
+          <para>
+            Create a cluster resource for &dlm;, add it to a group, then clone the group.
+            You can then add &dlm;-dependent resources to the cloned group later. The group has
+            internal colocation and order constraints, so this simplifies the configuration
+            because you don't need to create clones and constraints for every resource.
+            Use this configuration for simple setups with only one &dlm;-dependent resource,
+            or when multiple resources depend on one another in a hierarchy. For example:
+          </para>
+          <itemizedlist spacing="compact">
+            <listitem>
+              <para>
+                (&dlm; &#x2192; &gfs;)
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                (&dlm; &#x2192; &clustermd;)
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                (&dlm; &#x2192; lvmlockd &#x2192; VG)
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                (&dlm; &#x2192; lvmlockd &#x2192; VG &#x2192; &gfs;)
+              </para>
+            </listitem>
+          </itemizedlist>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Cloning &dlm; and its dependent resources directly</term>
+        <listitem>
+          <para>
+            Create a cluster resource for &dlm; and clone it directly. You must then clone each
+            &dlm;-dependent resource and add colocation and order constraints to connect them to
+            the &dlm; clone. Use this configuration to avoid creating dependency between the
+            resources that use &dlm;, so that they can start, stop or fail individually.
+            For example:
+          </para>
+          <itemizedlist spacing="compact">
+            <listitem>
+              <para>
+                &dlm; + multiple &gfs; mount points
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                &dlm; + multiple &clustermd; devices
+              </para>
+            </listitem>
+          </itemizedlist>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Combining a cloned group and independent constraints</term>
+        <listitem>
+          <para>
+            Create a cluster resource for &dlm;, add it to a group, then clone the group.
+            Add some &dlm;-dependent resources to the group, but create clones and constraints
+            for other &dlm;-dependent resources that must remain independent from one another.
+            For example:
+          </para>
+          <itemizedlist spacing="compact">
+            <listitem>
+              <para>
+                (&dlm; &#x2192; lvmlockd) + multiple VGs
+              </para>
+            </listitem>
+          </itemizedlist>
+        </listitem>
+      </varlistentry>
+    </variablelist>
   </section>
 </topic>
