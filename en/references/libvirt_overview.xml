@@ -1,0 +1,276 @@
+<?xml version="1.0"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="libvirt-overview"
+      role="reference" xml:lang="en"
+       xmlns="http://docbook.org/ns/docbook" version="5.2"
+       xmlns:its="http://www.w3.org/2005/11/its"
+       xmlns:xi="http://www.w3.org/2001/XInclude"
+       xmlns:xlink="http://www.w3.org/1999/xlink"
+       xmlns:trans="http://docbook.org/ns/transclusion">
+  <title>&libvirt; daemons</title>
+  <info>
+    <dm:docmanager xmlns:dm="urn:x-suse:ns:docmanager">
+      <dm:bugtracker/>
+      <dm:translation>yes</dm:translation>
+    </dm:docmanager>
+</info>
+  <para>
+    A &libvirt; deployment for accessing &kvm; requires one or more
+    daemons to be installed and active on the host. Historically,
+    &libvirt; provided the monolithic daemon &libvirtd;, which included
+    the primary hypervisor drivers and all secondary drivers needed for
+    managing storage, networking, node devices, etc. Over time, &libvirt;
+    added support for modular daemons, where each driver runs in its own
+    daemon, allowing users to customize their &libvirt; deployment. In
+    &productname;, only the modular daemons are provided.
+  </para>
+  <para>
+    The modular daemon deployment is useful in scenarios where minimal
+    &libvirt; support is needed. For example, if virtual machine storage and
+    networking is not provided by &libvirt;, the
+    <package>libvirt-daemon-driver-storage</package> and
+    <package>libvirt-daemon-driver-network</package> packages are not
+    required. &kube; is an example of an extreme case, where it handles all
+    networking, storage, cgroups and namespace integration, etc. Only the
+    <package>libvirt-daemon-driver-&qemu;</package> package, providing
+    <systemitem class="daemon">virtqemud</systemitem>, needs to be installed.
+    Modular daemons allow configuring a custom &libvirt; deployment containing
+    only the components required for the use case.
+  </para>
+
+  <section xml:id="libvirt-modular-daemon">
+    <title>Starting and stopping the modular daemons</title>
+
+    <para>
+      The modular daemons are named after the driver which they are running,
+      with the pattern <quote>virt<replaceable>DRIVER</replaceable>d</quote>.
+      They are configured via the files
+      <filename>/etc/libvirt/virt<replaceable>DRIVER</replaceable>d.conf</filename>.
+      &suse; supports the <systemitem class="daemon">virtqemud</systemitem>
+      hypervisor daemon, along with all the secondary daemons:
+    </para>
+
+    <itemizedlist>
+      <listitem>
+        <para>
+          <emphasis>virtnetworkd</emphasis> - The virtual network management
+          daemon which provides &libvirt;'s virtual network management APIs.
+          For example, virtnetworkd can be used to create a NAT virtual network
+          on the host for use by virtual machines.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis>virtnodedevd</emphasis> - The host physical device
+          management daemon which provides &libvirt;'s node device management
+          APIs. For example, virtnodedevd can be used to detach a PCI device
+          from the host for use by a virtual machine.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis>virtnwfilterd</emphasis> - The host firewall management
+          daemon which provides &libvirt;'s firewall management APIs. For
+          example, virtnwfilterd can be used to configure network traffic
+          filtering rules for virtual machines.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis>virtsecretd</emphasis> - The host secret management daemon
+          which provides &libvirt;'s secret management APIs. For example,
+          virtsecretd can be used to store a key associated with a LUKs volume.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis>virtstoraged</emphasis> - The host storage management
+          daemon which provides &libvirt;'s storage management APIs.
+          virtstoraged can be used to create storage pools and create volumes
+          from those pools.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis>virtproxyd</emphasis> - A proxy daemon that routes client
+          connections to the appropriate modular &libvirt; daemon, providing the
+          same local and remote entry points as the traditional monolithic &libvirtd;
+          daemon.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis>virtlogd</emphasis> - A daemon to manage logs from virtual
+          machine consoles. The virtqemud &systemd; unit file requires virtlogd,
+          so it is not necessary to explicitly start virtlogd.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis>virtlockd</emphasis> - A daemon to manage locks held against
+          virtual machine resources such as disks. The virtqemud &systemd; unit
+          file requires virtlockd, so it is not necessary to explicitly start
+          virtlockd.
+        </para>
+      </listitem>
+    </itemizedlist>
+
+    <para>
+      By default, the modular daemons listen for connections on the
+      <filename>/var/run/libvirt/virt<replaceable>DRIVER</replaceable>d-sock</filename>
+      and
+      <filename>/var/run/libvirt/virt<replaceable>DRIVER</replaceable>d-sock-ro</filename>
+      Unix Domain Sockets. The client library prefers these sockets over the
+      traditional <filename>/var/run/libvirt/libvirtd-sock</filename>. The
+      virtproxyd daemon is available for remote clients or local clients
+      expecting the traditional &libvirtd; socket.
+    </para>
+
+    <para>
+      The <systemitem class="daemon">virtqemud</systemitem> and
+      <systemitem class="daemon">virtnetworkd</systemitem>,
+      <systemitem class="daemon">virtnodedevd</systemitem>,
+      <systemitem class="daemon">virtnwfilterd</systemitem>,
+      <systemitem class="daemon">virtstoraged</systemitem> and
+      <systemitem class="daemon">virtsecretd</systemitem> daemons are also enabled
+      in the &systemd; presets, ensuring the daemons are enabled and available when
+      the corresponding packages are installed. Although enabled in presets for
+      convenience, the modular daemons can also be managed with their &systemd;
+      unit files:
+    </para>
+
+    <itemizedlist>
+      <listitem>
+        <para>
+          <emphasis>virt<replaceable>DRIVER</replaceable>d.service</emphasis> -
+          The main unit file for launching the
+          virt<replaceable>DRIVER</replaceable>d daemon. We recommend
+          configuring the service to start on boot if VMs are also configured
+          to start on host boot.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis>virt<replaceable>DRIVER</replaceable>d.socket</emphasis> -
+          The unit file corresponding to the main read-write UNIX socket
+          <filename>/var/run/libvirt/virt<replaceable>DRIVER</replaceable>d-sock</filename>.
+          We recommend starting this socket on boot by default.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis>virt<replaceable>DRIVER</replaceable>d-ro.socket</emphasis>
+          - The unit file corresponding to the main read-only UNIX socket
+          <filename>/var/run/libvirt/virt<replaceable>DRIVER</replaceable>d-sock-ro</filename>.
+          We recommend starting this socket on boot by default.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis>virt<replaceable>DRIVER</replaceable>d-admin.socket</emphasis>
+          - The unit file corresponding to the administrative UNIX socket
+          <filename>/var/run/libvirt/virt<replaceable>DRIVER</replaceable>d-admin-sock</filename>.
+          We recommend starting this socket on boot by default.
+        </para>
+      </listitem>
+    </itemizedlist>
+
+    <para>
+      When &systemd; socket activation is used, several configuration settings
+      in virt<replaceable>DRIVER</replaceable>d.conf are no longer honored.
+      Instead, these settings must be controlled via the system unit files:
+    </para>
+
+    <itemizedlist>
+      <listitem>
+        <para>
+          <emphasis>unix_sock_group</emphasis> - UNIX socket group owner,
+          controlled via the <option>SocketGroup</option> parameter in the
+          <filename>virt<replaceable>DRIVER</replaceable>d.socket</filename>
+          and
+          <filename>virt<replaceable>DRIVER</replaceable>d-ro.socket</filename>
+          unit files.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis>unix_sock_ro_perms</emphasis> - Read-only UNIX socket
+          permissions, controlled via the <option>SocketMode</option> parameter
+          in the
+          <filename>virt<replaceable>DRIVER</replaceable>d-ro.socket</filename>
+          unit file.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis>unix_sock_rw_perms</emphasis> - Read-write UNIX socket
+          permissions, controlled via the <option>SocketMode</option> parameter
+          in the
+          <filename>virt<replaceable>DRIVER</replaceable>d.socket</filename>
+          unit file.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis>unix_sock_admin_perms</emphasis> - Admin UNIX socket
+          permissions, controlled via the <option>SocketMode</option> parameter
+          in the
+          <filename>virt<replaceable>DRIVER</replaceable>d-admin.socket</filename>
+          unit file.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis>unix_sock_dir</emphasis> - Directory in which all UNIX
+          sockets are created, independently controlled via the
+          <option>ListenStream</option> parameter in any of the
+          <filename>virt<replaceable>DRIVER</replaceable>d.socket</filename>,
+          <filename>virt<replaceable>DRIVER</replaceable>d-ro.socket</filename>
+          and
+          <filename>virt<replaceable>DRIVER</replaceable>d-admin.socket</filename>
+          unit files.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="libvirt-virtproxyd">
+    <title>Using virtproxyd for remote access</title>
+
+    <para>
+      Unlike the driver-specific daemons, which only listen on local Unix domain
+      sockets, <systemitem class="daemon">virtproxyd</systemitem> also provides
+      inet socket units for external TCP and TLS connections, matching the
+      remote access behavior of <filename>libvirtd-tcp.socket</filename> and
+      <filename>libvirtd-tls.socket</filename>.
+    </para>
+
+    <procedure>
+      <step>
+        <para>
+          Enable the virtproxyd socket file for remote TCP access:
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable virtproxyd-tcp.socket</command>
+&prompt.sudo;<command>systemctl start virtproxyd-tcp.socket</command></screen>
+        <note>
+         <title>TCP authentication</title>
+         <para>
+           Using the TCP socket requires SASL authentication by default.
+           <filename>/etc/libvirt/virtproxyd.conf</filename> contains controls
+           for alternative authentication mechanisms.
+         </para>
+        </note>
+      </step>
+      <step>
+        <para>
+          Enable the virtproxyd socket file for remote TLS access:
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable virtproxyd-tls.socket</command>
+&prompt.sudo;<command>systemctl start virtproxyd-tls.socket</command></screen>
+      </step>
+    </procedure>
+  </section>
+</topic>
