@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+<!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+%entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="btrfs-subvolumes-snapshots-disk-space"
+       role="concept" xml:lang="en"
+       xmlns="http://docbook.org/ns/docbook" version="5.2"
+       xmlns:its="http://www.w3.org/2005/11/its"
+       xmlns:xi="http://www.w3.org/2001/XInclude"
+       xmlns:xlink="http://www.w3.org/1999/xlink"
+       xmlns:trans="http://docbook.org/ns/transclusion">
+    <info>
+        <title>Disk space usage of snapshots</title>
+        <meta name="maintainer" content="daria.vladykina@suse.com" its:translate="no"/>
+   
+    <abstract><para>Snapshots occupy no additional space when you create them. Their space usage grows as the
+      data of the original subvolume or of the snapshot changes. 
+        </para></abstract>
+    </info>
+      <para>
+            When the system creates a snapshot, the snapshot and the original point to the same
+            blocks in the file system. Initially, a snapshot therefore occupies almost no additional
+            disk space, apart from its metadata.
+        </para>
+        <para>
+            If data in the original file system is modified, Btrfs copies the changed blocks and
+            keeps the old blocks for the snapshot. Therefore, a snapshot occupies the same amount of
+            space as the data modified. Over time, the space that a snapshot allocates grows
+            constantly.
+        </para>
+        <para>
+            As a consequence, deleting files from a Btrfs file system that contains snapshots might
+            not free disk space. Btrfs releases a block only when no snapshot and no subvolume
+            references it anymore.
+        </para>
+  
+    <section xml:id="btrfs-snapshots-space-check">
+        <title>Checking space usage</title>
+        <para>
+            On a Btrfs file system, the output of <command>df</command> can be misleading. In
+            addition to the space for raw data, a Btrfs file system allocates and uses space for
+            metadata. A Btrfs file system can report being out of space although plenty of space
+            seems to be available. This happens when the metadata chunks are full and no 
+            unallocated space is left on the devices for a new metadata chunk.
+        </para>
+        <para>
+            Use the following commands to check the space of a Btrfs file system:
+        </para>
+        <variablelist xml:id="vl-btrfs-space-commands">
+            <title>Commands for checking Btrfs space usage</title>
+            <varlistentry>
+                <term><command>btrfs filesystem show</command></term>
+                <listitem>
+                    <para>
+                        Shows each device of the file system, its size and how much of it is allocated to
+                        chunks (<literal>used</literal>). It does not show how full the allocated chunks are.
+                        In the following example, all space on the device is allocated, but the file system
+                        contains only 12.45 GiB of data:
+                    </para>
+<screen>Label: none  uuid: <replaceable>UUID</replaceable>
+Total devices 1 FS bytes used 12.45GiB
+devid    1 size 40.00GiB used 40.00GiB path /dev/sdb1</screen>
+                </listitem>
+            </varlistentry>
+            <varlistentry>
+                <term><command>btrfs filesystem df</command></term>
+                <listitem>
+                    <para>
+                        Shows the allocated (<literal>total</literal>) and used space for data, metadata
+                        and system chunks. If the used metadata space is close to the total, the
+                        metadata chunks are almost full. This is only a problem if no unallocated space
+                        is left for a new metadata chunk. To check the unallocated space, use
+                        <command>btrfs filesystem usage</command>.
+                    </para>
+                </listitem>
+            </varlistentry>
+            <varlistentry>
+                <term><command>btrfs filesystem usage</command></term>
+                <listitem>
+                    <para>
+                        Shows the information of the two previous commands combined, including the
+                        unallocated space and an estimate of the free space.
+                    </para>
+                </listitem>
+            </varlistentry>
+            <varlistentry>
+                <term><command>btrfs filesystem du</command></term>
+                <listitem>
+                    <para>
+                        Shows the disk usage of files and directories, including subvolumes and snapshots. 
+                        For each path, it shows the total size, the data held exclusively and the data 
+                        shared with other files.
+                    </para>
+                </listitem>
+            </varlistentry>
+        </variablelist>
+<screen>&prompt.sudo;<command>btrfs filesystem usage /mnt</command></screen>
+<screen>&prompt.sudo;<command>btrfs filesystem du --summarize /mnt/projects-snapshot</command>
+Total   Exclusive  Set shared  Filename
+[...]</screen>
+        <para>
+            The <literal>Exclusive</literal> value is approximately the amount of space that Btrfs 
+            frees when you delete the snapshot.
+        </para>
+    </section>
+
+    <section xml:id="btrfs-snapshots-space-free">
+        <title>Freeing space</title>
+        <para>
+            To free space on a Btrfs file system that contains snapshots, delete snapshots that you
+            no longer need. Delete the oldest snapshots first. The older a snapshot is, the more
+            disk space it occupies.
+        </para>
+        <para>
+            Btrfs reclaims the space of deleted snapshots in a background process. As a result, the
+            free space can become visible with a delay. To wait until Btrfs has fully removed all
+            deleted subvolumes, run the following commands:
+        </para>
+<screen>&prompt.sudo;<command>btrfs filesystem sync /mnt</command></screen>
+<screen>&prompt.sudo;<command>btrfs subvolume sync /mnt</command></screen>
+        <para>
+            If all space is allocated but data chunks are nearly empty, relocate the data with a
+            balance operation. The following command balances data block groups with a usage of
+            5% or less:
+        </para>
+<screen>&prompt.sudo;<command>btrfs balance start -dusage=5 /</command></screen>
+        <para>
+            The operation can take many hours on large file systems. The system stays usable during
+            this time.
+        </para>
+        <para>
+            On &productname;, the timer <filename>btrfs-balance.timer</filename> balances
+            almost empty block groups of the root file system once a month. To change the schedule,
+            the mount points or the usage thresholds, edit <filename>/etc/sysconfig/btrfsmaintenance</filename>.
+            The changes take effect as soon as you save the file. Note that the file sets a weekly period by default, 
+            which takes effect the first time you save the file.
+        </para>
+    </section>
+
+    <section xml:id="btrfs-snapshots-space-quota">
+        <title>Limiting the space of subvolumes</title>
+        <para>
+            Btrfs can limit the space of a subvolume with quota groups (qgroups). We do not
+            recommend qgroup limits for general use. Quota accounting reduces performance,
+            especially on file systems with many snapshots, and the limits are not strictly
+            enforced. Quota groups are only suitable for a fixed subvolume layout where you do
+            not create new subvolumes or snapshots. For details, see
+            <command>man 8 btrfs-qgroup</command>.
+        </para>
+    </section>
+
+    <section xml:id="btrfs-snapshots-space-planning">
+        <title>Planning disk space</title>
+        <para>
+            Snapshots always reside on the same Btrfs file system as their source subvolume. 
+            As a result, file systems that contain snapshots must be larger than file systems without snapshots.
+            The exact amount depends strongly on the number of snapshots that you keep
+            and the amount of data modifications.
+        </para>
+        <para>
+            As a guideline, plan for twice as much space as you normally would. Automatic tools,
+            such as Snapper, remove old snapshots according to rules.
+        </para>
+        <para>
+            Before you upgrade a system with a Btrfs root file system, check the free space. In the
+            worst case, the upgrade needs as much disk space as the current root file system for
+            a new snapshot. We recommend having twice as much free space as the current installation
+            uses. The space of old packages becomes free only after Btrfs installs the new packages.
+        </para>
+    </section>
+</topic>
