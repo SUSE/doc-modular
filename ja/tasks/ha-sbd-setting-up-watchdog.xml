@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_storage_protection.xml -->
+
+<topic xml:id="ha-sbd-setting-up-watchdog"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>&sbd;ウォッチドッグのセットアップ</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <xi:include href="../snippets/ha-watchdog.xml"/>
+    </abstract>
+  </info>
+
+  <para>
+    ハードウェア固有のウォッチドッグドライバは、カーネルモジュールとして利用可能です。ただし、間違ったウォッチドッグモジュールが自動的にロードされることがあります。正しいモジュールがロードされていることを確認するには、この手順を使用します。
+  </para>
+  <important>
+        <title><systemitem>softdog</systemitem>の制限</title>
+        <para>
+          ハードウェアウォッチドッグが利用できない場合、&sbd;を設定すると&crmsh;はソフトウェアウォッチドッグ（<systemitem>softdog</systemitem>）を自動的に設定します。このウォッチドッグはテスト目的で使用できますが、本番環境での使用は推奨<emphasis>されません</emphasis>。
+        </para>
+        <para>
+          <systemitem>softdog</systemitem>ドライバは少なくとも1つのCPUが動作していることを前提としているため、すべてのCPUが停止している場合、<systemitem>softdog</systemitem>はシステムを再起動できません。ハードウェアウォッチドッグは、すべてのCPUが停止していても機能します。
+        </para>
+      </important>
+  <para>
+    クラスター内の<emphasis>すべて</emphasis>のノードでこの手順を実行します:
+  </para>
+  <procedure>
+    <step>
+      <para>
+        ウォッチドッグモジュールがカーネルに既にロードされているかどうかを確認します:
+      </para>
+<screen>&prompt.user;<command>lsmod | egrep "(wdt|dog)"</command></screen>
+      <para>
+        正しいウォッチドッグモジュールが既にロードされている場合は、<xref linkend="sbd-watchdog-device-verify"/>にスキップできます。
+      </para>
+    </step>
+    <step>
+      <para>
+        間違ったウォッチドッグモジュールがロードされている場合は、次のコマンドでアンロードできます:
+      </para>
+<screen>&prompt.user;<command>sudo rmmod <replaceable>WRONG_MODULE</replaceable></command></screen>
+    </step>
+    <step>
+      <para>
+        お使いのカーネルバージョンでインストールされているドライバをリストします:
+      </para>
+<screen>&prompt.user;<command>rpm -ql kernel-<replaceable>VERSION</replaceable> | grep watchdog</command></screen>
+      <para>
+        ハードウェアに適したドライバを見つけるには、<xref linkend="ha-watchdog-drivers"/>を参照してください。ただし、これは完全なリストではなく、特定のシステムに対しては正確ではない可能性があります。可能であればシステムのハードウェア設定を確認するか、システム固有のウォッチドッグ設定の詳細についてハードウェアベンダーまたはシステムベンダーにお問い合わせください。
+      </para>
+    </step>
+    <step>
+      <para>
+        お使いのハードウェアに適合するウォッチドッグモジュールを有効にします。
+      </para>
+<screen>&prompt.user;<command>sudo bash -c "echo <replaceable>WATCHDOG_MODULE</replaceable> > /etc/modules-load.d/watchdog.conf"</command></screen>
+      <tip role="compact">
+        <para>
+          &rootuser;ユーザーとしてこのコマンドを実行する場合は、<command>bash -c</command>と引用符（""）を省略できます:
+        </para>
+<screen>&prompt.root;<command>echo <replaceable>WATCHDOG_MODULE</replaceable> > /etc/modules-load.d/watchdog.conf</command></screen>
+      </tip>
+    </step>
+    <step>
+      <para>
+        カーネルモジュールをリロードします:
+      </para>
+<screen>&prompt.user;<command>sudo systemctl restart systemd-modules-load</command></screen>
+    </step>
+    <step>
+      <para>
+        ウォッチドッグモジュールが正しくロードされているかどうかを確認します:
+      </para>
+<screen>&prompt.user;<command>lsmod | egrep "(wdt|dog)"</command></screen>
+    </step>
+    <step xml:id="sbd-watchdog-device-verify">
+      <para>
+        少なくとも1つのウォッチドッグデバイスが利用可能であることを確認します:
+      </para>
+<screen>&prompt.user;<command>sudo sbd query-watchdog</command></screen>
+      <para>
+        ウォッチドッグデバイスが利用できない場合は、別のドライバを使用する必要があるかもしれません。
+      </para>
+    </step>
+    <step>
+      <para>
+        ウォッチドッグデバイスが機能しているかどうかを確認します:
+      </para>
+<screen>&prompt.user;<command>sudo sbd -w /dev/<replaceable>WATCHDOG_DEVICE</replaceable> test-watchdog</command></screen>
+      <para>
+        テストが成功すると、ノードが再起動します。
+      </para>
+    </step>
+   </procedure>
+
+  <important>
+    <title>ウォッチドッグタイマへのアクセス</title>
+    <para>
+      &sbd;は、ウォッチドッグタイマーにアクセスする唯一のソフトウェアである必要があります。一部のハードウェアベンダーは、システムのリセット用にウォッチドッグを使用するシステム管理ソフトウェアを提供しています（たとえば、HP ASRデーモン）。その場合は、追加のソフトウェアを無効にしてください。
+    </para>
+  </important>
+  <table xml:id="ha-watchdog-drivers" pgwide="1">
+    <title>よく使用されるウォッチドッグドライバ</title>
+    <tgroup cols="2">
+    <thead>
+      <row>
+        <entry>Hardware (ハードウェア)</entry><entry>ドライバ</entry>
+      </row>
+    </thead>
+    <tbody>
+      <row>
+        <entry>&hpe;</entry><entry><systemitem>hpwdt</systemitem></entry>
+      </row>
+      <row>
+        <entry>Dell、Lenovo (Intel TCO)</entry><entry><systemitem>iTCO_wdt</systemitem></entry>
+      </row>
+      <row>
+        <entry>富士通</entry><entry><systemitem>ipmi_watchdog</systemitem></entry>
+      </row>
+      <row>
+        <entry>&ibm; Power上のLPAR</entry><entry><systemitem>pseries-wdt</systemitem></entry>
+      </row>
+      <row>
+        <entry>&ibm; z/VM上のVM</entry><entry><systemitem>vmwatchdog</systemitem></entry>
+      </row>
+      <row>
+        <entry>&vmware; vSphere上のVM</entry><entry><systemitem>wdat_wdt</systemitem></entry>
+      </row>
+    </tbody>
+    </tgroup>
+  </table>
+</topic>

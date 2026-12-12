@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_storage_protection.xml -->
+
+<topic xml:id="ha-sbd-setting-up-watchdog"
+ role="task" xml:lang="fr-fr"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Configuration du watchdog &sbd;</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <xi:include href="../snippets/ha-watchdog.xml"/>
+    </abstract>
+  </info>
+
+  <para>
+    Les pilotes watchdog spécifiques au matériel sont disponibles en tant que modules de kernel. Cependant, il arrive parfois que le mauvais module watchdog se charge automatiquement. Utilisez cette procédure pour vous assurer que le module correct est chargé.
+  </para>
+  <important>
+        <title>Limites de <systemitem>softdog</systemitem></title>
+        <para>
+          Si aucun watchdog matériel n'est disponible, &crmsh; configure automatiquement le watchdog logiciel (<systemitem>softdog</systemitem>) lors de la configuration de &sbd;. Ce watchdog peut être utilisé à des fins de test, mais il <emphasis>n'est pas</emphasis> recommandé pour les environnements de production.
+        </para>
+        <para>
+          Le pilote <systemitem>softdog</systemitem> suppose qu'au moins une UC fonctionne encore ; si toutes les UC sont bloquées, <systemitem>softdog</systemitem> ne peut pas redémarrer le système. Les watchdogs matériels fonctionnent même si toutes les UC sont bloquées.
+        </para>
+      </important>
+  <para>
+    Effectuez cette procédure sur <emphasis>tous</emphasis> les nœuds du cluster :
+  </para>
+  <procedure>
+    <step>
+      <para>
+        Vérifiez si des modules watchdog sont déjà chargés dans le noyau Linux :
+      </para>
+<screen>&prompt.user;<command>lsmod | egrep "(wdt|dog)"</command></screen>
+      <para>
+        Si le module watchdog correct est déjà chargé, vous pouvez passer à <xref linkend="sbd-watchdog-device-verify"/>.
+      </para>
+    </step>
+    <step>
+      <para>
+        Si le mauvais module watchdog est chargé, vous pouvez le décharger avec la commande suivante :
+      </para>
+<screen>&prompt.user;<command>sudo rmmod <replaceable>WRONG_MODULE</replaceable></command></screen>
+    </step>
+    <step>
+      <para>
+        Listez les pilotes installés avec votre version du noyau Linux :
+      </para>
+<screen>&prompt.user;<command>rpm -ql kernel-<replaceable>VERSION</replaceable> | grep watchdog</command></screen>
+      <para>
+        Pour vous aider à trouver le pilote correct pour votre matériel, consultez <xref linkend="ha-watchdog-drivers"/>. Cependant, cette liste n'est pas exhaustive et peut ne pas être exacte pour votre système. Vérifiez si possible la configuration matérielle de votre système ou demandez au fabricant de votre matériel ou de votre système des précisions sur la configuration du watchdog propre à votre système.
+      </para>
+    </step>
+    <step>
+      <para>
+        Activez le module watchdog qui correspond à votre matériel :
+      </para>
+<screen>&prompt.user;<command>sudo bash -c "echo <replaceable>WATCHDOG_MODULE</replaceable> > /etc/modules-load.d/watchdog.conf"</command></screen>
+      <tip role="compact">
+        <para>
+          Si vous exécutez cette commande en tant qu'utilisateur &rootuser;, vous pouvez omettre <command>bash -c</command> et les guillemets ("") :
+        </para>
+<screen>&prompt.root;<command>echo <replaceable>WATCHDOG_MODULE</replaceable> > /etc/modules-load.d/watchdog.conf</command></screen>
+      </tip>
+    </step>
+    <step>
+      <para>
+        Rechargez les modules de kernel :
+      </para>
+<screen>&prompt.user;<command>sudo systemctl restart systemd-modules-load</command></screen>
+    </step>
+    <step>
+      <para>
+        Vérifiez si le module watchdog est chargé correctement :
+      </para>
+<screen>&prompt.user;<command>lsmod | egrep "(wdt|dog)"</command></screen>
+    </step>
+    <step xml:id="sbd-watchdog-device-verify">
+      <para>
+        Vérifiez qu'au moins un périphérique watchdog est disponible :
+      </para>
+<screen>&prompt.user;<command>sudo sbd query-watchdog</command></screen>
+      <para>
+        Si aucun périphérique watchdog n'est disponible, vous devrez peut-être utiliser un pilote différent.
+      </para>
+    </step>
+    <step>
+      <para>
+        Vérifiez que le périphérique watchdog fonctionne :
+      </para>
+<screen>&prompt.user;<command>sudo sbd -w /dev/<replaceable>WATCHDOG_DEVICE</replaceable> test-watchdog</command></screen>
+      <para>
+        Si le test réussit, le nœud redémarre.
+      </para>
+    </step>
+   </procedure>
+
+  <important>
+    <title>Accès au chronomètre watchdog</title>
+    <para>
+      &sbd; doit être le seul logiciel qui accède au chronomètre watchdog. Certains fournisseurs de matériel fournissent un logiciel de gestion des systèmes qui utilise le watchdog pour réinitialiser le système (par exemple, le daemon HP ASR). Si tel est le cas, désactivez le logiciel supplémentaire.
+    </para>
+  </important>
+  <table xml:id="ha-watchdog-drivers" pgwide="1">
+    <title>Pilotes watchdog couramment utilisés</title>
+    <tgroup cols="2">
+    <thead>
+      <row>
+        <entry>Matériel</entry><entry>Pilote</entry>
+      </row>
+    </thead>
+    <tbody>
+      <row>
+        <entry>&hpe;</entry><entry><systemitem>hpwdt</systemitem></entry>
+      </row>
+      <row>
+        <entry>Dell, Lenovo (Intel TCO)</entry><entry><systemitem>iTCO_wdt</systemitem></entry>
+      </row>
+      <row>
+        <entry>Fujitsu</entry><entry><systemitem>ipmi_watchdog</systemitem></entry>
+      </row>
+      <row>
+        <entry>LPAR sur &ibm; Power</entry><entry><systemitem>pseries-wdt</systemitem></entry>
+      </row>
+      <row>
+        <entry>VM sur &ibm; z/VM</entry><entry><systemitem>vmwatchdog</systemitem></entry>
+      </row>
+      <row>
+        <entry>VM sur &vmware; vSphere</entry><entry><systemitem>wdat_wdt</systemitem></entry>
+      </row>
+    </tbody>
+    </tgroup>
+  </table>
+</topic>

@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="deployment-reencryption"
+ role="task" xml:lang="fr-fr"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Rechiffrement du système chiffré</title><!-- can be changed via merge
+in the assembly -->
+    <!-- add author's e-mail -->
+    <meta name="maintainer" content="jsindelarova@suse.com" its:translate="no"/>
+    <abstract><!-- can be changed via merge in the assembly -->
+      <para>
+       Cette rubrique fournit des instructions sur la façon de modifier la phrase secrète par défaut après le déploiement de l'image chiffrée.
+      </para>
+    </abstract>
+  </info>
+  <warning>
+    <title>Le système n'est pas sécurisé</title>
+    <para>
+      Le système n'est pas sécurisé. Par conséquent, ne stockez pas de données sensibles tant que le rechiffrement du disque n'est pas terminé.
+    </para>
+  </warning>
+  <note>
+    <title>Cette étape n'est pas nécessaire si vous avez déployé votre système à l'aide de &jeosfirstboot;</title>
+    <para>
+    &jeosfirstboot; demande une nouvelle phrase secrète pendant la phase de déploiement. Une fois que vous l'avez entrée, le système est automatiquement rechiffré ; aucune autre opération n'est donc nécessaire.
+    </para>
+  </note>
+  <para>
+    Les images chiffrées &productname; sont fournies avec une phrase secrète LUKS par défaut. Au premier démarrage, le système tente de rechiffrer le disque. Si le rechiffrement n'a pas lieu ou échoue, rechiffrez le disque et définissez une nouvelle phrase secrète ou enregistrez une clé avec le TPM après le déploiement. Si le rechiffrement réussit, définissez simplement une nouvelle phrase secrète ou enregistrez une clé avec le TPM. Dans les deux cas, procédez comme décrit ci-dessous. Effectuez les étapes dans la même session shell.  
+     
+  </para>
+  
+  <procedure>
+    <step>
+      <para>
+        Supprimez les fichiers :
+      </para>
+      <screen>&prompt.root;<command>rm /root/.root.keyfile /etc/dracut.conf.d/99-luks-boot.conf</command></screen>
+    </step>
+    <step>
+      <para>
+        Importez les fonctions nécessaires dans votre shell :
+      </para>
+      <screen>&prompt.root;source /usr/share/fde/luks</screen>
+    </step>
+        <step>
+      <para>
+        Identifiez le périphérique LUKS sous-jacent et définissez d'autres variables utilisées :
+      </para>
+      <screen>&prompt.root;luks_name=$(expr "`df --output=source / | grep /dev/`" :
+      ".*/\(.*\)")</screen>
+      <para>
+        et :
+      </para>
+      <screen>&prompt.root;luks_dev=$(luks_get_underlying_device "$luks_name")</screen>
+    </step>    
+    <step>
+      <para>
+        Vérifiez si l'image est déjà rechiffrée.
+      </para>
+      <substeps>
+        <step>
+      <para> Vérifiez si le fichier <filename>root/.luks.header</filename> se trouve dans initramfs :</para>    
+      <screen>&prompt.root;<command>lsinitrd --file root/.luks.header</command></screen> 
+      <para>
+        Si le fichier n'existe pas, le disque n'est pas rechiffré et vous pouvez passer directement à <xref linkend="reencrypting-the-disk"/>.
+      </para>
+      </step>
+      <step>
+      <para>
+        Si le fichier existe, comparez son contenu avec la sortie de la commande suivante :
+      </para>
+      <screen>&prompt.root;<command>cryptsetup luksHeaderBackup "$luks_dev" --header-backup-file current_header
+sha256sum current_header | cut -f1 -d" "; rm -f current_header</command></screen>
+<para>
+  Si les sorties des deux commandes diffèrent, le disque a été rechiffré et vous pouvez passer à <xref linkend="setting-new-passhprase"/>. Si la sortie est identique, procédez selon <xref linkend="reencrypting-the-disk"/>.
+</para>
+    </step>
+    </substeps>
+    </step>
+  </procedure>
+  <para>
+    La procédure suivante est spécifique aux cas où le rechiffrement au premier démarrage n'a pas réussi.
+  </para>
+<procedure xml:id="reencrypting-the-disk">
+  <title>Rechiffrement du disque et définition d'une nouvelle phrase secrète</title>
+  <step>
+      <para>
+        Créez un fichier de clé qui stocke la phrase secrète par défaut <emphasis>1234</emphasis> et un fichier de clé avec la nouvelle phrase secrète. Utilisez une phrase secrète forte d'au moins 10 caractères.
+      </para>
+    </step>
+    <step>
+      <para>
+        Modifiez le mot de passe de récupération.
+      </para>
+      <screen>&prompt.root;cryptsetup luksChangeKey --key-file
+      <replaceable>PATH_TO_DEFAULT</replaceable> --pbkdf pbkdf2 "${luks_dev}"
+      <replaceable>PATH_TO_NEW</replaceable></screen>
+   <para>
+    <replaceable>PATH_TO_DEFAULT</replaceable> est un chemin d'accès au fichier de clé avec la phrase secrète par défaut <emphasis>1234</emphasis>. <replaceable>PATH_TO_NEW</replaceable> est un chemin d'accès au fichier de clé avec votre nouvelle phrase secrète.
+   </para>
+    </step>
+    <step>
+      <para>
+        Rechiffrez le périphérique LUKS :
+      </para>
+      <screen>&prompt.root;cryptsetup reencrypt --key-file <replaceable>PATH_TO_NEW</replaceable> ${luks_dev}</screen>
+    </step>
+    <step>
+      <para>
+        Créez une clé aléatoire et scellez-la avec TPM :
+      </para>
+      <screen>&prompt.root;fdectl regenerate-key --passfile <replaceable>PATH_TO_NEW</replaceable></screen>
+    </step>    
+    <step>
+      <para>Mettez à jour le fichier <filename>grub.cfg</filename> en exécutant :</para>
+      <screen>&prompt.root;transactional-update grub.cfg</screen>
+    </step>  
+    <step>
+      <para>
+        Supprimez le fichier de clé avec la phrase secrète par défaut.
+      </para>
+    </step>  
+    <step>
+      <para>
+        Redémarrez le système.
+      </para>
+    </step>
+</procedure>
+
+<para>
+  La procédure suivante décrit uniquement la définition d'une nouvelle phrase secrète et l'enregistrement d'une clé avec le TPM.
+</para>
+<procedure xml:id="setting-new-passhprase">
+  <title>Définition d'une nouvelle phrase secrète et enregistrement d'une clé avec le TPM</title>
+  <step>
+      <para>
+        Créez un fichier de clé avec une nouvelle phrase secrète. Utilisez une phrase secrète forte d'au moins 10 caractères.
+      </para>
+    </step> 
+    <step>
+      <para>
+        Modifiez le mot de passe de récupération.
+      </para>
+      <screen>&prompt.root;cryptsetup luksChangeKey --key-file
+      <replaceable>PATH_TO_DEFAULT</replaceable> --pbkdf pbkdf2 "${luks_dev}"
+      <replaceable>PATH_TO_NEW</replaceable></screen>
+   <para>
+    <replaceable>PATH_TO_DEFAULT</replaceable> est un chemin d'accès au fichier de clé <filename>/run/.kiwi_reencrypt.keyfile</filename> avec la phrase secrète générée lors du rechiffrement du disque. <replaceable>PATH_TO_NEW</replaceable> est un chemin d'accès au fichier de clé avec votre nouvelle phrase secrète.
+   </para>
+    </step>
+    <step>
+      <para>
+        Créez une clé aléatoire et scellez-la avec TPM :
+      </para>
+      <screen>&prompt.root;fdectl regenerate-key --passfile <replaceable>PATH_TO_NEW</replaceable></screen>
+    </step>    
+    <step>
+      <para>Mettez à jour le fichier <filename>grub.cfg</filename> en exécutant :</para>
+      <screen>&prompt.root;transactional-update grub.cfg</screen>
+    </step>
+    <step>
+      <para>
+        Supprimez le fichier <filename>/run/.kiwi_reencrypt.keyfile</filename>.
+      </para>
+    </step>
+    <step>
+      <para>
+        Redémarrez le système.
+      </para>
+    </step>
+</procedure>    
+</topic>

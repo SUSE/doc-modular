@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="about-kdump"
+ role="concept" xml:lang="pt-br"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>O que é &kdump; e como ele funciona?</title>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+&kdump; é um mecanismo de despejo de memória em caso de falha do kernel que captura o estado da memória do sistema em um arquivo vmcore quando ocorre uma falha no sistema. Um arquivo vmcore é um instantâneo da memória do sistema (RAM) do seu computador, tirado no momento exato em que o kernel Linux falhou.
+      </para>
+    </abstract>
+  </info>
+  <section  xml:id="important-kdump">
+   <title>Por que &kdump; é crítico para a depuração de falhas do sistema?</title>
+    <para>A importância principal de &kdump; reside em sua capacidade de capturar um instantâneo da memória de um sistema no momento exato de uma falha crítica.</para>
+     <para> Quando um kernel Linux sofre um erro fatal, o syslog ou o journald geralmente falham junto com ele, muitas vezes não deixando nenhum registro do que deu errado. &kdump; contorna essa limitação usando &kexec; para inicializar um kernel de captura secundário em uma seção reservada da RAM. O sistema instável que falhou é substituído por um kernel de captura recém-iniciado e estável.</para>
+ <para> Sem essa ferramenta, os administradores geralmente ficam apenas com uma tela em branco ou um console congelado, tornando quase impossível diagnosticar a causa raiz de falhas intermitentes ou silenciosas do sistema.</para>
+ </section>
+ <section  xml:id="dual-kernel-kdump">
+  <title>Entendendo o modelo de kernel duplo</title>
+  <para>O Kdump usa um segundo kernel isolado, chamado kernel de captura ou de falha, para lidar com uma falha do sistema de forma segura. Quando o kernel principal do sistema falha, você não pode confiar nele para gravar seus próprios logs de falha no disco&mdash;, pois a memória do kernel pode estar corrompida e o próprio kernel não é mais confiável. A abordagem de kernel duplo resolve isso passando para um ambiente completamente diferente.</para>
+ <para>O modelo depende de dois kernels distintos residindo na memória simultaneamente:</para>
+ <itemizedlist>
+  <listitem><para><emphasis role="bold">O kernel de produção (primário)</emphasis> é o kernel que você usa todos os dias. Ele executa seus aplicativos e serviços.</para></listitem>
+  <listitem><para><emphasis role="bold">O kernel de captura (de falha)</emphasis> é uma segunda cópia do kernel carregada em uma pequena área reservada da RAM. Ele só inicia quando o kernel primário entra em pânico. Junto com o kernel de falha, uma imagem <filename>initramfs</filename> de finalidade específica é carregada na RAM reservada. Ela é criada pela ferramenta Kdump e inclui todos os drivers, configurações e programas para armazenar o arquivo vmcore.
+    </para></listitem>
+</itemizedlist>
+  </section>
+  <section  xml:id="kexec-kdump">
+    <title>O que é &kexec; e como ele inicializa o kernel de falha? </title>
+     <para>&kexec; é uma chamada de sistema que funciona como um carregador de boot definido por software, permitindo que um kernel em execução ignore o estágio de BIOS/UEFI do hardware e transfira o controle diretamente para um novo kernel. Ao carregar a imagem e os parâmetros do kernel secundário na memória enquanto o sistema ainda está ativo, o &kexec; realiza uma reinicialização a quente que preserva o estado da RAM e reduz significativamente o tempo de inatividade. Este mecanismo é a espinha dorsal do modelo de kernel duplo &kdump;, pois fornece uma maneira confiável de passar de um ambiente de produção com falha para um ambiente de recuperação limpo para captura de dados.</para>
+  <para>O componente mais importante do &kexec; é o comando <command>kexec</command>. Você pode carregar um kernel com o &kexec; de duas maneiras:</para>
+<itemizedlist>
+<listitem><para>Carregue o kernel no espaço de endereçamento de um kernel de produção para uma reinicialização normal:</para>
+<screen>&prompt.sudo; kexec -l <replaceable>KERNEL_IMAGE</replaceable> </screen>
+<para>Você pode inicializar posteriormente este kernel com o comando <command>kexec -e</command>. Em vez de usar o &kexec;, você pode usar diretamente um programa chamado <filename>kexec-bootloader</filename>. Ele encontra o kernel padrão, o initrd e as opções de linha de comando da configuração do carregador de boot e passa tudo para o &kexec; para carregar o kernel padrão corretamente.
+</para>
+</listitem>
+<listitem><para>Carregue o kernel em uma área reservada da memória:</para>
+  <screen>&prompt.sudo; kexec -p <replaceable>KERNEL_IMAGE</replaceable> </screen>
+  <para>Este kernel é inicializado automaticamente quando o sistema trava. É isso que o &kdump; usa para carregar o kernel de captura. </para>
+  </listitem>
+</itemizedlist>
+</section>
+  <section  xml:id="vmcore-file-kdump">
+    <title>Quais dados são capturados em um arquivo vmcore do Linux?</title>
+     <para>
+Um arquivo vmcore é um instantâneo da memória física (RAM) do seu sistema, tirado no momento exato em que o kernel Linux travou. Quando o kdump é configurado em um sistema, o serviço kdump carrega o kernel de captura e o <filename>initramfs</filename> na inicialização do sistema, usando o programa <literal>kexec</literal>, em uma área pré-reservada da RAM&mdash; a área do kernel de falha. Se em algum momento o sistema travar, o kernel de captura é iniciado. Sua memória é restrita à área pré-reservada para o kernel de falha, portanto, nenhuma parte da memória usada pelo kernel de produção que falhou é sobrescrita. O trabalho do kernel de captura e do <filename>initramfs</filename> é salvar o conteúdo da memória do kernel de produção em um arquivo vmcore.
+       </para>
+     <para>O arquivo vmcore é um instantâneo da RAM e inclui:</para>
+ <itemizedlist>
+<listitem><para><emphasis role="bold">Estado do kernel:</emphasis> Todas as estruturas de dados ativas do kernel, variáveis globais e a pilha de chamadas, mostrando o que a CPU estava executando no momento da falha.</para></listitem>
+<listitem><para><emphasis role="bold">Informações de processos:</emphasis> Uma lista de todos os processos que estavam em execução, incluindo suas pilhas e registros individuais.</para></listitem>
+<listitem><para><emphasis role="bold">Páginas de memória:</emphasis> Dependendo de suas configurações, pode conter os dados reais mantidos na RAM por aplicativos.</para></listitem>
+<listitem><para><emphasis role="bold">VMCOREINFO:</emphasis> seção especial que informa às ferramentas de análise como a memória do kernel estava organizada para que elas possam interpretar os dados brutos.</para></listitem>
+ </itemizedlist>
+   </section>
+</topic>

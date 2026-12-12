@@ -1,0 +1,293 @@
+<?xml version="1.0"?><!DOCTYPE topic [
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+  %entities;
+]>
+
+<topic xml:id="libvirt-storage" role="reference" xml:lang="fr-fr" xmlns="http://docbook.org/ns/docbook" version="5.2" xmlns:its="http://www.w3.org/2005/11/its" xmlns:xi="http://www.w3.org/2001/XInclude" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:trans="http://docbook.org/ns/transclusion">
+  <title>Sujets de stockage avancés</title>
+  <info>
+    <dm:docmanager xmlns:dm="urn:x-suse:ns:docmanager">
+      <dm:bugtracker/>
+      <dm:translation>yes</dm:translation>
+    </dm:docmanager>
+  <revhistory xml:id="rh-cha-libvirt-storage">
+   <revision>
+     <date>2024-06-27</date>
+     <revdescription>
+       <para/>
+     </revdescription>
+   </revision>
+ </revhistory>
+</info>
+  <para>
+    Ce chapitre présente des sujets avancés sur la manipulation du stockage du point de vue de &vmhost;.
+  </para>
+  <section xml:id="sec-libvirt-storage-locking">
+    <title>Verrouillage des fichiers disque et des périphériques de bloc avec <systemitem class="daemon">virtlockd</systemitem></title>
+
+    <para>
+      Le verrouillage des périphériques de bloc et des fichiers disque empêche les écritures simultanées sur ces ressources depuis différentes machines virtuelles invitées. Il offre une protection contre le démarrage du même &vmguest; deux fois, ou l'ajout du même disque à deux machines virtuelles différentes. Cela réduit le risque que l'image disque d'une machine virtuelle soit corrompue en raison d'une mauvaise configuration.
+    </para>
+
+    <para>
+      Le verrouillage est contrôlé par un daemon appelé <systemitem class="daemon">virtlockd</systemitem>. Comme il fonctionne indépendamment du daemon <systemitem class="daemon">virtqemud</systemitem>, les verrous persistent même en cas de plantage ou de redémarrage de <systemitem class="daemon">virtqemud</systemitem>. Les verrous persistent même pendant une mise à jour de <systemitem class="daemon">virtlockd</systemitem> lui-même, car il peut se réexécuter. Cela garantit que les &vmguest;s n'ont <emphasis>pas</emphasis> besoin d'être redémarrés lors d'une mise à jour de <systemitem class="daemon">virtlockd</systemitem>. <systemitem class="daemon">virtlockd</systemitem> est pris en charge pour &kvm;.
+    </para>
+
+    <section xml:id="sec-libvirt-storage-locking-enable">
+      <title>Activer le verrouillage</title>
+      <para>
+        Le verrouillage des disques virtuels n'est pas activé par défaut sur &productname;. Pour l'activer et le démarrer automatiquement au redémarrage, effectuez les étapes suivantes :
+      </para>
+      <procedure>
+        <step>
+          <para>
+            Modifiez <filename>/etc/libvirt/qemu.conf</filename> et définissez
+          </para>
+<screen>lock_manager = "lockd"</screen>
+        </step>
+        <step>
+          <para>
+            Démarrez le daemon <systemitem class="daemon">virtlockd</systemitem> avec la commande suivante :
+          </para>
+<screen>&prompt.sudo;systemctl start virtlockd</screen>
+        </step>
+        <step>
+          <para>
+            Redémarrez le daemon <systemitem class="daemon">virtqemud</systemitem> avec :
+          </para>
+<screen>&prompt.sudo;<command>systemctl restart virtqemud</command></screen>
+        </step>
+        <step>
+          <para>
+            Assurez-vous que <systemitem class="daemon">virtlockd</systemitem> est démarré automatiquement lors du démarrage du système :
+          </para>
+<screen>&prompt.sudo;systemctl enable virtlockd</screen>
+        </step>
+      </procedure>
+    </section>
+
+    <section xml:id="sec-libvirt-storage-locking-configure">
+      <title>Configurer le verrouillage</title>
+      <para>
+        Par défaut, <systemitem class="daemon">virtlockd</systemitem> est configuré pour verrouiller automatiquement tous les disques configurés pour vos &vmguest;. Le paramètre par défaut utilise un espace de verrouillage <quote>direct</quote>, où les verrous sont acquis sur les chemins de fichiers réels associés aux périphériques &lt;disk> des machines virtuelles invitées. Par exemple, <literal>flock(2)</literal> est appelé directement sur <filename>/var/lib/libvirt/images/my-server/disk0.raw</filename> lorsque le &vmguest; contient le périphérique &lt;disk> suivant :
+      </para>
+<screen>&lt;disk type='file' device='disk'&gt;
+ &lt;driver name='qemu' type='raw'/&gt;
+ &lt;source file='/var/lib/libvirt/images/my-server/disk0.raw'/&gt;
+ &lt;target dev='vda' bus='virtio'/&gt;
+&lt;/disk&gt;</screen>
+      <para>
+        La configuration de <systemitem class="daemon">virtlockd</systemitem> peut être modifiée en éditant le fichier <filename>/etc/libvirt/qemu-lockd.conf</filename>. Il contient également des commentaires détaillés avec des informations supplémentaires. Assurez-vous d'activer les modifications de configuration en rechargeant <systemitem class="daemon">virtlockd</systemitem> :
+      </para>
+<screen>&prompt.sudo;systemctl reload virtlockd</screen>
+      <!-- fs 2014-08-05: FIXME Check if tru &sle; 11 SP3
+        <note>
+        <title>Locking currently only available for all disks</title>
+        <para>
+        Currently, locking can only be activated globally, so that all virtual
+        disks are locked. Support for locking selected disks is planned for future
+        releases.
+        </para>
+        </note>
+        <section id="sec-libvirt-storage-locking-configure-noauto">
+        <title>Manually managing locks</title>
+        <para>
+        As stated above, all virtual disks are locked by default. To
+        restrict locking to selected disks, you need to turn off auto locking by
+        setting
+        </para>
+        <screen>auto_disk_leases = 0</screen>
+        <para>
+        If auto locking is turned off you need to add &lt;lease> statements to
+        the &lt;devices> section of the &vmguest;s XML definitions by editing
+        them with the <command>virsh edit</command> command. A sample entry will
+        look like the following example:
+        </para>
+        see https://www.redhat.com/archives/libvir-list/2013-April/msg01714.html
+        <screen>TBD</screen>
+        <para>
+        Device leases
+        When using a lock manager, it may be desirable to record device leases against a VM. The lock manager will ensure the VM won't start unless the leases can be acquired.
+        ...
+        <devices>
+        ...
+        <lease>
+        <lockspace>somearea</lockspace>
+        <key>somekey</key>
+        <target path='/some/lease/path' offset='1024'/>
+        </lease>
+        ...
+        </devices>
+        ...
+        lockspace
+        This is an arbitrary string, identifying the lockspace within which the key is held. Lock managers may impose extra restrictions on the format, or length of the lockspace name.
+        key
+        This is an arbitrary string, uniquely identifying the lease to be acquired. Lock managers may impose extra restrictions on the format, or length of the key.
+        target
+        This is the fully qualified path of the file associated with the
+        lockspace. The offset specifies where the lease is stored within the file. If
+        the lock manager does not require a offset, just pass 0.
+        </para>
+        <important>
+        <title>Starting &vmguest;s without locking</title>
+        <para>
+        If auto locking is disabled, <systemitem
+        class="daemon">virtlockd</systemitem> automatically prevents all
+        &vmguest;s that have no proper <quote>lease-configuration</quote> from
+        being started. This ensures that only &vmguest;s with disks that are
+        locked can be started.
+        </para>
+        <para>
+        Disable this behavior by setting
+        </para>
+        <screen>require_lease_for_disks = 0</screen>
+        </important>
+        </section>
+        -->
+      <section xml:id="sec-libvirt-storage-locking-configure-shared-fs">
+        <title>Activation d'un espace de verrouillage indirect</title>
+        <para>
+          La configuration par défaut de <systemitem class="daemon">virtlockd</systemitem> utilise un espace de verrouillage <quote>direct</quote>. Cela signifie que les verrous sont acquis par rapport aux chemins de fichiers réels associés aux périphériques &lt;disk>.
+        </para>
+        <para>
+          Si les chemins des fichiers disque ne sont pas accessibles à tous les hôtes, <systemitem class="daemon">virtlockd</systemitem> peut être configuré pour autoriser un espace de verrouillage <quote>indirect</quote>. Cela signifie qu'un hachage du chemin de l'image disque est utilisé pour créer un fichier dans le répertoire de l'espace de verrouillage indirect. Les verrous sont alors maintenus sur ces fichiers de hachage plutôt que sur les chemins réels des fichiers disque. L'espace de verrouillage indirect est également utile si le système de fichiers contenant les fichiers de disque ne prend pas en charge les verrous <literal>fcntl()</literal>. Un espace de verrouillage indirect est spécifié avec le paramètre <option>file_lockspace_dir</option> :
+        </para>
+<screen>file_lockspace_dir = "<replaceable>/MY_LOCKSPACE_DIRECTORY</replaceable>"</screen>
+      </section>
+      <section xml:id="sec-libvirt-storage-locking-configure-lvm-iscsi">
+        <title>Activer le verrouillage sur les volumes LVM ou iSCSI</title>
+        <para>
+          Lorsque vous souhaitez verrouiller des disques virtuels placés sur des volumes LVM ou iSCSI partagés par plusieurs hôtes, le verrouillage doit être effectué par UUID plutôt que par chemin (qui est utilisé par défaut). De plus, le répertoire de l'espace de verrouillage doit être placé sur un système de fichiers partagé accessible par tous les hôtes partageant le volume. Définissez les options suivantes pour LVM et/ou iSCSI :
+        </para>
+<screen>lvm_lockspace_dir = "<replaceable>/MY_LOCKSPACE_DIRECTORY</replaceable>"
+iscsi_lockspace_dir = "<replaceable>/MY_LOCKSPACE_DIRECTORY</replaceable>"</screen>
+      </section>
+    </section>
+  </section>
+  <section xml:id="sec-libvirt-storage-resize">
+    <title>Redimensionnement en ligne des périphériques de bloc invités</title>
+
+    <para>
+      Parfois, vous devez modifier&mdash;augmenter ou réduire&mdash;la taille du périphérique de bloc utilisé par votre système invité. Par exemple, lorsque l'espace disque initialement alloué ne suffit plus, il est temps d'augmenter sa taille. Si le disque invité réside sur un <emphasis>volume logique</emphasis>, vous pouvez le redimensionner pendant que le système invité est en cours d'exécution. Il s'agit d'un avantage important par rapport au redimensionnement de disque hors ligne, car le service fourni par l'invité n'est pas interrompu par le processus de redimensionnement. Pour redimensionner un disque &vmguest;, suivez ces étapes :
+    <!--(see the
+      <command>virt-resize</command> command from the
+      <xref linkend="sec-guestfs-tools"/> package)--></para>
+
+    <procedure>
+      <title>Redimensionnement en ligne du disque invité</title>
+      <step>
+        <para>
+          À l'intérieur du système invité, vérifiez la taille actuelle du disque (par exemple <filename>/dev/vda</filename>).
+        </para>
+<screen>&prompt.root;fdisk -l /dev/vda
+Disk /dev/sda: 160.0 GB, 160041885696 bytes, 312581808 sectors
+Units = sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 512 bytes / 512 bytes</screen>
+      </step>
+      <step>
+        <para>
+          Sur l'hôte, redimensionnez le volume logique contenant le disque <filename>/dev/vda</filename> de l'invité à la taille requise, par exemple 200&nbsp; Go.
+        </para>
+<screen>&prompt.root;lvresize -L 200G /dev/mapper/vg00-home
+Extending logical volume home to 200 GiB
+Logical volume home successfully resized</screen>
+      </step>
+      <step>
+        <para>
+          Sur l'hôte, redimensionnez le périphérique de bloc lié au disque <filename>/dev/mapper/vg00-home</filename> de l'invité. Vous pouvez trouver le <replaceable>DOMAIN_ID</replaceable> avec <command>virsh
+          list</command>.
+        </para>
+<screen>&prompt.root;virsh blockresize  --path /dev/vg00/home --size 200G <replaceable>DOMAIN_ID</replaceable>
+Block device '/dev/vg00/home' is resized</screen>
+      </step>
+      <step>
+        <para>
+          Vérifiez que la nouvelle taille de disque est acceptée par l'invité.
+        </para>
+<screen>&prompt.root;fdisk -l /dev/vda
+Disk /dev/sda: 200.0 GB, 200052357120 bytes, 390727260 sectors
+Units = sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 512 bytes / 512 bytes</screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sec-libvirt-storage-share">
+    <title>Partage de répertoires entre l'hôte et les invités (dispositif d'intercommunication (pass-through) du système de fichiers)</title>
+
+    <para>
+      libvirt permet de partager des répertoires entre l'hôte et les invités grâce à la fonctionnalité de dispositif d'intercommunication (pass-through) du système de fichiers de &qemu; (également appelée VirtFS). Plusieurs &vmguest;s peuvent également accéder simultanément à un tel répertoire, qui peut donc servir à échanger des fichiers entre &vmguest;s.
+    </para>
+
+    <note>
+      <title>Invités Windows et dispositif d'intercommunication (pass-through) du système de fichiers</title>
+      <para>
+        Le partage de répertoires entre &vmhost; et des invités Windows via le dispositif d'intercommunication (pass-through) du système de fichiers ne fonctionne pas, car Windows ne dispose pas des pilotes requis pour monter le répertoire partagé.
+      </para>
+    </note>
+
+    <para>
+      Pour rendre un répertoire partagé disponible sur un &vmguest;, procédez comme suit :
+    </para>
+
+    <procedure>
+      <step>
+        <para>
+          Ouvrez la console de l'invité dans &vmm; et choisissez <menuchoice><guimenu>Affichage</guimenu> <guimenu>Détails</guimenu></menuchoice> dans le menu ou cliquez sur <guimenu>Afficher les détails du matériel virtuel</guimenu> dans la barre d'outils. Choisissez <menuchoice> <guimenu>Ajouter du matériel</guimenu> <guimenu>Système de fichiers</guimenu> </menuchoice> pour ouvrir la boîte de dialogue <guimenu>Dispositif d'intercommunication (pass-through) du système de fichiers</guimenu>.
+        </para>
+      </step>
+      <step>
+        <para>
+          <guimenu>Pilote</guimenu> vous permet de choisir entre un pilote basé sur un <guimenu>descripteur</guimenu> ou sur un <guimenu>chemin</guimenu>. La valeur par défaut est <guimenu>Chemin</guimenu>. <guimenu>Mode</guimenu> vous permet de choisir le modèle de sécurité, qui influence la manière dont les permissions de fichiers sont définies sur l'hôte. Vous disposez de trois options :
+        </para>
+        <variablelist>
+          <varlistentry>
+            <term><guimenu>Intercommunication (pass-through)</guimenu> (par défaut)</term>
+            <listitem>
+              <para>
+                Les fichiers sur le système de fichiers sont directement créés avec les identifiants de l'utilisateur client. Ceci est similaire à ce que NFSv3 utilise.
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><guimenu>Squash</guimenu></term>
+            <listitem>
+              <para>
+                Identique à <guimenu>Intercommunication (pass-through)</guimenu>, mais l'échec des opérations privilégiées comme <command>chown</command> est ignoré. Ceci est requis lorsque &kvm; n'est pas exécuté avec les privilèges <systemitem class="username">root</systemitem>.
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><guimenu>Unité assignée</guimenu></term>
+            <listitem>
+              <para>
+                Les fichiers sont créés avec les identifiants du serveur de fichiers (<literal>qemu.qemu</literal>). Les identifiants de l'utilisateur et les identifiants de l'utilisateur client sont enregistrés dans des attributs étendus. Ce modèle est recommandé lorsque les domaines hôte et invité doivent être maintenus isolés.
+              </para>
+            </listitem>
+          </varlistentry>
+        </variablelist>
+      </step>
+      <step>
+        <para>
+          Spécifiez le chemin vers le répertoire sur le &vmhost; avec <guimenu>Chemin source</guimenu>. Entrez une chaîne dans <guimenu>Chemin cible</guimenu> à utiliser comme étiquette pour monter le répertoire partagé. La chaîne de ce champ est uniquement une étiquette, pas un chemin sur le &vmguest;.
+        </para>
+      </step>
+      <step>
+        <para>
+          <guimenu>Appliquer</guimenu> le paramètre. Si la &vmguest; est en cours d'exécution, vous devez l'arrêter pour appliquer le nouveau paramètre (redémarrer l'invité n'est pas suffisant).
+        </para>
+      </step>
+      <step>
+        <para>
+          Démarrez la &vmguest;. Pour monter le répertoire partagé, entrez la commande suivante :
+        </para>
+<screen>&prompt.sudo;mount -t 9p -o trans=virtio,version=9p2000.L,rw <replaceable>TAG</replaceable> /<replaceable>MOUNT_POINT</replaceable></screen>
+        <para>
+          Pour rendre le répertoire partagé disponible en permanence, ajoutez la ligne suivante au fichier <filename>/etc/fstab</filename> :
+        </para>
+<screen><replaceable>TAG</replaceable>   /<replaceable>MOUNT_POINT</replaceable>    9p  trans=virtio,version=9p2000.L,rw    0   0</screen>
+      </step>
+    </procedure>
+  </section>  
+</topic>

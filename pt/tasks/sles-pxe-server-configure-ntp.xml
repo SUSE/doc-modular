@@ -1,0 +1,257 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-configure-ntp"
+ role="task" xml:lang="pt-br"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Configurando um servidor NTP com o <systemitem>chrony</systemitem></title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Esta seção explica como configurar serviços NTP usando <systemitem>chrony</systemitem> para manter o relógio do servidor PXE preciso e, quando necessário, fornecer sincronização de horário para clientes PXE durante &productname; &productnumber; instalações. A sincronização de horário adequada evita erros de validação de certificado e mantém os logs do sistema com carimbos de data/hora precisos durante instalações baseadas em rede.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-configure-ntp-intro">
+    <title>O papel da sincronização de horário NTP na inicialização PXE</title>
+    <para>
+      O horário sincronizado evita erros de validação de certificado durante conexões HTTPS e mantém os carimbos de data/hora dos logs precisos, embora o NTP não seja estritamente necessário para que uma implantação PXE funcione. A necessidade de o próprio servidor PXE fornecer horário aos clientes PXE depende da sua rede:
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          Se os clientes PXE já puderem alcançar uma fonte NTP diferente do servidor PXE, como um gateway ou roteador operado separadamente dele (a configuração usada no restante deste artigo, onde o servidor NTP da rede de exemplo é o gateway em <literal>192.168.1.1</literal>), você só precisa de <systemitem>chrony</systemitem> para manter o relógio do próprio servidor PXE preciso. Os clientes PXE obtêm o endereço do servidor NTP a partir dessa fonte externa via DHCP, não do servidor PXE.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Se o servidor PXE também atuar como gateway da rede, por exemplo, em uma rede de teste isolada ou air-gapped sem outra fonte NTP alcançável pelos clientes, configure <systemitem>chrony</systemitem> no servidor PXE para também fornecer horário para esses clientes, conforme mostrado abaixo.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-configure-ntp-reqs">
+    <title>Requisitos para configurar os serviços NTP do chrony</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          O pacote <package>chrony</package> instalado.
+        </para>
+<screen>&prompt.sudo;<command>zypper install chrony</command></screen>
+      </listitem>
+      <listitem>
+        <para>
+          Conectividade de rede com os servidores NTP upstream.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Privilégios administrativos para configurar os serviços NTP.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-configure-ntp-setup">
+    <title>Configurando o serviço NTP <systemitem>chrony</systemitem></title>
+    <para>
+      O serviço de <systemitem>chrony</systemitem> oferece a funcionalidade NTP com sincronização automática de horário para servidores upstream e recursos de exibição de horário local para clientes de rede.
+    </para>
+    <procedure xml:id="proc-configure-chrony">
+      <title>Configurando o servidor NTP do <systemitem>chrony</systemitem></title>
+      <step>
+        <para>
+          Habilite e inicie o serviço <systemitem>chrony</systemitem>:
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable --now chronyd.service</command></screen>
+      </step>
+      <step>
+        <para>
+          Opcionalmente, permita que os clientes PXE sincronizem o horário a partir deste servidor se eles não puderem alcançar uma fonte NTP diferente do próprio servidor PXE, por exemplo, porque o servidor PXE também atua como gateway da rede:
+        </para>
+<screen>&prompt.sudo;<command>cat >> /etc/chrony.conf &lt;&lt; 'EOF'</command>
+# Allow NTP clients on the PXE network to sync from this server
+allow 192.168.1.0/24
+allow 2001:db8:0:1::/64
+EOF
+</screen>
+        <para>
+          Reinicie <systemitem>chrony</systemitem> para aplicar a alteração:
+        </para>
+<screen>&prompt.sudo;<command>systemctl restart chronyd.service</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-configure-ntp-verify">
+    <title>Verificando a configuração do NTP</title>
+    <para>
+      Teste a funcionalidade do serviço NTP para garantir que a sincronização de horário funcione corretamente.
+    </para>
+    <procedure xml:id="proc-verify-ntp">
+      <title>Testando a funcionalidade do servidor NTP</title>
+      <step>
+        <para>
+          Verifique o status do serviço <systemitem>chrony</systemitem>:
+        </para>
+<screen>&prompt.user;<command>systemctl status chronyd.service</command></screen>
+      </step>
+      <step>
+        <para>
+          Veja o status da sincronização de horário atual:
+        </para>
+<screen>&prompt.user;<command>chronyc tracking</command></screen>
+      </step>
+      <step>
+        <para>
+          Liste as fontes de NTP configuradas:
+        </para>
+<screen>&prompt.user;<command>chronyc sources</command></screen>
+      </step>
+      <step>
+        <para>
+          Verifique as estatísticas do servidor NTP:
+        </para>
+<screen>&prompt.user;<command>chronyc sourcestats</command></screen>
+      </step>
+      <step>
+        <para>
+          Opcionalmente, se você configurou <systemitem>chrony</systemitem> para fornecer horário aos clientes PXE, verifique se a diretiva <literal>allow</literal> está presente:
+        </para>
+<screen>&prompt.user;<command>grep allow /etc/chrony.conf</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-configure-ntp-troubleshooting">
+    <title>Solucionando problemas da configuração do NTP</title>
+    <para>
+      Esta seção descreve problemas comuns ao configurar <systemitem>chrony</systemitem> para serviços NTP em ambientes PXE.
+    </para>
+    <section xml:id="sles-pxe-server-ntp-troubleshoot-service">
+      <title>Problemas de inicialização do serviço chrony</title>
+      <para>
+        Pode haver falha para iniciar o serviço <systemitem>chrony</systemitem> devido a erros de configuração ou problemas de conectividade de rede.
+      </para>
+      <procedure xml:id="proc-debug-ntp-service">
+        <title>Resolvendo problemas do serviço NTP</title>
+        <step>
+          <para>
+            Verifique o status e os registros do serviço <systemitem>chrony</systemitem>:
+          </para>
+<screen>&prompt.user;<command>systemctl status chronyd.service</command></screen>
+        </step>
+        <step>
+          <para>
+            Veja os registros detalhados do serviço:
+          </para>
+<screen>&prompt.user;<command>journalctl -u chronyd.service -f</command></screen>
+        </step>
+        <step>
+          <para>
+            Teste a configuração do <systemitem>chrony</systemitem>:
+          </para>
+<screen>&prompt.sudo;<command>chronyd -Q</command></screen>
+        </step>
+        <step>
+          <para>
+            Reinicie os serviços, se necessário:
+          </para>
+<screen>&prompt.sudo;<command>systemctl restart chronyd.service</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-ntp-troubleshoot-sync">
+      <title>Falhas de sincronização de horário</title>
+      <para>
+        Pode haver falha na sincronização de horário devido a problemas de rede ou à configuração incorreta do servidor.
+      </para>
+      <procedure xml:id="proc-debug-ntp-sync">
+        <title>Diagnosticando problemas de sincronização de horário</title>
+        <step>
+          <para>
+            Verifique o status da sincronização atual:
+          </para>
+<screen>&prompt.user;<command>chronyc tracking</command></screen>
+        </step>
+        <step>
+          <para>
+            Veja a conectividade da fonte de NTP:
+          </para>
+<screen>&prompt.user;<command>chronyc sources -v</command></screen>
+        </step>
+        <step>
+          <para>
+            Force a sincronização imediata:
+          </para>
+<screen>&prompt.sudo;<command>chronyc makestep</command></screen>
+        </step>
+        <step>
+          <para>
+            Compare o horário do sistema com o relógio do hardware:
+          </para>
+<screen>&prompt.user;<command>timedatectl status</command></screen>
+        </step>
+        <step>
+          <para>
+            Verifique a conectividade de rede com os servidores NTP:
+          </para>
+<screen>&prompt.user;<command>chronyc activity</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-ntp-troubleshoot-firewall">
+      <title>Problemas de firewall e rede</title>
+      <para>
+        As regras de firewall podem bloquear o tráfego NTP, impedindo a sincronização de horário.
+      </para>
+      <procedure xml:id="proc-debug-ntp-firewall">
+        <title>Resolvendo a conectividade de rede NTP</title>
+        <step>
+          <para>
+            Verifique se a porta NTP está aberta no gateway de segurança:
+          </para>
+<screen>&prompt.user;<command>firewall-cmd --list-services | grep ntp</command></screen>
+        </step>
+        <step>
+          <para>
+            Adicione o serviço NTP ao firewall, se necessário:
+          </para>
+<screen>&prompt.sudo;<command>firewall-cmd --permanent --add-service=ntp</command></screen>
+        </step>
+        <step>
+          <para>
+            Recarregue a configuração do firewall:
+          </para>
+<screen>&prompt.sudo;<command>firewall-cmd --reload</command></screen>
+        </step>
+        <step>
+          <para>
+            Teste a conectividade NTP manualmente:
+          </para>
+<screen>&prompt.user;<command>ntpdate -q pool.ntp.org</command></screen>
+        </step>
+        <step>
+          <para>
+            Verifique o uso da porta do <systemitem>chrony</systemitem>:
+          </para>
+<screen>&prompt.user;<command>ss -ulnp | grep :123</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+  <section xml:id="sles-pxe-server-configure-ntp-next-steps">
+    <title>Próximas etapas</title>
+    <para>
+      O NTP está agora configurado. Continue com os serviços PXE restantes necessários para sua implantação, como DHCP.
+    </para>
+  </section>
+</topic>

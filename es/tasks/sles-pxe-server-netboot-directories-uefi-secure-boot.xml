@@ -1,0 +1,243 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="sles-pxe-server-netboot-directories-uefi-secure-boot"
+ role="task" xml:lang="es-es"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Creación de directorios NetBoot de &grub; para el servidor PXE</title>
+    <!-- can be changed via merge
+      in the assembly -->
+    <!-- add author's e-mail -->
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <!-- can be changed via merge in the assembly -->
+      <para>
+        Esta sección explica cómo crear directorios NetBoot de &grub; para servidores PXE mediante <command>grub2-mknetdir</command>, lo que genera directorios específicos de cada arquitectura para sistemas &x86-64; (UEFI y BIOS)<phrase os="sles">, &aarch64;</phrase> y &ppc64le;. Para la compatibilidad con el arranque seguro, los administradores deben copiar los archivos EFI firmados de los medios de instalación o utilizar el paquete <package>shim</package> para sustituir los archivos por defecto del cargador de inicio sin firmar.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-netboot-directories-uefi-secure-boot-introduction">
+    <title>Estructura de directorios NetBoot de &grub; para el arranque PXE</title>
+    <para>
+      En esta sección se describe cómo configurar directorios NetBoot de &grub; para la ampliación del servidor PXE a varias arquitecturas. El comando <command>grub2-mknetdir</command> crea directorios específicos de arquitectura en <filename>/srv/tftpboot/boot/grub2/</filename> para diferentes plataformas. Por ejemplo, los sistemas &x86-64; generan directorios tanto para UEFI (<filename>x86_64-efi</filename>) como para BIOS heredado (<filename>i386-pc</filename>)<phrase os="sles">, y los sistemas &aarch64; crean su directorio UEFI en <filename>arm64-efi</filename></phrase>. Los sistemas &ppc64le; (<filename>powerpc-ieee1275</filename>) utilizan OpenFirmware/OPAL en lugar de UEFI y tienen su propio mecanismo de arranque seguro independiente de &uefisecboot;; el cargador de inicio &grub; se encuentra en <filename>/boot/grub2/grub.elf</filename> en las ISO.
+    </para>
+    <important>
+     <para>
+      En el contexto de esta sección, el arranque seguro se aplica a &x86-64; <phrase os="sles">y &aarch64;, ambas arquitecturas</phrase><phrase os="sles4sap">, esta arquitectura</phrase>. &grub; El arranque seguro PXE para &ppc64le; (que utiliza un mecanismo diferente específico de la plataforma) no se trata aquí.
+     </para>
+    </important>
+    <para>
+     Para la compatibilidad con el arranque seguro, que no proporcionan los archivos <filename>core.efi</filename> sin firmar por defecto, los administradores deben obtener archivos EFI firmados. Los archivos firmados se pueden obtener de cualquiera de las siguientes fuentes:
+    </para>
+    <itemizedlist>
+     <listitem>
+      <para>
+       El paquete <package>shim</package> instalado en el servidor PXE (<command>zypper install
+       shim</command>), que proporciona <filename>shim.efi</filename>, <filename>grub.efi</filename> y <filename>MokManager.efi</filename> en <filename>/usr/share/efi/<replaceable>ARCH</replaceable>/</filename>. Tenga en cuenta que el paquete <package>shim</package> solo proporciona archivos para la arquitectura del propio servidor PXE. Para admitir una arquitectura diferente, utilice la ISO de los medios de instalación o extraiga manualmente los archivos del paquete <package>shim</package> específico de la arquitectura.
+      </para>
+     </listitem>
+     <listitem>
+      <para>
+       La ISO de los medios de instalación (montada y copiada desde <filename>/mnt/EFI/BOOT/*.efi</filename>), que proporciona archivos EFI firmados para la arquitectura de destino independientemente de la arquitectura del servidor PXE.
+      </para>
+     </listitem>
+    </itemizedlist>
+    <para>
+     Los archivos deben copiarse en los directorios de arquitectura correspondientes. Esto garantiza una resolución correcta de los enlaces simbólicos para mantener todos los archivos dentro del sistema de archivos raíz de TFTP.
+    </para>
+  </section>
+  <section xml:id="sles-pxe-server-netboot-directories-uefi-secure-boot-requirements">
+    <title>Requisitos para crear directorios NetBoot de &grub;</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          Asegúrese de haber instalado los siguientes paquetes: <package>grub2</package>, <package>tftp</package> y el paquete de plataforma &grub; para cada arquitectura a la que desee dar servicio: <package>grub2-x86_64-efi</package>, <package>grub2-i386-pc</package>, <package os="sles">grub2-arm64-efi</package> y <package>grub2-powerpc-ieee1275</package>.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Asegúrese de tener disponible el medio de instalación (ISO) para el montaje o el paquete <package>shim</package> instalado en el sistema. Puede descargar los medios de instalación (ISO) para su arquitectura de destino desde el &scc;.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-netboot-directories-uefi-secure-boot-executing">
+    <title>Preparación de directorios NetBoot y configuración de &uefisecboot;</title>
+    <para>
+      Este procedimiento crea la estructura de directorios &grub; necesaria para el arranque de red PXE y, opcionalmente, configura la compatibilidad con &uefisecboot; en varias arquitecturas.
+    </para>
+    <procedure>
+     <step>
+      <para>
+       Cree una estructura de directorios NetBoot de &grub;:
+      </para>
+<screen>&prompt.sudo;<command>grub2-mknetdir --net-directory=/srv/tftpboot --subdir=/boot/grub2</command></screen>
+      <para>
+       Sin una opción <option>--directory</option> explícita, <command>grub2-mknetdir</command> genera un directorio para cada paquete de plataforma &grub; instalado en el servidor PXE, junto con los directorios compartidos <filename>fonts/</filename> y <filename>locale/</filename>. Con los paquetes enumerados en <xref linkend="sles-pxe-server-netboot-directories-uefi-secure-boot-requirements"/> instalados, esto crea <filename>/srv/tftpboot/boot/grub2/x86_64-efi</filename>, <filename>/srv/tftpboot/boot/grub2/i386-pc</filename>, <filename os="sles">/srv/tftpboot/boot/grub2/arm64-efi</filename> y <filename>/srv/tftpboot/boot/grub2/powerpc-ieee1275</filename>.
+      </para>
+      <warning>
+       <para>
+        No sobrescriba manualmente el archivo <filename>grub.cfg</filename> creado por <command>grub2-mknetdir</command>.
+       </para>
+      </warning>
+     </step>
+      <step xml:id="sles-pxe-server-netboot-directories-uefi-secure-boot-core-efi-fallback">
+        <para>
+          También puede utilizar el archivo <filename>/srv/tftpboot/boot/grub2/<replaceable>ARCH</replaceable>-efi/core.efi</filename> instalado por el comando <command>grub2-mknetdir</command> con el arranque PXE mediante UEFI para &x86-64; <phrase os="sles">o &aarch64;, ambas arquitecturas</phrase><phrase os="sles4sap">, esta arquitectura</phrase>, sin realizar ninguno de los pasos siguientes. Sin embargo, <emphasis>no está firmado</emphasis>: un cliente con &uefisecboot; habilitado en el firmware lo rechaza y no arranca. Esto no es un problema si &uefisecboot; está deshabilitado en el firmware del cliente, que es el valor predeterminado en la mayoría del hardware. Realice los siguientes pasos solo si sus clientes PXE deben mantener &uefisecboot; habilitado durante el arranque.
+        </para>
+        <note>
+         <title><filename>core.efi</filename> y configuraciones de subdirectorios</title>
+         <para>
+           El archivo <filename>core.efi</filename> generado por <command>grub2-mknetdir</command> tiene <filename>/boot/grub2</filename> fijado en el código como prefijo incrustado. &grub; siempre recupera los módulos y la configuración de este prefijo en relación con la raíz TFTP, independientemente de dónde se haya cargado el propio <filename>core.efi</filename>. Si necesita servir varios entornos desde subdirectorios bajo una misma raíz TFTP, utilice <filename>shim</filename> y <filename>grub.efi</filename> del medio de instalación ISO o del paquete <package>shim</package> en su lugar, tal como se describe a continuación.
+         </para>
+        </note>
+        <para>
+         Para habilitar opcionalmente &uefisecboot; en &x86-64; <phrase os="sles">y &aarch64;, las arquitecturas compatibles</phrase><phrase os="sles4sap">, la arquitectura compatible</phrase>, realice cualquiera de los siguientes pasos:
+        </para>
+        <stepalternatives>
+          <step>
+            <para>
+              Copie los archivos necesarios del medio de instalación ISO:
+            </para>
+            <substeps>
+              <step>
+                <para>
+                  Monte la imagen ISO:
+                </para>
+<screen>&prompt.sudo;<command>mount -o loop /PATH/TO/SLES.ISO /mnt</command></screen>
+              </step>
+              <step>
+                <para>
+                  Copie los archivos EFI.
+                </para>
+<screen>&prompt.sudo;<command>cp -v /mnt/EFI/BOOT/*.efi
+/srv/tftpboot/boot/grub2/<replaceable>ARCH</replaceable>-efi/</command> <co xml:id="copy-efi-files"></co></screen>
+                <calloutlist>
+                  <callout arearefs="copy-efi-files">
+                    <para>
+                      Sustituya <filename><replaceable>ARCH</replaceable>-efi</filename> por <filename>x86_64-efi</filename><phrase os="sles"> o <filename>arm64-efi</filename>, las arquitecturas que admiten</phrase><phrase os="sles4sap">, la arquitectura que admite</phrase> el arranque seguro.
+                    </para>
+                  </callout>
+                </calloutlist>
+              </step>
+              <step>
+                <para>
+                  Desmonte el medio de instalación ISO.
+                </para>
+<screen>&prompt.sudo;<command>umount /mnt</command></screen>
+              </step>
+            </substeps>
+          </step>
+          <step>
+            <para>
+             Para &x86-64; <phrase os="sles">y &aarch64;, ambas arquitecturas</phrase><phrase os="sles4sap">, esta arquitectura</phrase>, utilice el paquete <package>shim</package> si no desea utilizar los archivos del medio de instalación ISO:
+            </para>
+            <substeps>
+              <step>
+                <para>
+                  Si aún no está instalado, instale el paquete <package>shim</package>.
+                </para>
+<screen>&prompt.sudo;<command>zypper install shim</command></screen>
+              </step>
+              <step>
+                <para>
+                  Copie los archivos firmados del cargador de inicio para la arquitectura necesaria:
+                </para>
+                <substeps>
+                  <step>
+                    <para>
+                      Copie el archivo <filename>shim.efi</filename>.
+                    </para>
+                    <stepalternatives>
+                      <step>
+                        <para>
+                          Para la arquitectura &x86-64;:
+                        </para>
+<screen>&prompt.sudo;<command>cp -v -p -L /usr/share/efi/x86_64/shim.efi /srv/tftpboot/boot/grub2/x86_64-efi/bootx64.efi</command></screen>
+                      </step>
+                      <step os="sles">
+                        <para>
+                          Para la arquitectura &aarch64;:
+                        </para>
+<screen>&prompt.sudo;<command>cp -v -p -L /usr/share/efi/aarch64/shim.efi /srv/tftpboot/boot/grub2/arm64-efi/bootaa64.efi</command></screen>
+                      </step>
+                    </stepalternatives>
+                  </step>
+                  <step>
+                    <para>
+                      Copie el archivo <filename>grub.efi</filename>.
+                    </para>
+                    <stepalternatives>
+                      <step>
+                        <para>
+                          Para la arquitectura &x86-64;:
+                        </para>
+<screen>&prompt.sudo;<command>cp -v -p -L /usr/share/efi/x86_64/grub.efi /srv/tftpboot/boot/grub2/x86_64-efi/</command></screen>
+                      </step>
+                      <step os="sles">
+                        <para>
+                          Para la arquitectura &aarch64;:
+                        </para>
+<screen>&prompt.sudo;<command>cp -v -p -L /usr/share/efi/aarch64/grub.efi /srv/tftpboot/boot/grub2/arm64-efi/</command></screen>
+                      </step>
+                    </stepalternatives>
+                  </step>
+                  <step>
+                    <para>
+                      Copie el archivo <filename>MokManager.efi</filename>.
+                    </para>
+                    <stepalternatives>
+                      <step>
+                        <para>
+                          Para la arquitectura &x86-64;:
+                        </para>
+<screen>&prompt.sudo;<command>cp -v -p -L /usr/share/efi/x86_64/MokManager.efi /srv/tftpboot/boot/grub2/x86_64-efi/</command></screen>
+                      </step>
+                      <step os="sles">
+                        <para>
+                          Para la arquitectura &aarch64;:
+                        </para>
+<screen>&prompt.sudo;<command>cp -v -p -L /usr/share/efi/aarch64/MokManager.efi /srv/tftpboot/boot/grub2/arm64-efi/</command></screen>
+                      </step>
+                    </stepalternatives>
+                  </step>
+                </substeps>
+                <note>
+                  <para>
+                    El indicador <literal>-L</literal> resuelve los enlaces simbólicos para garantizar que los archivos permanezcan dentro de la raíz TFTP.
+                  </para>
+                </note>
+              </step>
+            </substeps>
+          </step>
+        </stepalternatives>
+      </step>
+    </procedure>
+  </section>
+  <!-- section xml:id="sles-pxe-server-netboot-directories-uefi-secure-boot-summary">
+    <title>Summary</title>
+    <para>
+    A paragraph of text, summing up the result of the task.
+    </para>
+    </section>
+    <section xml:id="task-example-troubleshooting">
+    <title>Troubleshooting</title>
+    <para>
+    Add some troubleshooting information, if applicable.
+    </para>
+    </section -->
+</topic>

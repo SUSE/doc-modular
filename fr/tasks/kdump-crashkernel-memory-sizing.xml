@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/tuning_kexec.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="kdump-crashkernel-memory-sizing"
+ role="task" xml:lang="fr-fr"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Dimensionnement et réservation de la mémoire du noyau de capture</title>
+    <meta name="maintainer" content="ssarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Avant que &kdump; ne puisse capturer un vidage sur incident, une zone de mémoire dédiée doit être réservée pour le noyau de capture. Utilisez <command>kdumptool calibrate</command> pour déterminer une taille appropriée, ou définissez-la manuellement si la valeur automatique n'est pas suffisante.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="kdump-crashkernel-memory-sizing-auto">
+    <title>Utilisation de la taille calculée automatiquement</title>
+    <para>
+      Par défaut, <literal>KDUMP_CRASHKERNEL</literal> dans <filename>/etc/sysconfig/kdump</filename> est défini sur <literal>auto</literal>. Avec ce paramètre, <literal>kdumptool commandline</literal> détermine automatiquement la taille de la mémoire du noyau de capture à partir de <command>kdumptool calibrate</command>. Vous n'avez pas besoin de calculer ou de définir quoi que ce soit manuellement pour commencer. Exécutez directement l'outil de calibration pour voir les valeurs qu'il utiliserait :
+    </para>
+    <example>
+      <title>Détermination de la taille recommandée de la mémoire du noyau de capture</title>
+      <screen>&prompt.sudo; kdumptool calibrate</screen>
+      <para os="sles;sles4sap">Exemple de sortie d'un système &x86-64; :</para>
+      <screen os="sles;sles4sap">Total: 4095
+Low: 72
+High: 384
+MinLow: 72
+MaxLow: 666
+MinHigh: 0
+MaxHigh: 2048
+NonCMA: 300
+CMA: 640</screen>
+    </example>
+    <para>
+      Toutes les valeurs sont données en mégaoctets. <phrase os="sles;sles4sap">Sur &x86-64;, <literal>Low</literal> est la réservation recommandée dans la zone DMA32 (mémoire jusqu'à la limite de 4&nbsp;Gio), et <literal>High</literal> est la réservation recommandée à partir de la mémoire disponible restante. Sur <phrase os="sles">&aarch64;, &power; et &zseries;</phrase><phrase os="sles4sap">&power;</phrase>, la réservation totale est indiquée comme <literal>Low</literal>, et <literal>High</literal> est 0.</phrase><phrase os="sles4nvidia">Sur &aarch64;, la réservation totale est indiquée comme <literal>Low</literal>, et <literal>High</literal> est 0.</phrase> <literal>MinLow</literal>/<literal>MaxLow</literal> et <literal>MinHigh</literal>/<literal>MaxHigh</literal> donnent la plage valide autour de ces recommandations. <literal>NonCMA</literal> et <literal>CMA</literal> sont les tailles suggérées pour les deux parties de la réservation lorsque <literal>KDUMP_USE_CMA</literal> est activé. Reportez-vous à la page <xref linkend="kdump-sysconfig-options"/>.
+    </para>
+    <note>
+      <title>Les valeurs calibrées dépendent du système</title>
+      <para>
+        Les nombres exacts renvoyés par <command>kdumptool calibrate</command> dépendent de la quantité de RAM et de la configuration matérielle de la machine sur laquelle il s'exécute. Exécutez-le toujours sur le système cible lui-même plutôt que de réutiliser les valeurs d'une autre machine.
+      </para>
+    </note>
+  </section>
+  <section xml:id="kdump-crashkernel-memory-sizing-formats">
+    <title>Formats de mémoire du noyau de capture</title>
+    <para>
+      Lorsque vous définissez <literal>KDUMP_CRASHKERNEL</literal> manuellement, la valeur est soit <literal>auto</literal>, soit une ou plusieurs options <literal>crashkernel=</literal> dans l'un de ces formats :
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term>Taille fixe</term>
+        <listitem>
+          <para>
+            <literal>crashkernel=<replaceable>SIZE</replaceable>[@<replaceable>OFFSET</replaceable>]</literal> réserve une quantité fixe de mémoire ; par exemple, <literal>crashkernel=256M</literal>. Le décalage optionnel est l'adresse physique où commence la zone réservée. Une taille appropriée est la somme des valeurs <literal>Low</literal> et <literal>High</literal> de <command>kdumptool calibrate</command>. Sur <phrase os="sles">&aarch64;, &power; et &zseries;</phrase><phrase os="sles4sap">&power;</phrase><phrase os="sles4nvidia">&aarch64;</phrase>, <literal>auto</literal> produit cette forme.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Répartition entre mémoire basse et mémoire haute</term>
+        <listitem>
+          <para>
+            <literal>crashkernel=<replaceable>SIZE_LOW</replaceable>M,low
+            crashkernel=<replaceable>SIZE_HIGH</replaceable>M,high</literal> réserve une zone en dessous de la limite de 4&nbsp;Gio et une autre à partir de la mémoire restante ; par exemple, <literal>crashkernel=72M,low crashkernel=384M,high</literal>. <phrase os="sles">Le noyau Linux accepte cette forme sur &x86-64; et &aarch64; uniquement.</phrase><phrase os="sles4sap">Le noyau Linux accepte cette forme sur &x86-64; uniquement.</phrase> <phrase os="sles;sles4sap">Sur &x86-64;, <literal>auto</literal> produit cette forme lorsque <command>kdumptool calibrate</command> rapporte une valeur <literal>Low</literal> supérieure à 0. Sinon, il définit uniquement la valeur <literal>,high</literal>.</phrase>
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Taille dépendant de la RAM installée</term>
+        <listitem>
+          <para>
+            <literal>crashkernel=<replaceable>RANGE1</replaceable>:<replaceable>SIZE1</replaceable>[,<replaceable>RANGE2</replaceable>:<replaceable>SIZE2</replaceable>,...][@<replaceable>OFFSET</replaceable>]</literal> réserve une taille qui dépend de la quantité de RAM installée. Chaque plage a la forme <replaceable>START</replaceable>-[<replaceable>END</replaceable>], où la borne de début est incluse et la borne de fin est exclue. Par exemple, <literal>crashkernel=512M-2G:64M,2G-:128M</literal> réserve :
+          </para>
+          <itemizedlist>
+            <listitem>
+              <para>
+                Rien sur les systèmes avec moins de 512&nbsp;Mio de RAM
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                64&nbsp;Mio sur les systèmes disposant d’au moins 512&nbsp;Mio mais de moins de 2&nbsp;Gio
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                128&nbsp;Mio sur les systèmes avec 2&nbsp;Gio ou plus
+              </para>
+            </listitem>
+          </itemizedlist>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+  <section xml:id="kdump-crashkernel-memory-sizing-manual">
+    <title>Définition d'une valeur manuelle</title>
+    <para>
+      Remplacez manuellement la réservation calculée automatiquement si elle n'est pas suffisante, par exemple si &kdump; manque toujours de mémoire lors de la capture d'un vidage. Prenez la valeur recommandée par <command>kdumptool calibrate</command> et, si le système possède plusieurs chemins du noyau Linux vers des LUN (chemins vers des périphériques de stockage) connectés, ajoutez-y environ la moitié du nombre de LUN :
+    </para>
+    <screen><replaceable>SIZE</replaceable> = <replaceable>RECOMMENDATION</replaceable> + (<replaceable>LUNS</replaceable> / 2)</screen>
+    <para>
+      Où <replaceable>LUNS</replaceable> est le nombre maximal de chemins du noyau Linux vers des LUN que vous prévoyez que le système aura (à l’exclusion des périphériques multipath, qui sont ignorés). Pour compter les LUN actuellement visibles :
+    </para>
+    <screen>&prompt.user; grep -c Lun /proc/scsi/scsi</screen>
+    <para os="sles;sles4sap">
+      Sur &x86-64;, utilisez la valeur <literal>High</literal> comme <replaceable>RECOMMENDATION</replaceable>. Définissez le résultat, avec la valeur <literal>Low</literal> non modifiée comme <replaceable>LOW</replaceable>, dans <filename>/etc/sysconfig/kdump</filename> :
+    </para>
+    <screen os="sles;sles4sap">KDUMP_CRASHKERNEL="crashkernel=<replaceable>SIZE</replaceable>M,high crashkernel=<replaceable>LOW</replaceable>M,low"</screen>
+    <para os="sles;sles4sap">
+      Lorsque la réservation est placée au-dessus de 4&nbsp;Gio, <literal>Low</literal> est d'au moins 72&nbsp;Mio. Parmi ceux-ci, 64&nbsp;Mio sont destinés aux tampons de rebond du TLB d'E/S logiciel (<literal>swiotlb</literal>) et 8&nbsp;Mio au débordement et aux autres tampons DMA.
+    </para>
+    <para>
+      Sur <phrase os="sles">&aarch64;, &power; et &zseries;</phrase><phrase os="sles4sap">&power;</phrase><phrase os="sles4nvidia">&aarch64;</phrase>, seule la valeur <literal>Low</literal> s'applique. Utilisez-le comme <replaceable>RECOMMENDATION</replaceable> et définissez le résultat dans <filename>/etc/sysconfig/kdump</filename> :
+    </para>
+    <screen>KDUMP_CRASHKERNEL="crashkernel=<replaceable>SIZE</replaceable>M"</screen>
+    <remark>ssarkar: the LUN-based adjustment is carried forward from the SLE 15 tuning guide.
+    kdumptool calibrate does not count LUNs and man 7 kdump does not mention them, so nothing
+    in the current tools backs the formula. Asked the kdump SME on PR #802 whether it is still
+    valid. That the whole reservation is reported as Low on every architecture other than
+    x86-64 is confirmed from the kdumptool calibrate source and the kdumptool script; not run on
+    AArch64, POWER or IBM Z.</remark>
+  </section>
+  <section xml:id="kdump-crashkernel-memory-sizing-cio-ignore" os="sles" arch="zseries">
+    <title>Réduction de la mémoire requise en excluant les périphériques inutilisés sur &zseries;</title>
+    <para>
+      Selon le nombre de périphériques disponibles, la quantité de mémoire calculée pour le noyau de capture peut ne pas être suffisante. Au lieu d'augmenter la valeur, vous pouvez limiter le nombre de périphériques que voit le noyau de capture. Le noyau Linux ne détecte pas les périphériques sur la liste de blocage <literal>cio_ignore</literal> et ne leur alloue pas de mémoire ; le noyau de capture a donc besoin de moins de mémoire.
+    </para>
+    <procedure>
+      <step>
+        <para>
+          Créez une liste de blocage contenant tous les périphériques actuellement hors ligne, et affichez-la en tant que paramètre de kernel :
+        </para>
+        <screen>&prompt.sudo; cio_ignore -u -k</screen>
+        <para>
+          La commande affiche un paramètre <literal>cio_ignore=</literal> qui bloque tous les périphériques à l'exception de ceux qui sont actuellement en ligne. La nouvelle liste de blocage prend effet immédiatement et remplace toute liste de blocage existante. Les périphériques inutilisés ne sont pas purgés, ils apparaissent donc toujours dans le sous-système de canaux. Les périphériques de canal que vous ajoutez par la suite, avec CP ATTACH sous z/VM ou par une modification dynamique de la configuration des E/S dans une LPAR, sont traités comme bloqués. Pour conserver le paramètre d'origine, exécutez <command>cio_ignore -l</command> d'abord et revenez à cet état après avoir exécuté <command>cio_ignore -u -k</command>.
+        </para>
+      </step>
+      <step>
+        <para>
+          Ajoutez le paramètre affiché à <literal>KDUMP_COMMANDLINE_APPEND</literal> dans <filename>/etc/sysconfig/kdump</filename> :
+        </para>
+        <screen>KDUMP_COMMANDLINE_APPEND="<replaceable>CIO_IGNORE_PARAMETER</replaceable>"</screen>
+      </step>
+      <step>
+        <para>
+          Redémarrez &kdump; pour appliquer le paramètre :
+        </para>
+        <screen>&prompt.sudo; systemctl restart kdump</screen>
+      </step>
+    </procedure>
+    <remark>ssarkar: carried forward from the SLE 15 tuning guide. The cio_ignore options and
+    their effect match cio_ignore(8) from s390-tools, which lists cio_ignore -u -k as an
+    example, and kdump's load.sh passes KDUMP_COMMANDLINE_APPEND to the capture kernel. Not run
+    on IBM Z, and the kdump SME did not verify it (PR #802). Needs a reviewer for IBM Z.</remark>
+  </section>
+  <section xml:id="kdump-crashkernel-memory-sizing-apply">
+    <title>Application d'une réservation modifiée</title>
+    <para>
+      Après avoir modifié <literal>KDUMP_CRASHKERNEL</literal>, un redémarrage complet du système est requis, car la réservation de mémoire du noyau de capture est appliquée au moment du démarrage. Consultez <xref linkend="kdump-enable-and-configure"/> pour savoir comment la nouvelle valeur est récupérée.
+    </para>
+  </section>
+</topic>

@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="enable-yama-lsm"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>如何启用和配置 Yama？</title><!-- can be changed via merge
+in the assembly -->
+    <!-- add author's e-mail -->
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <abstract><!-- can be changed via merge in the assembly -->
+      <para>
+        Yama 内置于大多数现代内核中，因此您无需像运行程序那样运行它。相反，您需要配置其 <literal>ptrace_scope</literal>。它自 &sles; 15 SP4 起就已成为 &sles; 内核的一部分，并自 &sles; 16 起默认启用，以限制访问权限，从而使进程只能跟踪子进程。
+      </para>
+    </abstract>
+  </info>
+ <procedure>
+  <title>设置 Yama 安全级别</title>
+  <step><para>验证您的内核是否在编译时启用了 Yama 支持。检查 Yama 配置文件是否存在：
+  </para>
+<screen>ls /proc/sys/kernel/yama/ptrace_scope</screen>
+<para>如果此文件存在，则 Yama 处于活动状态。如果您收到 <literal>No such file or directory</literal> 错误，则 Yama 很可能未编译到您的内核中，或者未在引导时作为安全模块启用。
+</para>
+</step>
+<step><para>要查看系统当前使用的模式，请读取 <literal>ptrace_scope</literal> 文件的值：
+</para>
+<screen>cat /proc/sys/kernel/yama/ptrace_scope</screen>
+<itemizedlist>
+<listitem><para>0：经典权限（安全性最低）。</para></listitem>
+<listitem><para>1：受限（大多数系统上的默认设置；只能跟踪子进程）。</para></listitem>
+<listitem><para>2：仅限管理员（需要 root 权限）。</para></listitem>
+<listitem><para>3：已禁用（安全性最高；不重启无法更改）。</para></listitem>
+</itemizedlist>
+</step>
+<step><para>您可以临时更改安全级别以查看其对工具的影响，例如 <literal>strace</literal>：</para>
+<screen>&prompt.sudo; sh -c 'echo 2 > /proc/sys/kernel/yama/ptrace_scope'</screen>
+<para> 如果级别已设置为 3，则无法使用此方法降低它。级别 3 是一种锁定模式，会持续到下次系统重启。
+</para>
+<screen>sleep 100 &amp; </screen>
+<para>记下 PID。</para>
+<para>打开一个单独的终端并尝试附加到该进程：<literal>strace -p <replaceable>PID_NO</replaceable></literal>。如果 Yama 级别 1 处于活动状态，您将看到：<literal>attach: ptrace: Operation not permitted</literal>。
+  </para>
+</step>
+<step><para> 编辑 sysctl 配置文件，使 Yama 级别永久生效：</para>
+<screen>&prompt.sudo; vi /etc/sysctl.d/10-ptrace.conf</screen>
+</step>
+<step>
+<para>如果该文件不存在，您可以创建它或编辑 <filename>/etc/sysctl.conf</filename>。</para>
+<para>添加以下行并应用更改：</para>
+<screen>kernel.yama.ptrace_scope = 1</screen>
+<screen>&prompt.sudo; sysctl -p /etc/sysctl.d/10-ptrace.conf</screen></step>
+<step><para>可选：如果您想确保 Yama 从系统启动时就处于级别 3（禁用），请将 <literal>yama.ptrace_scope=3 </literal> 添加到您的 GRUB 内核引导参数中。</para></step>
+</procedure>
+<warning><title>禁用 Yama <literal>ptrace</literal> 作用域限制</title>
+  <para><literal>kernel.yama.ptrace_scope</literal> 设置是一项安全功能，用于限制哪些进程可以使用 <literal>ptrace</literal>。当设置为 <literal>1</literal> 时，进程只能附加到其自身的直接子进程。您可以选择以下任一选项：</para>
+  <itemizedlist>
+    <listitem><para>（推荐）安装预配置的软件包，为您处理 sysctl 设置：</para>
+  <screen>&prompt.sudo; zypper install aaa_base-yama-enable-ptrace</screen></listitem>
+  <listitem><para>创建配置文件并添加以下行：</para>
+    <screen>/etc/sysctl.d/90-disable-yama.conf</screen>
+    <para><literal>kernel.yama.ptrace_scope = 0</literal> 并使用命令 <command>sysctl --system apply</command> 应用它。</para>
+       </listitem>
+  <listitem><para>通过 <package>libcap-progs</package> 软件包中的 <literal>setcap</literal> 工具为调试器赋予 <literal>CAP_SYS_PTRACE </literal> 权能：</para>
+    <screen>&prompt.sudo; setcap cap_sys_ptrace+ep /usr/bin/gdb </screen>
+    </listitem>
+    <listitem><para>在运行时，将 sysctl 设置为 <literal>0</literal>：</para>
+  <screen>sysctl -w kernel.yama.ptrace_scope=0</screen>
+  </listitem>
+  <listitem><para>以 <literal>root</literal> 身份运行相应的调试器。</para>
+    </listitem>
+  </itemizedlist>
+  <para>禁用 ptrace 限制后，您运行的任何程序都可以控制和监视您正在运行的其他应用程序。这虽然方便了软件调试，却也带来了重大的安全风险。</para>
+   <para>请注意，前两个选项是永久性的，即使在重启系统后也会保持有效。</para>
+  <para>有关详细信息，请参见 <literal>man 2 ptrace</literal>。</para>
+  </warning>
+</topic>

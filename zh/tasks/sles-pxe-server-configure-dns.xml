@@ -1,0 +1,281 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-configure-dns"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>使用 dnsmasq 配置 DNS 服务器</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        本节介绍如何使用 dnsmasq 配置 DNS 服务，为访问 &productname; &productnumber; 安装资源的 PXE 客户端提供主机名解析功能。DNS 配置使客户端能在引导 URL 和 DHCP 配置中使用主机名（而非 IP 地址）。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-configure-dns-intro">
+    <title>DNS 在 PXE 引导环境中的作用</title>
+    <para>
+      DNS 服务使 PXE 客户端能解析引导 URL 和安装源中的主机名。虽然本文不会介绍完整的 DNS 服务器配置，但本节将提供使用 dnsmasq 的基本 DNS 配置，使客户端能将 PXE 服务器主机名（pxe.example.net）解析为对应的 IP 地址。
+    </para>
+    <para>
+      如果未配置 DNS，引导 URL 必须直接使用 IP 地址（如 <literal>http://192.168.1.200/</literal> 或 <literal>http://[2001:db8:0:1::200]/</literal>）。部分 BIOS/UEFI 固件实现不支持在 DHCP TFTP URL 中使用主机名，需使用类似 <literal>tftp://[2001:db8:0:1::200]/</literal> 的 IP 地址格式。
+    </para>
+  </section>
+  <section xml:id="sles-pxe-server-configure-dns-requirements">
+    <title>配置 dnsmasq DNS 服务的先决条件</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          已安装 <package>dnsmasq</package> 软件包。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          已为 PXE 服务器配置静态 IP 地址。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          具备配置 DNS 服务的管理员权限。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-configure-dns-setup">
+    <title>为 PXE 客户端主机名解析配置 dnsmasq</title>
+    <para>
+      dnsmasq DNS 配置提供本地主机名解析功能，并使用上游名称服务器处理外部查询。
+    </para>
+    <procedure xml:id="proc-configure-dnsmasq-dns">
+      <title>设置 dnsmasq DNS 服务器</title>
+      <step>
+        <para>
+          为 dnsmasq 创建 DNS 配置文件：
+        </para>
+<screen>&prompt.sudo;<command>cat > /etc/dnsmasq.d/dns.conf &lt;&lt; 'EOF'</command>
+# DNS configuration file for dnsmasq
+
+# Log DNS queries
+log-queries
+
+# DNS cache behavior
+cache-size=10000
+local-ttl=60
+neg-ttl=10
+
+# Never forward A or AAAA queries for plain names to upstream name servers
+domain-needed
+
+# Add local domain to simple names in /etc/hosts and DHCP
+expand-hosts
+
+# Specifies DNS domain and networks including local forward and reverse declarations
+domain=example.net,192.168.1.0/24,local
+domain=example.net,2001:db8:0:1::/64,local
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          在系统 hosts 文件中添加主机名条目：
+        </para>
+<screen>&prompt.sudo;<command>cat >> /etc/hosts &lt;&lt; 'EOF'</command>
+192.168.1.200 pxe.example.net
+2001:db8:0:1::200 pxe.example.net
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          测试 dnsmasq 配置：
+        </para>
+<screen>&prompt.sudo;<command>dnsmasq --test</command></screen>
+      </step>
+      <step>
+        <para>
+          启用并启动 dnsmasq 服务：
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable --now dnsmasq</command></screen>
+      </step>
+    </procedure>
+    <note>
+      <title>DNS 转发行为</title>
+      <para>
+        默认情况下，dnsmasq 会将 <filename>/etc/resolv.conf</filename> 中的名称服务器用作转发器，并提供从 <filename>/etc/hosts</filename> 中获取的记录。这种配置使 PXE 服务器既能解析外部主机名，又能为 PXE 相关服务提供本地解析。
+      </para>
+    </note>
+  </section>
+  <section xml:id="sles-pxe-server-configure-dns-verify">
+    <title>验证 DNS 配置</title>
+    <para>
+      测试 DNS 服务器功能，确保 PXE 客户端能正常进行主机名解析。
+    </para>
+    <procedure xml:id="proc-verify-dns">
+      <title>测试 DNS 服务器功能</title>
+      <step>
+        <para>
+          测试 IPv4 主机名解析：
+        </para>
+<screen>&prompt.user;<command>nslookup pxe.example.net localhost</command></screen>
+      </step>
+      <step>
+        <para>
+          测试 IPv6 主机名解析：
+        </para>
+<screen>&prompt.user;<command>nslookup pxe.example.net localhost | grep 2001:db8</command></screen>
+      </step>
+      <step>
+        <para>
+          测试 IPv4 反向 DNS 查询：
+        </para>
+<screen>&prompt.user;<command>nslookup 192.168.1.200 localhost</command></screen>
+      </step>
+      <step>
+        <para>
+          验证外部 DNS 转发是否仍正常工作：
+        </para>
+<screen>&prompt.user;<command>nslookup google.com localhost</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-configure-dns-troubleshooting">
+    <title>排查 dnsmasq DNS 问题</title>
+    <para>
+      本节介绍了在 PXE 环境中配置 dnsmasq 以提供 DNS 服务时的常见问题。
+    </para>
+    <section xml:id="sles-pxe-server-dns-troubleshoot-config">
+      <title>dnsmasq 配置和服务问题</title>
+      <para>
+        dnsmasq 可能会因配置错误或端口冲突而无法启动。
+      </para>
+      <procedure xml:id="proc-debug-dns-config">
+        <title>解决 DNS 配置问题</title>
+        <step>
+          <para>
+            测试 dnsmasq 配置语法：
+          </para>
+<screen>&prompt.sudo;<command>dnsmasq --test</command></screen>
+        </step>
+        <step>
+          <para>
+            检查 dnsmasq 服务状态：
+          </para>
+<screen>&prompt.user;<command>systemctl status dnsmasq</command></screen>
+        </step>
+        <step>
+          <para>
+            检查哪些进程在使用 DNS 53 端口：
+          </para>
+<screen>&prompt.user;<command>ss -ulnp | grep :53</command></screen>
+        </step>
+        <step>
+          <para>
+            查看 dnsmasq 错误日志：
+          </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq -f</command></screen>
+        </step>
+        <step>
+          <para>
+            根据需要停止冲突的 DNS 服务：
+          </para>
+<screen>&prompt.sudo;<command>systemctl stop systemd-resolved</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-dns-troubleshoot-resolution">
+      <title>PXE 客户端主机名解析失败</title>
+      <para>
+        DNS 查询可能会因配置错误或主机名条目缺失而失败。
+      </para>
+      <procedure xml:id="proc-debug-dns-resolution">
+        <title>诊断 DNS 解析问题</title>
+        <step>
+          <para>
+            检查 hosts 文件中是否存在主机名条目：
+          </para>
+<screen>&prompt.user;<command>grep pxe.example.net /etc/hosts</command></screen>
+        </step>
+        <step>
+          <para>
+            验证 dnsmasq 中的域名配置：
+          </para>
+<screen>&prompt.user;<command>grep domain= /etc/dnsmasq.d/dns.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            以详细输出模式测试 DNS 查询：
+          </para>
+<screen>&prompt.user;<command>dig @localhost pxe.example.net</command></screen>
+        </step>
+        <step>
+          <para>
+            监控 dnsmasq 查询日志：
+          </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq | grep "query"</command></screen>
+        </step>
+        <step>
+          <para>
+            重启 dnsmasq 以重新加载配置：
+          </para>
+<screen>&prompt.sudo;<command>systemctl restart dnsmasq</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-dns-troubleshoot-forwarding">
+      <title>dnsmasq DNS 转发问题</title>
+      <para>
+        如果上游名称服务器配置错误，外部 DNS 查询可能会失败。
+      </para>
+      <procedure xml:id="proc-debug-dns-forwarding">
+        <title>排查 DNS 转发问题</title>
+        <step>
+          <para>
+            检查上游名称服务器配置：
+          </para>
+<screen>&prompt.user;<command>cat /etc/resolv.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            尝试直接向上游名称服务器发送查询：
+          </para>
+<screen>&prompt.user;<command>nslookup google.com 8.8.8.8</command></screen>
+        </step>
+        <step>
+          <para>
+            检查 dnsmasq 转发配置：
+          </para>
+<screen>&prompt.user;<command>grep -E "server=|no-resolv" /etc/dnsmasq.d/dns.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            根据需要添加特定上游名称服务器：
+          </para>
+<screen>&prompt.sudo;<command>echo "server=8.8.8.8" >> /etc/dnsmasq.d/dns.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            重启 dnsmasq 服务：
+          </para>
+<screen>&prompt.sudo;<command>systemctl restart dnsmasq</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+  <section xml:id="sles-pxe-server-configure-dns-next-steps">
+    <title>后续步骤</title>
+    <para>
+      DNS 现已配置完毕，PXE 客户端可以解析引导 URL 和安装源中的主机名。接下来，配置引用该 DNS 服务器的 DHCP 服务，用于客户端配置。
+    </para>
+  </section>
+</topic>

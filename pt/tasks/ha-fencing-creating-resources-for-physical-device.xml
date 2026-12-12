@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_fencing.xml -->
+
+<topic xml:id="ha-fencing-creating-resources-for-physical-device"
+ role="task" xml:lang="pt-br"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Criando recursos de fencing para um dispositivo físico</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <xi:include href="../snippets/ha-fence-agent.xml"/>
+    </abstract>
+  </info>
+
+  <para>
+    Quando um nó precisa passar por fencing, a ação de fencing geralmente é realizada por outro nó no cluster. Portanto, neste procedimento você criará vários recursos de fencing, cada um direcionado a um nó específico. Cada recurso de fencing pode ser executado em qualquer nó no cluster, exceto no nó que ele tem como alvo.
+  </para>
+  <itemizedlist>
+    <title>Pré-requisitos</title>
+    <listitem>
+      <para>
+        Um cluster &ha; existente já está em execução.
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        Todos os nós do cluster podem acessar um dispositivo físico de fencing.
+      </para>
+    </listitem>
+  </itemizedlist>
+  <para>
+    Execute este procedimento apenas em um nó no cluster:
+  </para>
+  <procedure>
+    <step>
+      <para>
+        Faça login como usuário &rootuser; ou como usuário com privilégios de <command>sudo</command>.
+      </para>
+    </step>
+    <step>
+      <para>
+        Exiba a lista de agentes de fencing disponíveis:
+      </para>
+  <screen>&prompt.user;<command>sudo crm ra list stonith</command></screen>
+    </step>
+    <step>
+      <para>
+        Exiba a lista de parâmetros necessários e opcionais para o seu dispositivo e anote os parâmetros de que você precisa para sua configuração específica:
+      </para>
+<screen>&prompt.user;<command>sudo crm ra info fence_<replaceable>AGENT</replaceable></command></screen>
+    </step>
+    <step>
+      <para>
+        Inicie o modo interativo do &crmsh;:
+      </para>
+<screen>&prompt.user;<command>sudo crm configure</command></screen>
+      <para>
+        Este modo permite que você faça várias alterações de configuração antes de confirmar todas as alterações de uma só vez.
+      </para>
+    </step>
+    <step>
+      <para>
+        Crie um recurso de fencing para cada nó no cluster. Especifique o tipo de dispositivo, os parâmetros para esse tipo de dispositivo e uma operação de monitoramento:
+      </para>
+<screen>&prompt.crm.conf;<command>primitive <replaceable>RESOURCE-NAME</replaceable> fence_<replaceable>AGENT</replaceable> \
+  params <replaceable>KEY=VALUE</replaceable> <replaceable>KEY=VALUE</replaceable> <replaceable>KEY=VALUE</replaceable> [...] \
+  op monitor interval=<replaceable>INTEGER</replaceable> timeout=<replaceable>INTEGER</replaceable></command></screen>
+      <example xml:id="ha-fencing-creating-resources-for-physical-device-primitives">
+        <title>Recursos de fencing para dois nós com um dispositivo &ibm; RSA</title>
+        <para>
+          Este exemplo mostra uma configuração básica de recurso para um dispositivo lights-out &ibm; RSA em dois nós, <systemitem>&node1;</systemitem> e <systemitem>&node2;</systemitem>:
+      </para>
+<screen>&prompt.crm.conf;<command>primitive fence-rsa-&node1; fence_rsa \
+  params pcmk_host_list=&node1; \</command><co xml:id="co-ha-fence-node"/>
+  <command>ip=&subnetI;.101 username=root password=secret \</command><co xml:id="co-ha-fence-login"/>
+  <command>op monitor interval=30m timeout=120s</command><co xml:id="co-ha-fence-monitorr"/>
+&prompt.crm.conf;<command>primitive fence-rsa-&node2; fence_rsa \
+  params pcmk_host_list=&node2; \
+  ip=&subnetI;.102 username=root password=secret \
+  op monitor interval=30m timeout=120s</command></screen>
+        <calloutlist>
+          <callout arearefs="co-ha-fence-node">
+            <para>
+              Use <literal>pcmk_host_list</literal> para especificar o nó que este recurso deve ter como alvo. Neste exemplo, o recurso <literal>fence-rsa-&node1;</literal> executa fencing no nó <systemitem>&node1;</systemitem>.
+            </para>
+         </callout>
+         <callout arearefs="co-ha-fence-login">
+            <para>
+              Forneça os detalhes de login para o dispositivo de fencing. Os parâmetros necessários dependem do dispositivo específico.
+            </para>
+            <para>
+              Se você usar o parâmetro <literal>password</literal>, a senha será obscurecida na saída do <command>crm configure show</command>, mas será armazenada como texto simples no CIB e no histórico de comandos. Alternativamente, você pode usar um parâmetro diferente, como <literal>identity_file</literal>.
+            </para>
+          </callout>
+          <callout arearefs="co-ha-fence-monitorr">
+            <para>
+              Inclua uma operação de monitoramento para verificar o status do dispositivo. Idealmente, dispositivos de fencing não são necessários com muita frequência e é improvável que falhem durante uma operação de fencing. Portanto, um intervalo de monitoramento de 30 minutos ou mais deve ser suficiente para a maioria dos dispositivos.
+            </para>
+          </callout>
+        </calloutlist>
+      </example>
+    </step>
+    <step>
+      <para>
+        Adicione restrições de localização para que cada recurso de fencing <emphasis>não possa</emphasis> ser executado no nó que ele tem como alvo:
+      </para>
+<screen>&prompt.crm.conf;<command>location <replaceable>CONSTRAINT-NAME</replaceable> <replaceable>RESOURCE-NAME</replaceable> -inf: <replaceable>NODE-NAME</replaceable></command></screen>
+      <example xml:id="ha-fencing-creating-resources-for-physical-device-constraints">
+        <title>Restrições de localização para recursos &ibm; RSA em dois nós</title>
+        <para>
+          Este exemplo mostra restrições de localização para dois nós, <systemitem>&node1;</systemitem> e <systemitem>&node2;</systemitem>:
+        </para>
+<screen>&prompt.crm.conf;<command>location loc-rsa-&node1; fence-rsa-&node1; -inf: &node1;</command>
+&prompt.crm.conf;<command>location loc-rsa-&node2; fence-rsa-&node2; -inf: &node2;</command></screen>
+        <para>
+          O recurso <literal>fence-rsa-&node1;</literal> <emphasis>não</emphasis> deve ser executado em <systemitem>&node1;</systemitem>, e o recurso <literal>fence-rsa-&node2;</literal> <emphasis>não</emphasis> deve ser executado em <systemitem>&node2;</systemitem>. Em um cluster de dois nós, isso significa que <literal>fence-rsa-&node1;</literal> sempre é executado em <systemitem>&node2;</systemitem>. Em um cluster com mais nós, isso significa que <literal>fence-rsa-&node1;</literal> pode ser executado em <emphasis>qualquer</emphasis> nó, exceto <systemitem>&node1;</systemitem>.
+        </para>
+      </example>
+    </step>
+    <step>
+      <para>
+        Habilite o fencing de nós para todo o cluster:
+      </para>
+<screen>&prompt.crm.conf;<command>property fencing-enabled=true</command></screen>
+    </step>
+    <step>
+      <para>
+        Adicione um tempo limite de fencing para definir por quanto tempo aguardar a conclusão da ação de fencing:
+      </para>
+<screen>&prompt.crm.conf;<command>property fencing-timeout=60</command></screen>
+      <para>
+        O padrão é <literal>60</literal> segundos, mas talvez você precise alterá-lo para sua configuração e infraestrutura específicas.
+      </para>
+    </step>
+    <step>
+      <para>
+        Revise a configuração do cluster atualizada:
+      </para>
+<screen>&prompt.crm.conf;<command>show</command></screen>
+    </step>
+    <step>
+      <para>
+        Confirme as alterações:
+      </para>
+<screen>&prompt.crm.conf;<command>commit</command></screen>
+    </step>
+    <step>
+      <para>
+        Saia do modo interativo:
+      </para>
+<screen>&prompt.crm.conf;<command>quit</command></screen>
+    </step>
+    <step>
+      <para>
+        Verifique o status do cluster para garantir que os recursos de fencing possam ser iniciados:
+      </para>
+<screen>&prompt.user;<command>sudo crm status</command></screen>
+    </step>
+  </procedure>
+  <para>
+    Se os recursos de fencing tiverem o status <literal>Stopped</literal>, os nós podem ter falhado ao se conectar ao dispositivo de fencing. Você pode verificar a conexão com a ferramenta de linha de comando para seu agente de fencing específico. Para obter mais informações, execute o comando <command>man fence_<replaceable>AGENT</replaceable></command>.
+  </para>
+  <example xml:id="ha-fencing-creating-resources-for-physical-device-troubleshooting">
+    <title>Testando a conexão de um nó a um dispositivo &ibm; RSA</title>
+    <para>
+      Este comando usa os detalhes de exemplo do procedimento anterior para verificar o status do nó <systemitem>&node2;</systemitem>. Ajuste este comando para sua configuração e dispositivo específicos.
+    </para>
+<screen><prompt xmlns="http://docbook.org/ns/docbook">&node1;> </prompt><command>sudo fence_rsa -a &subnetI;.102 -l root -p secret -n &node2; -o status</command></screen>
+    <para>
+      Se a conexão for bem-sucedida, a saída mostrará <literal>Status: ON</literal>. Se a conexão não for bem-sucedida, a saída mostrará uma mensagem de erro que explica o problema.
+    </para>
+  </example>
+</topic>

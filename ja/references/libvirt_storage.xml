@@ -1,0 +1,293 @@
+<?xml version="1.0"?><!DOCTYPE topic [
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+  %entities;
+]>
+
+<topic xml:id="libvirt-storage" role="reference" xml:lang="ja-jp" xmlns="http://docbook.org/ns/docbook" version="5.2" xmlns:its="http://www.w3.org/2005/11/its" xmlns:xi="http://www.w3.org/2001/XInclude" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:trans="http://docbook.org/ns/transclusion">
+  <title>高度なストレージトピック</title>
+  <info>
+    <dm:docmanager xmlns:dm="urn:x-suse:ns:docmanager">
+      <dm:bugtracker/>
+      <dm:translation>yes</dm:translation>
+    </dm:docmanager>
+  <revhistory xml:id="rh-cha-libvirt-storage">
+   <revision>
+     <date>2024-06-27</date>
+     <revdescription>
+       <para/>
+     </revdescription>
+   </revision>
+ </revhistory>
+</info>
+  <para>
+    この章では、&vmhost;の観点からストレージを操作するための高度なトピックを紹介します。
+  </para>
+  <section xml:id="sec-libvirt-storage-locking">
+    <title><systemitem class="daemon">virtlockd</systemitem>を使用したディスクファイルおよびブロックデバイスのロック</title>
+
+    <para>
+      ブロックデバイスとディスクファイルをロックすることで、異なるVMゲストからこれらのリソースへの同時書き込みを防ぎます。これにより、同じ&vmguest;を2回起動したり、同じディスクを2つの異なる仮想マシンに追加したりすることを防げます。これにより、誤った設定が原因で仮想マシンのディスクイメージが破損するリスクが軽減されます。
+    </para>
+
+    <para>
+      ロックは、<systemitem class="daemon">virtlockd</systemitem>というデーモンによって制御されます。これは<systemitem class="daemon">virtqemud</systemitem>デーモンとは独立して動作するため、<systemitem class="daemon">virtqemud</systemitem>がクラッシュまたは再起動してもロックは維持されます。ロックは<systemitem class="daemon">virtlockd</systemitem>自体の更新中も保持されます。これは、それ自体を再実行できるためです。これにより、<systemitem class="daemon">virtlockd</systemitem>の更新時に&vmguest;を再起動する必要が<emphasis>ない</emphasis>ことが保証されます。<systemitem class="daemon">virtlockd</systemitem>は&kvm;でサポートされています。
+    </para>
+
+    <section xml:id="sec-libvirt-storage-locking-enable">
+      <title>ロックの有効化</title>
+      <para>
+        仮想ディスクのロックは、&productname;ではデフォルトで有効になっていません。ロックを有効にして再起動時に自動的に開始するには、次の手順を実行します。
+      </para>
+      <procedure>
+        <step>
+          <para>
+            <filename>/etc/libvirt/qemu.conf</filename>を編集して、次のように設定します。
+          </para>
+<screen>lock_manager = "lockd"</screen>
+        </step>
+        <step>
+          <para>
+            次のコマンドで<systemitem class="daemon">virtlockd</systemitem>デーモンを起動します。
+          </para>
+<screen>&prompt.sudo;systemctl start virtlockd</screen>
+        </step>
+        <step>
+          <para>
+            次のコマンドで、<systemitem class="daemon">virtqemud</systemitem>デーモンを再起動します。
+          </para>
+<screen>&prompt.sudo;<command>systemctl restart virtqemud</command></screen>
+        </step>
+        <step>
+          <para>
+            システムの起動時に<systemitem class="daemon">virtlockd</systemitem>が自動的に起動することを確認します。
+          </para>
+<screen>&prompt.sudo;systemctl enable virtlockd</screen>
+        </step>
+      </procedure>
+    </section>
+
+    <section xml:id="sec-libvirt-storage-locking-configure">
+      <title>ロックの設定</title>
+      <para>
+        デフォルトでは、<systemitem class="daemon">virtlockd</systemitem>は&vmguest;用に構成されたすべてのディスクを自動的にロックするように設定されています。デフォルト設定では<quote>直接</quote>ロックスペースが使用され、ロックはVMゲストの&lt;disk>デバイスに関連付けられた実際のファイルパスに対して取得されます。例えば、&vmguest;に以下の&lt;disk>デバイスが含まれている場合、<literal>flock(2)</literal>は<filename>/var/lib/libvirt/images/my-server/disk0.raw</filename>上で直接呼び出されます。
+      </para>
+<screen>&lt;disk type='file' device='disk'&gt;
+ &lt;driver name='qemu' type='raw'/&gt;
+ &lt;source file='/var/lib/libvirt/images/my-server/disk0.raw'/&gt;
+ &lt;target dev='vda' bus='virtio'/&gt;
+&lt;/disk&gt;</screen>
+      <para>
+        <systemitem class="daemon">virtlockd</systemitem>の設定は、<filename>/etc/libvirt/qemu-lockd.conf</filename>ファイルを編集することで変更できます。また、詳細な情報が記載されたコメントも含まれています。<systemitem class="daemon">virtlockd</systemitem>をリロードして、設定の変更を有効にしてください：
+      </para>
+<screen>&prompt.sudo;systemctl reload virtlockd</screen>
+      <!-- fs 2014-08-05: FIXME Check if tru &sle; 11 SP3
+        <note>
+        <title>Locking currently only available for all disks</title>
+        <para>
+        Currently, locking can only be activated globally, so that all virtual
+        disks are locked. Support for locking selected disks is planned for future
+        releases.
+        </para>
+        </note>
+        <section id="sec-libvirt-storage-locking-configure-noauto">
+        <title>Manually managing locks</title>
+        <para>
+        As stated above, all virtual disks are locked by default. To
+        restrict locking to selected disks, you need to turn off auto locking by
+        setting
+        </para>
+        <screen>auto_disk_leases = 0</screen>
+        <para>
+        If auto locking is turned off you need to add &lt;lease> statements to
+        the &lt;devices> section of the &vmguest;s XML definitions by editing
+        them with the <command>virsh edit</command> command. A sample entry will
+        look like the following example:
+        </para>
+        see https://www.redhat.com/archives/libvir-list/2013-April/msg01714.html
+        <screen>TBD</screen>
+        <para>
+        Device leases
+        When using a lock manager, it may be desirable to record device leases against a VM. The lock manager will ensure the VM won't start unless the leases can be acquired.
+        ...
+        <devices>
+        ...
+        <lease>
+        <lockspace>somearea</lockspace>
+        <key>somekey</key>
+        <target path='/some/lease/path' offset='1024'/>
+        </lease>
+        ...
+        </devices>
+        ...
+        lockspace
+        This is an arbitrary string, identifying the lockspace within which the key is held. Lock managers may impose extra restrictions on the format, or length of the lockspace name.
+        key
+        This is an arbitrary string, uniquely identifying the lease to be acquired. Lock managers may impose extra restrictions on the format, or length of the key.
+        target
+        This is the fully qualified path of the file associated with the
+        lockspace. The offset specifies where the lease is stored within the file. If
+        the lock manager does not require a offset, just pass 0.
+        </para>
+        <important>
+        <title>Starting &vmguest;s without locking</title>
+        <para>
+        If auto locking is disabled, <systemitem
+        class="daemon">virtlockd</systemitem> automatically prevents all
+        &vmguest;s that have no proper <quote>lease-configuration</quote> from
+        being started. This ensures that only &vmguest;s with disks that are
+        locked can be started.
+        </para>
+        <para>
+        Disable this behavior by setting
+        </para>
+        <screen>require_lease_for_disks = 0</screen>
+        </important>
+        </section>
+        -->
+      <section xml:id="sec-libvirt-storage-locking-configure-shared-fs">
+        <title>間接ロックスペースの有効化</title>
+        <para>
+          <systemitem class="daemon">virtlockd</systemitem>のデフォルト設定では、<quote>直接</quote>ロックスペースが使用されます。これは、&lt;disk>デバイスに関連付けられた実際のファイルパスに対してロックが取得されることを意味します。
+        </para>
+        <para>
+          ディスクファイルパスにすべてのホストからアクセスできない場合、<systemitem class="daemon">virtlockd</systemitem>を設定して<quote>間接</quote>ロックスペースを使用できるようにします。これは、ディスクイメージパスのハッシュを使用して、間接ロックスペースディレクトリ内にファイルを作成することを意味します。その場合、実際のディスクファイルパスではなく、これらのハッシュファイルに対してロックが保持されます。間接ロックスペースは、ディスクファイルを含むファイルシステムが<literal>fcntl()</literal>ロックをサポートしていない場合にも役立ちます。間接ロックスペースは、<option>file_lockspace_dir</option>設定で指定します：
+        </para>
+<screen>file_lockspace_dir = "<replaceable>/MY_LOCKSPACE_DIRECTORY</replaceable>"</screen>
+      </section>
+      <section xml:id="sec-libvirt-storage-locking-configure-lvm-iscsi">
+        <title>LVMまたはiSCSIボリュームでのロックを有効にする</title>
+        <para>
+          複数のホストで共有されるLVMまたはiSCSIボリューム上に配置された仮想ディスクをロックする場合、パス（デフォルトで使用される）ではなくUUIDによってロックを行う必要があります。さらに、ロックスペースディレクトリは、ボリュームを共有するすべてのホストからアクセス可能な共有ファイルシステム上に配置する必要があります。LVMおよび／またはiSCSIに対して、以下のオプションを設定します：
+        </para>
+<screen>lvm_lockspace_dir = "<replaceable>/MY_LOCKSPACE_DIRECTORY</replaceable>"
+iscsi_lockspace_dir = "<replaceable>/MY_LOCKSPACE_DIRECTORY</replaceable>"</screen>
+      </section>
+    </section>
+  </section>
+  <section xml:id="sec-libvirt-storage-resize">
+    <title>ゲストブロックデバイスのオンラインリサイズ</title>
+
+    <para>
+      ゲストシステムで使用されるブロックデバイスのサイズを&mdash;拡張または縮小&mdash;する必要がある場合があります。例えば、最初に割り当てられたディスク容量が不足した場合、サイズを増やす必要があります。ゲストディスクが<emphasis>論理ボリューム</emphasis>上にある場合は、ゲストシステムの実行中にリサイズできます。これは、ゲストが提供するサービスがサイズ変更プロセスによって中断されないため、オフラインでのディスクサイズ変更に比べて大きな利点となります。&vmguest;ディスクのサイズを変更するには、次の手順に従います。
+    <!--(see the
+      <command>virt-resize</command> command from the
+      <xref linkend="sec-guestfs-tools"/> package)--></para>
+
+    <procedure>
+      <title>ゲストディスクのオンラインサイズ変更</title>
+      <step>
+        <para>
+          ゲストシステム内で、ディスクの現在のサイズを確認します（例: <filename>/dev/vda</filename>）。
+        </para>
+<screen>&prompt.root;fdisk -l /dev/vda
+Disk /dev/sda: 160.0 GB, 160041885696 bytes, 312581808 sectors
+Units = sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 512 bytes / 512 bytes</screen>
+      </step>
+      <step>
+        <para>
+          ホスト上で、ゲストの<filename>/dev/vda</filename>ディスクを保持している論理ボリュームを必要なサイズ（例: 200&nbsp;GB）にサイズ変更します。
+        </para>
+<screen>&prompt.root;lvresize -L 200G /dev/mapper/vg00-home
+Extending logical volume home to 200 GiB
+Logical volume home successfully resized</screen>
+      </step>
+      <step>
+        <para>
+          ホスト上で、ゲストのディスク<filename>/dev/mapper/vg00-home</filename>に関連付けられているブロックデバイスをサイズ変更します。<replaceable>DOMAIN_ID</replaceable>は<command>virsh
+          list</command>で確認できます。
+        </para>
+<screen>&prompt.root;virsh blockresize  --path /dev/vg00/home --size 200G <replaceable>DOMAIN_ID</replaceable>
+Block device '/dev/vg00/home' is resized</screen>
+      </step>
+      <step>
+        <para>
+          新しいディスクサイズがゲストによって認識されていることを確認します。
+        </para>
+<screen>&prompt.root;fdisk -l /dev/vda
+Disk /dev/sda: 200.0 GB, 200052357120 bytes, 390727260 sectors
+Units = sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 512 bytes / 512 bytes</screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sec-libvirt-storage-share">
+    <title>ホストとゲスト間でのディレクトリ共有（ファイルシステムパススルー）</title>
+
+    <para>
+      libvirtでは、&qemu;のファイルシステムパススルー（VirtFSとも呼ばれます）機能を使用して、ホストとゲスト間でディレクトリを共有できます。このようなディレクトリは、複数の&vmguest;から同時にアクセスすることもできるため、&vmguest;間でファイルを交換するために使用できます。
+    </para>
+
+    <note>
+      <title>Windowsゲストとファイルシステムパススルー</title>
+      <para>
+        &vmhost;とWindowsゲストの間でファイルシステムパススルーを使用してディレクトリを共有することはできません。これは、Windowsには共有ディレクトリをマウントするために必要なドライバがないためです。
+      </para>
+    </note>
+
+    <para>
+      &vmguest;で共有ディレクトリを利用できるようにするには、次の手順を実行します。
+    </para>
+
+    <procedure>
+      <step>
+        <para>
+          &vmm;でゲストのコンソールを開き、メニューから<menuchoice><guimenu>表示</guimenu> <guimenu>詳細</guimenu></menuchoice>を選択するか、ツールバーの<guimenu>仮想ハードウェアの詳細を表示</guimenu>をクリックします。<menuchoice> <guimenu>ハードウェアの追加</guimenu> <guimenu>ファイルシステム</guimenu> </menuchoice>を選択して、<guimenu>ファイルシステムパススルー</guimenu>ダイアログを開きます。
+        </para>
+      </step>
+      <step>
+        <para>
+          <guimenu>ドライバ</guimenu>では、<guimenu>ハンドル</guimenu>ベースのドライバか<guimenu>パス</guimenu>ベースのドライバかを選択できます。デフォルトの設定は<guimenu>パス</guimenu>です。<guimenu>モード</guimenu>ではセキュリティモデルを選択でき、これはホスト上でファイル権限が設定される方法に影響します。次の3つのオプションが使用可能です。
+        </para>
+        <variablelist>
+          <varlistentry>
+            <term><guimenu>パススルー</guimenu>（デフォルト）</term>
+            <listitem>
+              <para>
+                ファイルシステム上のファイルは、クライアントユーザーの認証情報を使用して直接作成されます。これは、NFSv3で使用される方式と似ています。
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><guimenu>Squash</guimenu></term>
+            <listitem>
+              <para>
+                <guimenu>パススルー</guimenu>と同じですが、<command>chown</command>のような特権操作のエラーは無視されます。これは、&kvm;が<systemitem class="username">root</systemitem>権限で実行されていない場合に必要です。
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><guimenu>マップ済み</guimenu></term>
+            <listitem>
+              <para>
+                ファイルは、ファイルサーバの認証情報（<literal>qemu.qemu</literal>）を使用して作成されます。ユーザー認証情報とクライアントユーザーの認証情報は、拡張属性に保存されます。このモデルは、ホストドメインとゲストドメインを分離しておく必要がある場合に推奨されます。
+              </para>
+            </listitem>
+          </varlistentry>
+        </variablelist>
+      </step>
+      <step>
+        <para>
+          <guimenu>ソースパス</guimenu>を使用して、&vmhost;上のディレクトリへのパスを指定します。共有ディレクトリをマウントするためのタグとして使用する文字列を<guimenu>Target Path</guimenu>に入力します。このフィールドの文字列は単なるタグであり、&vmguest;上のパスではありません。
+        </para>
+      </step>
+      <step>
+        <para>
+          設定を<guimenu>適用</guimenu>します。&vmguest;が現在実行中の場合は、新しい設定を適用するためにシャットダウンする必要があります（ゲストの再起動では不十分です）。
+        </para>
+      </step>
+      <step>
+        <para>
+          &vmguest;を起動します。共有ディレクトリをマウントするには、次のコマンドを入力します。
+        </para>
+<screen>&prompt.sudo;mount -t 9p -o trans=virtio,version=9p2000.L,rw <replaceable>TAG</replaceable> /<replaceable>MOUNT_POINT</replaceable></screen>
+        <para>
+          共有ディレクトリを永続的に利用できるようにするには、<filename>/etc/fstab</filename>ファイルに次の行を追加します。
+        </para>
+<screen><replaceable>TAG</replaceable>   /<replaceable>MOUNT_POINT</replaceable>    9p  trans=virtio,version=9p2000.L,rw    0   0</screen>
+      </step>
+    </procedure>
+  </section>  
+</topic>

@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="about-kdump"
+ role="concept" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>&kdump;とは何ですか。また、どのように機能しますか？</title>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+&kdump;は、システムクラッシュが発生したときにシステムのメモリ状態をvmcoreファイルに記録する、カーネルのクラッシュダンプを取得する仕組みです。vmcoreファイルは、Linuxカーネルがクラッシュした瞬間に取得された、コンピュータのシステムメモリ（RAM）のスナップショットです。
+      </para>
+    </abstract>
+  </info>
+  <section  xml:id="important-kdump">
+   <title>システムクラッシュのデバッグに&kdump;が不可欠なのはなぜですか？</title>
+    <para>&kdump;が重要なのは、致命的なエラーが発生した瞬間にシステムメモリのスナップショットをキャプチャできるためです。</para>
+     <para> Linuxカーネルで致命的なエラーが発生すると、syslogやjournaldも通常は機能しなくなり、何が問題だったのかの記録が残らないことがよくあります。&kdump;は、&kexec;を使用してRAMの予約済みスライスでセカンダリキャプチャカーネルを起動することにより、この制限を回避します。クラッシュして不安定になったシステムは、新たに起動した安定したキャプチャカーネルに置き換えられます。</para>
+ <para> このツールがないと、管理者の手元には何も表示されない画面やフリーズしたコンソールしか残らないことが多く、断続的に発生する、あるいは兆候を残さないシステムクラッシュの根本原因を診断することがほぼ不可能になります。</para>
+ </section>
+ <section  xml:id="dual-kernel-kdump">
+  <title>デュアルカーネルモデルの理解</title>
+  <para>Kdumpは、システムクラッシュを安全に処理するために、キャプチャカーネルまたはクラッシュカーネルと呼ばれる、分離された2つ目のカーネルを使用します。メインのシステムカーネルにエラーが発生した場合、カーネルメモリが破損している可能性があり、カーネル自体も信頼できなくなるため、カーネル自身がクラッシュログをディスク&mdash;に書き込めるとは限りません。デュアルカーネル方式では、まったく異なる環境に切り替えることで、この問題を解決します。</para>
+ <para>このモデルは、メモリ内に同時に存在する次の2つの異なるカーネルに依存しています。</para>
+ <itemizedlist>
+  <listitem><para><emphasis role="bold">プロダクション（プライマリ）カーネル</emphasis>は、日常的に使用するカーネルです。これは、アプリケーションやサービスを実行します。</para></listitem>
+  <listitem><para><emphasis role="bold">キャプチャ（クラッシュ）カーネル</emphasis>は、RAMの小さな予約領域にロードされる、カーネルの別のコピーです。これは、プライマリカーネルがパニックを起こしたときにのみ起動します。クラッシュカーネルとともに、専用の<filename>initramfs</filename>イメージが予約されたRAMにロードされます。これはKdumpツールによって構築され、vmcoreファイルを保存するためのすべてのドライバー、設定、およびプログラムが含まれています。
+    </para></listitem>
+</itemizedlist>
+  </section>
+  <section  xml:id="kexec-kdump">
+    <title>&kexec;とは何ですか。また、どのようにクラッシュカーネルを起動しますか？</title>
+     <para>&kexec;は、ソフトウェア定義のブートローダーとして機能するシステムコールであり、実行中のカーネルがハードウェアのBIOS/UEFIステージをバイパスし、直接新しいカーネルに制御を渡すことを可能にします。&kexec;は、システムがアクティブな間にセカンダリカーネルのイメージとパラメータをメモリにロードすることで、RAMの状態を保持し、ダウンタイムを大幅に短縮するウォームブートを実行します。このメカニズムは&kdump;デュアルカーネルモデルのバックボーンであり、クラッシュしたプロダクション環境からデータキャプチャ用のクリーンなリカバリ環境へ移行するための信頼性の高い方法を提供します。</para>
+  <para>&kexec;の最も重要なコンポーネントは<command>kexec</command>コマンドです。&kexec;を使用してカーネルをロードするには、2つの方法があります：</para>
+<itemizedlist>
+<listitem><para>通常の再起動のために、プロダクションカーネルのアドレス空間にカーネルをロードする：</para>
+<screen>&prompt.sudo; kexec -l <replaceable>KERNEL_IMAGE</replaceable> </screen>
+<para>後で<command>kexec -e</command>コマンドを使用して、このカーネルをブートできます。&kexec;を使用する代わりに、<filename>kexec-bootloader</filename>というプログラムを直接使用することもできます。これは、ブートローダーの設定からデフォルトのカーネル、initrd、およびコマンドラインオプションを見つけ出し、すべてを&kexec;に渡してデフォルトのカーネルを適切にロードします。
+</para>
+</listitem>
+<listitem><para>カーネルをメモリの予約領域にロードする：</para>
+  <screen>&prompt.sudo; kexec -p <replaceable>KERNEL_IMAGE</replaceable> </screen>
+  <para>このカーネルは、システムがクラッシュした際に自動的にブートされます。これが、&kdump;がキャプチャカーネルをロードするために使用する仕組みです。</para>
+  </listitem>
+</itemizedlist>
+</section>
+  <section  xml:id="vmcore-file-kdump">
+    <title>Linuxのvmcoreファイルにはどのようなデータがキャプチャされますか？</title>
+     <para>
+vmcoreファイルは、Linuxカーネルがクラッシュした瞬間に取得された、システムの物理メモリ（RAM）のスナップショットです。システムでkdumpが設定されている場合、kdumpサービスはシステム起動時に<literal>kexec</literal>プログラムを使用して、キャプチャカーネルと<filename>initramfs</filename>をRAMの事前予約領域である&mdash;クラッシュカーネル領域にロードします。システムがクラッシュした時点で、キャプチャカーネルが起動します。そのメモリは事前予約されたクラッシュカーネル領域に制限されているため、クラッシュしたプロダクションカーネルが使用していたメモリは上書きされません。キャプチャカーネルと<filename>initramfs</filename>の役割は、プロダクションカーネルのメモリ内容をvmcoreファイルに保存することです。
+       </para>
+     <para>vmcoreファイルはRAMのスナップショットであり、以下が含まれます：</para>
+ <itemizedlist>
+<listitem><para><emphasis role="bold">カーネルの状態：</emphasis>使用中のすべてのカーネルデータ構造、グローバル変数、およびクラッシュ時にCPUが実行していた処理を示すコールスタック。</para></listitem>
+<listitem><para><emphasis role="bold">プロセス情報：</emphasis>個々のスタックやレジスタを含む、実行中のすべてのプロセスのリスト。</para></listitem>
+<listitem><para><emphasis role="bold">メモリページ：</emphasis>設定によっては、アプリケーションによってRAMに保持されている実際のデータが含まれる場合があります。</para></listitem>
+<listitem><para><emphasis role="bold">VMCOREINFO:</emphasis> カーネルのメモリレイアウトを分析ツールに伝え、生のデータを解釈できるようにするための特別なセクション。</para></listitem>
+ </itemizedlist>
+   </section>
+</topic>

@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="modify-context-type"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>管理自定义文件上下文</title><!-- can be changed via merge
+in the assembly -->
+    <!-- add author's e-mail -->
+    <meta name="maintainer" content="jsindelarova@suse.com" its:translate="no"/>
+    <abstract><!-- can be changed via merge in the assembly -->
+      <para>
+       本主题涵盖 &selnx; 文件上下文的更改。
+      </para>
+    </abstract>
+  </info>
+  <para>
+    当更改受限服务的配置文件或其他文件的默认位置时，您通常需要定义或修改安全上下文。这些上下文（也称为 <emphasis>标签</emphasis>）由 &selnx; 附加到特定文件。
+  </para>
+  <para>
+    例如，如果 Web 服务器被配置为从其默认位置以外的自定义目录提供 Web 页面，则需要更新相应的 &selnx; 文件上下文以允许此操作。
+  </para>
+  <para>
+    要永久更新自定义位置中文件的安全上下文，您可以使用 <command>semanage fcontext</command> 命令。此命令将新的文件上下文写入策略。此外，之后需要运行 <command>restorecon</command> 命令以在文件系统中反映策略更改。
+  </para>
+  <para>
+    更新工作负载的 &selnx; 上下文时的挑战在于确定自定义期间需要哪个 &selnx; 上下文。您可以使用以下命令列出文件系统中安全上下文到文件的所有映射：
+  </para>
+<screen>&prompt.root;<command>semanage fcontext -l</command></screen>
+  <para>
+    这将显示一个包含正则表达式的长列表，以及它们匹配的文件类型和将分配给这些文件的安全上下文。可以搜索此列表以找到合适的标签。
+  </para>
+  <example xml:id="ex-selnx-semanage">
+    <title>查看默认文件环境</title>
+<screen>&prompt.root;<command>semanage fcontext -l | less</command>
+&selnx; fcontext                                   type               Context
+
+/                                                  directory          system_u:object_r:root_t:s0
+/.*                                                all files          system_u:object_r:default_t:s0
+/[^/]+                                             regular file       system_u:object_r:etc_runtime_t:s0
+/\.autofsck                                        regular file       system_u:object_r:etc_runtime_t:s0
+/\.autorelabel                                     regular file       system_u:object_r:etc_runtime_t:s0
+/\.journal                                         all files          X:&gt;&gt;None&gt;&gt;
+/\.suspended                                       regular file       system_u:object_r:etc_runtime_t:s0
+/a?quota\.(user|group)                             regular file       system_u:object_r:quota_db_t:s0
+/afs                                               directory          system_u:object_r:mnt_t:s0
+/bin                                               directory          system_u:object_r:bin_t:s0
+/bin/.*                                            all files          system_u:object_r:bin_t:s0</screen>
+  </example>
+  <para>
+    另一种方法是查阅具有自定义路径的服务的 &selnx; 手册页，并检查需要设置哪种类型。手册页的命名惯例是 <command>SERVICE_selinux</command>。例如，Web 服务器的 &selnx; 手册页命名为 <command>httpd_selinux</command>。
+  </para>
+  <para>
+    确定自定义路径的正确类型后，您可以使用 <command>semanage fcontext</command>，并使用 <literal>TYPE</literal> 和用于匹配自定义文件路径的正则表达式 <literal>REGEX</literal> 来设置该类型：
+  </para>
+<screen>
+ &prompt.root;<command>semanage fcontext -a -t TYPE REGEX</command>
+</screen>
+  <para>
+    例如，要将 <filename>/srv/wwwcustom</filename> 下的所有文件设置为 <literal>httpd_sys_content_t</literal> 类型：
+  </para>
+<screen>
+ &prompt.root;<command>semanage fcontext -a -t httpd_sys_content_t "/srv/wwwcustom(/.*)?"</command>
+</screen>
+  <para>
+   您可以使用 <command>matchpathcon</command> 命令验证您的修改是否设置正确：
+  </para>
+<screen>
+&prompt.root;<command>matchpathcon /srv/wwwcustom</command>
+/srv/wwwcustom	system_u:object_r:httpd_sys_content_t:s0
+</screen>
+  <para>
+  然后通过重置安全上下文，在文件系统中反映该目录的安全上下文：
+  </para>
+<screen>
+&prompt.root;<command>restorecon -Rv /srv/wwwcustom</command>
+</screen>
+  <tip>
+    <title>设置默认位置和自定义位置标签之间的等效性</title>
+    <para>
+      当您使用文件系统中不同于默认位置的路径时，您可以检查默认位置本应分配的安全上下文，并将其分配给新位置。例如，Web 服务器的默认服务位置是 <filename>/srv/www</filename>。您想将其移动到 <filename>/srv/wwwcustom</filename>。查看默认位置的标签：
+    </para>
+<screen>
+&prompt.root;<command>matchpathcon /srv/www</command>
+/srv/www	system_u:object_r:httpd_sys_content_t:s0
+</screen>
+    <para>
+      查看新自定义位置的标签：
+    </para>
+<screen>
+&prompt.root;<command>matchpathcon /srv/wwwcustom</command>
+/srv/wwwcustom	system_u:object_r:var_t:s0
+</screen>
+    <para>
+      通过运行以下命令在 /srv/www 和 /srv/wwwcustom 之间设置等效性：
+    </para>
+<screen>
+&prompt.root;<command>semanage fcontext -a -e /srv/www /srv/wwwcustom</command>
+</screen>
+    <para>
+      现在，新的自定义位置具有与默认位置相同的标签：
+    </para>
+<screen>
+&prompt.root;<command>matchpathcon /srv/wwwcustom</command>
+/srv/wwwcustom	system_u:object_r:httpd_sys_content_t:s0
+</screen>
+    <para>
+      然后，重置文件系统中的安全上下文：
+    </para>
+<screen>
+&prompt.root;<command>restorecon -Rv /srv/wwwcustom</command>
+</screen>
+    <para>
+      您的工作负载现在应该可以按预期运行了。
+    </para>
+  </tip>
+  <para>
+    如果您想去除该自定义设置，请运行：
+  </para>
+<screen>
+ &prompt.root;<command>semanage fcontext -d "/srv/wwwcustom(/.*)?"</command>
+</screen>
+</topic>

@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="ntp-configure-nts"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>NTSの設定</title>
+<!-- add author's e-mail -->
+    <meta name="maintainer" content="tbazant@suse.com"/>
+    <abstract>
+      <para>
+        &ntp;（NTP）は、ネットワーク内の1つ以上のホストのシステム時刻を同期し、正確に保つために使用されるプロトコルです。この記事では、&nts;（NTS）を使用してNTPを保護する方法について説明します。
+      </para>
+    </abstract>
+  </info>
+  <para>
+    NTPプロトコルでは、タイムサーバとクライアント間の通信を認証および暗号化するためのセキュリティメカニズムは導入されていません。&nts;（NTS）は、NTPのセキュリティを強化する拡張機能です。&chrony;はNTSをサポートし、時刻ソースを認証して特定のネットワーク攻撃から保護することができます。
+  </para>
+  <para>
+    以下の手順では、安全な時刻同期のためにタイムサーバとクライアントマシンを設定する方法について説明します。
+  </para>
+  <procedure xml:id="configure-nts-procedure">
+    <title>NTSタイムサーバの設定</title>
+    <step performance="optional">
+      <para>
+        NTS経由で時刻を更新するようにタイムサーバを設定することをお勧めします。これにより、同期チェーンの最初から安全な時刻同期が保証されます。<filename>/etc/chrony.conf</filename>内のNTSをサポートしていない既存の時間ソースをコメントアウトし、NTSをサポートする時間ソースを少なくとも1つ追加します。次に例を示します。
+      </para>
+<screen>server time.cloudflare.com iburst nts</screen>
+      <tip>
+        <para>
+          <option>nts</option>オプションは、NTS接続が利用可能な場合はそれを要求し、NTSが利用できない場合はNTPにフォールバックします。
+        </para>
+      </tip>
+    </step>
+    <step>
+      <para>
+        &chronyd;サービスを再起動します。
+      </para>
+<screen>&prompt.sudo;<command>systemctl restart chronyd.service</command></screen>
+    </step>
+    <step>
+      <para>
+        設定された時間ソースを確認します。
+      </para>
+<screen>&prompt.user;<command>chronyc sources -v</command>
+MS Name/IP address         Stratum Poll Reach LastRx Last sample
+===============================================================================
+^? time.cloudflare.com           3   6     1     2   -947ms[ -947ms] +/-   12ms
+^? pyrrha.fi.muni.cz             2   6     1     1   -948ms[ -948ms] +/-   39ms
+^* whitesoft-intex16.c.cbsn>     1   6     1     2   -948ms[ -948ms] +/- 5444us
+^? mail.combatostrich.dev        2   6     1     1   -948ms[ -948ms] +/-   28ms</screen>
+      <note>
+        <para>
+          <literal>^*</literal>で始まる行には、最適として選択された時間ソースが含まれます。
+        </para>
+      </note>
+      <para>
+        設定された時間ソースがNTSモードを使用していることを確認します。
+      </para>
+<screen>&prompt.user;<command>chronyc -N authdata</command>
+Name/IP address             Mode KeyID Type KLen Last Atmp  NAK Cook CLen
+=========================================================================
+[...]
+time.cloudflare.com          NTS     1   15  256    3    0    0    8   96</screen>
+    </step>
+    <step>
+      <para>
+        サーバ設定に、どのクライアントがタイムサーバと時刻を同期できるかを指定する、<option>allow</option>オプションが含まれていることを確認します。次に例を示します。
+      </para>
+<screen>allow 192.168.1.0/24</screen>
+    </step>
+    <step performance="optional">
+      <para>
+        タイムサーバがファイアウォールの背後で実行されている場合は、NTPとNTSの両方のポートでの通信を許可します。デフォルトでは123と4460です。
+      </para>
+    </step>
+    <step>
+      <para>
+        TLS証明書と対応する秘密鍵を取得し、<filename>/var/lib/chrony/</filename>にコピーします。&chrony;で読み取り可能であることを確認します。次に例を示します。
+      </para>
+<screen>&prompt.sudo;install -m 0440 -o chrony -g chrony <replaceable>nts.key</replaceable> /var/lib/chrony/
+&prompt.sudo;install -m 0440 -o chrony -g chrony <replaceable>nts.crt</replaceable> /var/lib/chrony/</screen>      
+    </step>
+    <step>
+      <para>
+        <filename>/etc/chrony.conf</filename>を編集し、<option>ntsdumpdir /var/lib/chrony</option>オプションがアクティブであることを確認します。次に、TLSキーと証明書へのパスを追加します。
+      </para>
+<screen>ntsdumpdir /var/lib/chrony
+ntsserverkey /var/lib/chrony/nts.key
+ntsservercert /var/lib/chrony/nts.crt</screen>
+    </step>
+    <step>
+      <para>
+        &chronyd;サービスを再起動します。
+      </para>
+<screen>&prompt.sudo;systemctl restart chronyd.service </screen>
+    </step>
+  </procedure>
+  <procedure>
+    <title>NTSクライアントの設定</title>
+    <step>
+      <para>
+        既存のNTPソースを無効にします。次に例を示します。
+      </para>
+<screen>#server 192.168.1.1 iburst</screen>
+      <para>
+        ソース設定は、<filename>/etc/chrony.conf</filename>または<filename>/etc/chrony.d/</filename>の下のファイルに含まれています。
+      </para>
+    </step>
+    <step>
+      <para>
+        クライアントホストは、TLS証明書に署名したルートCAを信頼する必要があります。
+      </para>
+    </step>
+    <step>
+      <para>
+        <xref linkend="configure-nts-procedure"/>で設定したNTSタイムサーバソースを、<filename>/etc/chrony.conf</filename>のクライアントの&chrony;設定に追加します。次に例を示します。
+      </para>
+<screen>server <replaceable>nts1.example.com</replaceable> iburst nts</screen>
+    </step>
+    <step>
+      <para>
+        &chronyd;サービスを再起動します。
+      </para>
+<screen>&prompt.sudo;systemctl restart chronyd.service</screen>
+    </step>
+    <step>
+      <para>
+        クライアントで設定されたタイムソースを確認し、接続が認証されていることを確認します。
+      </para>
+<screen>&prompt.sudo;chronyc sources -v
+&prompt.sudo;chronyc -N authdata</screen>
+    </step>
+    <step>
+      <para>
+        NTSタイムサーバで、NTS接続に関するクライアントごとの統計情報を確認します。
+      </para>
+<screen>&prompt.sudo;chronyc -N clients -k</screen>
+    </step>
+  </procedure>
+</topic>

@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/tuning_kexec.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="kexec-fast-reboot"
+ role="task" xml:lang="es-es"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Reinicio de un sistema con &kexec;</title>
+    <meta name="maintainer" content="ssarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Reiniciar con &kexec; es un proceso de dos pasos: cargar un núcleo de Linux de destino y su initrd en la memoria, ya sea automáticamente desde la entrada del cargador de inicio predeterminada o manualmente con parámetros personalizados, y activar el reinicio con <command>systemctl kexec</command>.
+      </para>
+    </abstract>
+  </info>
+  <para>
+    El paquete <package>kexec-tools</package> proporciona el comando <command>kexec</command>. <command>kexec-bootloader</command>, que carga la entrada de arranque predeterminada, forma parte del paquete <package>update-bootloader</package>. Ambos paquetes están instalados de forma predeterminada. Para confirmar que están presentes:
+  </para>
+  <screen>&prompt.user; rpm -q kexec-tools update-bootloader</screen>
+  <important>
+    <title>Los cambios no aplicados del cargador de inicio surten efecto</title>
+    <para>
+      <command>kexec-bootloader</command> carga la entrada de arranque predeterminada con las opciones del núcleo de Linux configuradas actualmente en la configuración del cargador de inicio. Estas opciones incluyen cambios en <filename>/etc/default/grub</filename> que aún no ha aplicado.
+    </para>
+  </important>
+  <procedure>
+    <step>
+      <para>
+        Asegúrese de que no haya servicios importantes ejecutándose y que no haya otros usuarios conectados además de usted, ya que un reinicio &kexec; reinicia el sistema inmediatamente una vez activado.
+      </para>
+    </step>
+    <step>
+      <para>
+        Opcional: Compruebe qué núcleo de Linux, initrd y opciones del núcleo de Linux se cargarán, sin cargar nada:
+      </para>
+      <screen>&prompt.sudo; kexec-bootloader --dry-run -D</screen>
+      <para os="sles;sles4sap">Salida de ejemplo de un sistema &x86-64;:</para>
+      <screen os="sles;sles4sap">Image  : /usr/lib/modules/6.12.0-160099.49-default/vmlinuz
+Initrd : /boot/initrd-6.12.0-160099.49-default
+Append : splash=silent mitigations=auto quiet security=selinux crashkernel=72M,low crashkernel=394M,high
+Root   : root=UUID=b06935f0-ff2e-49e7-9aec-e72b252abc7d
+Kexec call: kexec --kexec-syscall-auto --load '/usr/lib/modules/6.12.0-160099.49-default/vmlinuz' --initrd='/boot/initrd-6.12.0-160099.49-default' --append='root=UUID=b06935f0-ff2e-49e7-9aec-e72b252abc7d splash=silent mitigations=auto quiet security=selinux crashkernel=72M,low crashkernel=394M,high'</screen>
+    </step>
+    <step>
+      <para>
+        Cargue la entrada de arranque predeterminada en la memoria:
+      </para>
+      <screen>&prompt.sudo; kexec-bootloader</screen>
+    </step>
+    <step>
+      <para>
+        Opcional: Para realizar finalmente un reinicio completo, por ejemplo, para una actualización de firmware pendiente, descargue el núcleo de Linux:
+      </para>
+      <screen>&prompt.sudo; kexec -u</screen>
+      <para>
+        Mientras haya un núcleo de Linux cargado, cada reinicio utiliza &kexec;, incluido un reinicio con <command>systemctl reboot</command>. Después de descargar, reinicie con <command>systemctl
+        reboot</command> en lugar de continuar con el siguiente paso.
+      </para>
+    </step>
+    <step>
+      <para>
+        Reinicie con &kexec;:
+      </para>
+      <screen>&prompt.sudo; systemctl kexec</screen>
+      <para>
+        <command>systemctl kexec</command> apaga el sistema de forma limpia y luego inicia el núcleo de Linux cargado. Si no hay ningún núcleo de Linux cargado, el comando intenta encontrar uno por sí mismo. La carga automática solo funciona en sistemas que arrancan con UEFI y utilizan entradas de arranque que siguen la Boot Loader Specification. De lo contrario, el comando falla con <literal>No kexec kernel loaded and
+        autodetection failed.</literal>. En ese caso, cargue primero el núcleo de Linux con <command>kexec-bootloader</command>.
+      </para>
+    </step>
+    <step>
+      <para>
+        Una vez que el sistema vuelva a estar operativo, compruebe los mensajes del núcleo de Linux del arranque actual en busca de advertencias:
+      </para>
+      <screen>&prompt.sudo; journalctl -k -p warning -b</screen>
+      <para>
+        A continuación, confirme que el sistema está ejecutando el núcleo de Linux esperado:
+      </para>
+      <screen>&prompt.user; uname -r</screen>
+    </step>
+  </procedure>
+  <remark>ssarkar: tested on SLES 16.1 x86-64 with BIOS boot (2026-10-30): systemctl kexec
+  without a loaded kernel fails with the autodetection message; kexec-bootloader followed by
+  systemctl kexec reboots with kexec and uses the current /etc/default/grub options; with a
+  kernel loaded, systemctl reboot also reboots with kexec; kexec -u unloads it. 16.0 ships the
+  same kexec-load.service and systemd 257. Not run on UEFI, AArch64, POWER or IBM Z. The
+  kernel image names per architecture are from the kernel-default package file lists
+  (6.12.0-160000.26.1) and the SL-16.1 kernel spec.</remark>
+  <section xml:id="kexec-fast-reboot-manual">
+    <title>Carga manual de un núcleo de Linux</title>
+    <para>
+      Para iniciar un núcleo de Linux distinto del de la entrada de arranque predeterminada, o uno con opciones diferentes, cárguelo con <command>kexec -l</command> y especifique el núcleo de Linux, el initrd y las opciones del núcleo de Linux:
+    </para>
+    <screen>&prompt.sudo; kexec -l <replaceable>KERNEL_IMAGE</replaceable> --initrd=<replaceable>INITRD_IMAGE</replaceable> --append="<replaceable>KERNEL_OPTIONS</replaceable>"</screen>
+    <para>
+      En &productnameshort;, las imágenes del núcleo de Linux se encuentran en <filename>/usr/lib/modules/<replaceable>KERNEL_VERSION</replaceable>/</filename> y los initrds en <filename>/boot/initrd-<replaceable>KERNEL_VERSION</replaceable></filename>. <phrase os="sles4nvidia">El archivo de imagen del núcleo de Linux se llama <filename>Image</filename>.</phrase><phrase os="sles;sles4sap">El nombre del archivo de imagen del núcleo de Linux, <replaceable>IMAGE_NAME</replaceable>, depende de la arquitectura:</phrase>
+    </para>
+    <itemizedlist os="sles;sles4sap">
+      <listitem>
+        <para>
+          &x86-64;: <filename>vmlinuz</filename>
+        </para>
+      </listitem>
+      <listitem os="sles">
+        <para>
+          &aarch64;: <filename>Image</filename>
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          &power;: <filename>vmlinux</filename>
+        </para>
+      </listitem>
+      <listitem os="sles">
+        <para>
+          &zseries;: <filename>image</filename>
+        </para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      Para reutilizar las opciones del núcleo de Linux del sistema en ejecución, utilice <option>--reuse-cmdline</option> en lugar de <option>--append</option>.
+    </para>
+    <example>
+      <title>Nueva carga del núcleo de Linux en ejecución con sus opciones actuales</title>
+      <screen os="sles;sles4sap">&prompt.sudo; kexec -l /usr/lib/modules/$(uname -r)/<replaceable>IMAGE_NAME</replaceable> \
+    --initrd=/boot/initrd-$(uname -r) --reuse-cmdline</screen>
+      <screen os="sles4nvidia">&prompt.sudo; kexec -l /usr/lib/modules/$(uname -r)/Image \
+    --initrd=/boot/initrd-$(uname -r) --reuse-cmdline</screen>
+    </example>
+    <para>
+      Después, reinicie con <command>systemctl kexec</command>, lo cual apaga el sistema de forma limpia antes de iniciar el núcleo de Linux cargado. <command>kexec -e</command> también inicia el núcleo de Linux cargado, pero de forma inmediata y sin llamar a <command>shutdown</command>(8), por lo que los servicios no se detienen correctamente.
+    </para>
+  </section>
+</topic>

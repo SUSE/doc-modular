@@ -1,0 +1,941 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="agama-advanced-storage-configuration"
+ role="reference" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>&agama;プロファイルを使用した高度なストレージ設定</title>
+    <!-- can be changed via merge in the assembly -->
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <!-- can be changed via merge in the assembly -->
+      <para>
+        &agama;プロファイルの<literal>storage</literal>セクションでは、単純なパーティションスキームから、パーティション、LVM、ソフトウェアRAIDの複雑な組み合わせまで、ターゲットのディスクレイアウトを、システムが初めて起動する前に宣言的に定義できます。
+      </para>
+
+      <para>
+        このセクションでは、いくつかの一般的なユースケースを例を挙げて説明します。すべての要素の詳細なリファレンスについては、スキーマ<link xlink:href="https://github.com/agama-project/agama/blob/master/rust/share/storage.schema.json"></link>を参照してください。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="schema-basics-agama-storage">
+    <title><literal>storage</literal>スキーマの基本構造</title>
+    <para>
+      このセクションは<xref linkend="storage-configuration-agama-installation-profile"/>で紹介された<literal>storage</literal>セクションに基づいており、デバイスの記述方法、既存のハードウェアとの照合、ボリュームのサイズ設定、起動の制御について詳しく説明します。
+    </para>
+    <para>
+      インストールを実行する前に、&agama;が提供するツールを使用して設定を検証してください。
+    </para>
+  </section>
+  <section xml:id="describe-devices-agama-storage">
+    <title>デバイスの記述</title>
+    <para>
+      <literal>drives</literal>コレクションにはいくつかのオプションフィールドが含まれており、その一部は相互に排他的です。
+    </para>
+    <example>
+      <title><literal>drive</literal>コレクション内の要素</title>
+<screen>
+{
+  "alias": "...",
+  "search": { ... },
+  "encryption": { ... },
+  "filesystem": { ... },
+  "partitions": [ ... ],
+  "ptableType": "..."
+}
+</screen>
+    </example>
+    <para>
+      通常、<literal>drive</literal>エントリで表されるデバイスは、いくつかのパーティションに分割されます。<literal>partitions</literal>の各エントリは、いくつかのオプションフィールドを持つ以下の構造になっています。
+    </para>
+    <example>
+      <title><literal>partitions</literal>の構造</title>
+<screen>
+{
+  "alias": "...",
+  "search": { ... },
+  "id": "...",
+  "size": { ... },
+  "encryption": { ... },
+  "filesystem": { ... },
+  "delete": ...,
+  "deleteIfNeeded": ...
+}
+</screen>
+    </example>
+    <para>
+      ドライブとパーティションは、一方のディスクを使用してパーティションを作成し、もう一方のディスクを直接フォーマットするように組み合わせることができます。
+    </para>
+    <example>
+      <title>パーティション化されたディスクと直接フォーマットされたディスクの組み合わせ</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        {
+          "filesystem": { "path": "/" },
+          "size": { "min": "10 GiB" }
+        },
+        {
+          "filesystem": { "path": "swap" },
+          "size": "2 GiB"
+        }
+      ]
+    },
+    {
+      "filesystem": { "path": "/home" }
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      <literal>volumeGroups</literal>のエントリは、以下のプロパティを持つことができます。
+    </para>
+    <example>
+      <title><literal>volumeGroups</literal>の構造</title>
+<screen>
+{
+  "name": "...",
+  "search": { ... },
+  "extentSize": ...,
+  "physicalVolumes": [ ... ],
+  "logicalVolumes": [ ... ]
+}
+</screen>
+    </example>
+    <para>
+      <literal>logicalVolumes</literal>のエントリは、パーティションの記述に使用されるものと比較的似ています。
+    </para>
+    <example>
+      <title><literal>logicalVolumes</literal>の構造</title>
+<screen>
+{
+  "alias": "...",
+  "search": { ... },
+  "name": "...",
+  "size": { ... },
+  "encryption": { ... },
+  "filesystem": { ... },
+  "pool": ...,
+  "usedPool": "...",
+  "stripes": ...,
+  "stripeSize": ...,
+  "delete": ...,
+  "deleteIfNeeded": ...
+}
+</screen>
+    </example>
+    <para>
+      前述のすべての要素がどのように組み合わされるかを理解するために、システムの最初のディスクをパーティション分割し、そのパーティションを暗号化してから、その上にボリュームグループを作成し、2つのファイルシステムを割り当てる次の例を検討してください。
+    </para>
+    <example>
+      <title>ディスクパーティション、ボリュームグループ、およびファイルシステムの組み合わせ</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        {
+          "alias": "pv",
+          "id": "lvm",
+          "size": { "min": "12 GiB" },
+          "encryption": {
+            "luks2": { "password": "my secret passphrase" }
+          }
+        }
+      ]
+    }
+  ],
+  "volumeGroups": [
+    {
+      "name": "system",
+      "physicalVolumes": [ "pv" ],
+      "logicalVolumes": [
+        {
+          "size":   { "min": "10 GiB" },
+          "filesystem": { "path": "/", "type": "btrfs" }
+        },
+        {
+          "size":   "2 GiB",
+          "filesystem": { "path": "swap", "type": "swap" }
+        }
+      ]
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      &agama;は、<literal>mdRaids</literal>コレクションのエントリとして表されるソフトウェア定義のMD RAIDアレイも管理できます。
+    </para>
+    <example>
+      <title><literal>mdRaids</literal>コレクションの構造</title>
+<screen>
+{
+  "alias": "...",
+  "name": "...",
+  "search": { ... },
+  "level": "...",
+  "parity": ...,
+  "chunkSize": ... ,
+  "devices": [ ... ],
+  "size": { ... },
+  "encryption": { ... },
+  "filesystem": { ... },
+  "partitions": [ ... ],
+  "ptableType": "...",
+}
+</screen>
+    </example>
+    <para>
+      <literal>devices</literal>プロパティは、RAIDのメンバーとして機能するデバイスを指定するために使用されます。
+    </para>
+    <example>
+      <title><literal>mdRaids</literal>と<literal>devices</literal>を使用した例</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": "/dev/sda",
+      "partitions": [
+        { "alias": "sda-40", "size": "40 GiB" }
+      ]
+    },
+    {
+      "search": "/dev/sdb",
+      "partitions": [
+        { "alias": "sdb-40", "size": "40 GiB" }
+      ]
+    }
+  ],
+  "mdRaids": [
+    {
+      "devices": [ "sda-40", "sdb-40" ],
+      "level": "raid0"
+    }
+  ]
+}
+</screen>
+    </example>
+  </section>
+  <section xml:id="search-existing-devices-agama-storage">
+    <title>既存のデバイスの検索</title>
+    <para>
+      プロファイル内のセクションでデバイスの変更や削除について記述されている場合、その記述はシステム内の1つ以上のデバイスと一致する必要があります。記述が複数のデバイスに一致する場合、それらすべてに同じ操作が適用されます。このアプローチは、複数のディスクに同じパーティション分割スキーマを適用したり、ディスク上で特定の条件に一致するパーティションをすべて削除したりする場合などに役立ちます。
+    </para>
+    <para>
+      照合は、以下に示すように<literal>search</literal>サブセクションを使用して実行されます。デフォルトでは、スコープ内で条件に適合するすべてのデバイスが照合されます。<literal>max</literal>を使用して、一致するデバイスの数を制限できます。次の例は、複数の検索セクションを使用してシステム内の最大のディスクを3つ見つけ、その中にある1 GiBより大きいパーティションをすべて削除し、RAIDタイプの新しいパーティションを作成する方法を示しています。
+    </para>
+    <example>
+      <title><literal>search</literal>セクションの使用方法</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": {
+        "sort": { "size": "desc" },
+        "max": 3
+      },
+      "partitions": [
+        {
+          "search": {
+            "condition": { "size": { "greater": "1 GiB" } }
+          },
+          "delete": true
+        },
+        {
+          "alias": "newRaidPart",
+          "id": "raid",
+          "size": { "min": "1 GiB" }
+        }
+      ]
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      各検索のスコープは、プロファイル内の<literal>search</literal>セクションの場所によって異なります。この例では、<literal>drives</literal>セクションでの検索はシステム内のすべてのディスクを対象としますが、<literal>partitions</literal>サブセクションでの検索は、外側の検索で一致したディスクのパーティションのみを対象とします。MD RAIDの記述内にある検索セクションは、ソフトウェアRAIDデバイスのみに一致します。そのRAID記述の<literal>partitions</literal>サブセクション内にある検索セクションは、最も外側の検索条件に一致したRAIDのパーティションのみに一致します。
+    </para>
+    <para>
+      デバイスが&agama;プロファイルの2つの異なるセクションに一致することはありません。同じレベルの複数のセクションに検索サブセクションが含まれている場合、デバイスはプロファイルにセクションが表示される順序で照合されます。
+    </para>
+    <example>
+      <title>デバイス照合の順序</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": {
+        "sort": { "size": "desc" },
+        "max": 1
+      },
+      "alias": "biggest"
+    },
+    {
+      "search": {
+        "sort": { "size": "desc" },
+        "max": 1
+      },
+      "alias": "secondBiggest"
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      空の検索は、スコープ内のすべてのデバイスに一致します。例えば、以下に示す設定では、選択したディスクのすべてのパーティションが削除されますが、それはディスクにパーティションが含まれている場合に限られます。
+    </para>
+    <example>
+      <title>スコープ内のすべてのデバイスに一致する空の検索</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        { "search": {}, "delete": true }
+      ]
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      指定された検索のスコープと条件に一致するシステムデバイスが1つもない場合は、<literal>ifNotFound</literal>が使用されます。値が<literal>skip</literal>の場合、デバイス定義は無視されます。値が<literal>error</literal>の場合、プロセス全体が中止されます。
+    </para>
+    <para>
+      ドライブのエントリは、デバイスを記述する他のすべてのサブセクションとは異なります。これは、ドライブは既存のデバイスとしか照合できないためです。ドライブに対してsearchが省略された場合、以下の設定が含まれていると見なされます。
+    </para>
+    <example>
+      <title>ドライブに対して省略された場合の<literal>search</literal>の動作</title>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{
+  "search": {
+    "sort": "name",
+    "max": 1,
+    "ifNotFound": "error"
+  }
+}
+<phrase role="hide">]}</phrase>
+</screen>
+    </example>
+    <para>
+      searchサブセクションの構文が複雑になった場合は、単純な文字列を使用できます。
+    </para>
+    <para>
+      searchを使用して、名前でデバイスを検索できます。次に例を示します。
+    </para>
+    <example>
+      <title>デバイス名を使用した検索</title>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{ "search": "/dev/sda" }
+<phrase role="hide">]}</phrase>
+</screen>
+    </example>
+    <para>
+      文字列<literal>*</literal>を使用すると、現在のコンテキスト内のすべてのデバイスを（存在する場合）照合できます。これは、デバイス内にパーティションや論理ボリュームが存在するかどうかに関係なく、それらすべてを照合する場合に特に便利です。例えば、以下の2つのsearchセクションは同等です。
+    </para>
+    <example>
+      <title>同等の検索の例</title>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{ "search": "*" }
+<phrase role="hide">]}</phrase>
+</screen>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{ "search": { "ifNotFound": "skip" } }
+<phrase role="hide">]}</phrase>
+</screen>
+    </example>
+  </section>
+  <section xml:id="additional-search-conditions-agama-storage">
+    <title>追加の検索条件</title>
+    <para>
+      名前、サイズ、またはパーティション番号による照合に加え、<literal>search</literal>セクションの<literal>condition</literal>では以下の条件も受け入れられます。どの条件が利用可能かは、デバイスの種類によって異なります。
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          <literal>driver</literal>および<literal>boss</literal>は、<literal>drives</literal>にのみ適用されます。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <literal>id</literal>は、<literal>partitions</literal>にのみ適用されます。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <literal>filesystem</literal>は<literal>drives</literal>、<literal>mdRaids</literal>、<literal>partitions</literal>、および<literal>logicalVolumes</literal>に適用されます。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <literal>partitions</literal>は<literal>drives</literal>および<literal>mdRaids</literal>に適用されます。
+        </para>
+      </listitem>
+    </itemizedlist>
+    <variablelist>
+      <varlistentry>
+        <term><literal>filesystem</literal></term>
+        <listitem>
+          <para>
+            ファイルシステムの存在、タイプ、またはラベルによって一致します。フォーマット済みデバイスと一致させるにはショートカット文字列<literal>"any"</literal>を、未フォーマットのデバイスと一致させるには<literal>"none"</literal>を使用します。それ以外の場合は、<literal>type</literal>または<literal>label</literal>を含むオブジェクトを指定してください。
+          </para>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{ "search": { "condition": { "filesystem": "any" } } }
+<phrase role="hide">,</phrase>
+{ "search": { "condition": { "filesystem": { "type": "xfs" } } } }
+<phrase role="hide">,</phrase>
+{ "search": { "condition": { "filesystem": { "label": "DATA" } } } }
+<phrase role="hide">]}</phrase>
+</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>id</literal></term>
+        <listitem>
+          <para>
+            <literal>id</literal>によってパーティションを照合します。次の表に、認識されるすべての値と、それを受け入れるパーティションテーブルタイプを一覧表示します。
+          </para>
+          <table frame="all">
+            <title>パーティションID値</title>
+            <tgroup cols="3">
+              <thead>
+                <row><entry>値</entry><entry>説明</entry><entry>パーティションテーブル</entry></row>
+              </thead>
+              <tbody>
+                <row><entry><literal>dos12</literal></entry><entry>FAT12パーティション</entry><entry>MS-DOS</entry></row>
+                <row><entry><literal>dos16</literal></entry><entry>FAT16パーティション</entry><entry>MS-DOS</entry></row>
+                <row><entry><literal>ntfs</literal></entry><entry>NTFSまたはHPFSパーティション</entry><entry>MS-DOS</entry></row>
+                <row><entry><literal>dos32</literal></entry><entry>FAT32パーティション</entry><entry>MS-DOS</entry></row>
+                <row><entry><literal>extended</literal></entry><entry>拡張パーティション</entry><entry>MS-DOS</entry></row>
+                <row><entry><literal>diag</literal></entry><entry>診断パーティション</entry><entry>MS-DOS、GPT</entry></row>
+                <row><entry><literal>prep</literal></entry><entry>PPC PRePブートパーティション</entry><entry>MS-DOS、GPT</entry></row>
+                <row><entry><literal>swap</literal></entry><entry>スワップパーティション</entry><entry>MS-DOS、GPT、DASD</entry></row>
+                <row><entry><literal>linux</literal></entry><entry>Linuxパーティション</entry><entry>MS-DOS、GPT、DASD、暗黙的</entry></row>
+                <row><entry><literal>irst</literal></entry><entry>Intel Rapid Start Technologyパーティション</entry><entry>MS-DOS、GPT</entry></row>
+                <row><entry><literal>lvm</literal></entry><entry>LVMパーティション</entry><entry>MS-DOS、GPT、DASD</entry></row>
+                <row><entry><literal>raid</literal></entry><entry>RAIDパーティション</entry><entry>MS-DOS、GPT、DASD</entry></row>
+                <row><entry><literal>xbootldr</literal></entry><entry>Boot Loader Specificationパーティション</entry><entry>MS-DOS、GPT</entry></row>
+                <row><entry><literal>esp</literal></entry><entry>EFIシステムパーティション</entry><entry>MS-DOS、GPT</entry></row>
+                <row><entry><literal>bios_boot</literal></entry><entry>BIOSブートパーティション</entry><entry>GPT</entry></row>
+                <row><entry><literal>windows_basic_data</literal></entry><entry>Windows基本データパーティション</entry><entry>GPT</entry></row>
+                <row><entry><literal>microsoft_reserved</literal></entry><entry>Microsoft予約パーティション</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_home</literal></entry><entry>Linuxホームパーティション</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_server_data</literal></entry><entry>Linuxサーバーデータパーティション</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_arm</literal></entry><entry>Linuxルートパーティション（arm）</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_aarch64</literal></entry><entry>Linuxルートパーティション（aarch64）</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_ppc32</literal></entry><entry>Linuxルートパーティション(ppc)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_ppc64be</literal></entry><entry>Linuxルートパーティション(ppc64be)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_ppc64le</literal></entry><entry>Linuxルートパーティション(ppc64le)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_riscv32</literal></entry><entry>Linuxルートパーティション(riscv32)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_riscv64</literal></entry><entry>Linuxルートパーティション(riscv64)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_s390</literal></entry><entry>Linuxルートパーティション(s390)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_s390x</literal></entry><entry>Linuxルートパーティション(s390x)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_x86</literal></entry><entry>Linuxルートパーティション(x86)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_x86_64</literal></entry><entry>Linuxルートパーティション(x86_64)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_arm</literal></entry><entry>Linux usrパーティション(arm)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_aarch64</literal></entry><entry>Linux usrパーティション(aarch64)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_ppc32</literal></entry><entry>Linux usrパーティション(ppc)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_ppc64be</literal></entry><entry>Linux usrパーティション(ppc64be)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_ppc64le</literal></entry><entry>Linux usrパーティション(ppc64le)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_riscv32</literal></entry><entry>Linux usrパーティション(riscv32)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_riscv64</literal></entry><entry>Linux usrパーティション(riscv64)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_s390</literal></entry><entry>Linux usrパーティション(s390)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_s390x</literal></entry><entry>Linux usrパーティション(s390x)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_x86</literal></entry><entry>Linux usrパーティション(x86)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_x86_64</literal></entry><entry>Linux usrパーティション(x86_64)</entry><entry>GPT</entry></row>
+              </tbody>
+            </tgroup>
+          </table>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{ "partitions": [ { "search": { "condition": { "id": "esp" } } } ] }
+<phrase role="hide">]}</phrase>
+</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>driver</literal></term>
+        <listitem>
+          <para>
+            <command>hwinfo</command>で報告された指定のカーネルドライバーが処理するドライブに一致します。ドライブは複数のドライバーによって処理される可能性があります。そのいずれかが指定されたドライバーであれば、条件に一致します。
+          </para>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{ "search": { "condition": { "driver": "ahci" } } }
+<phrase role="hide">]}</phrase>
+</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>boss</literal></term>
+        <listitem>
+          <para>
+            ブール値。ドライブがDellによって導入された技術であるBOSS (Boot Optimized Storage Solution)デバイスかどうか。他のドライブと一致させるには<literal>false</literal>を使用してください。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>partitions</literal></term>
+        <listitem>
+          <para>
+            パーティションの有無や属性に基づいて、ドライブまたはMD RAIDを照合します。存在のみを確認する場合はショートカット文字列<literal>"any"</literal>または<literal>"none"</literal>を使用するか、ネストされた条件と一致させるには<literal>any</literal>、<literal>none</literal>、<literal>all</literal>、または<literal>count</literal>を持つオブジェクトを使用してください。
+          </para>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{ "search": { "condition": { "partitions": "any" } } }
+<phrase role="hide">,</phrase>
+{ "search": { "condition": { "partitions": { "any": { "size": { "greater": "10 GiB" } } } } } }
+<phrase role="hide">,</phrase>
+{ "search": { "condition": { "partitions": { "count": { "min": 2, "max": 3 } } } } }
+<phrase role="hide">]}</phrase>
+</screen>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>
+      条件を <literal>and</literal>、<literal>or</literal>、および <literal>not</literal> 演算子で結合します。各演算子は 1 つ以上のネストされた条件を受け取ります：
+    </para>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{
+  "search": {
+    "condition": {
+      "and": [
+        { "boss": false },
+        { "size": { "greater": "100 GiB" } }
+      ]
+    }
+  }
+}
+<phrase role="hide">]}</phrase>
+</screen>
+  </section>
+  <section xml:id="reference-other-devices-agama-storage">
+    <title>他のデバイスを参照する</title>
+    <para>
+      LVM ボリュームグループまたは RAID の仕様の一部として、他のデバイスを参照する必要がある場合があります。これらのデバイスは、既存のシステムデバイスか、&agama; プロファイルの別のエントリに応じて作成されるデバイスです。その目的のために、<literal>alias</literal>を使用できます。
+    </para>
+    <example>
+      <title>ストレージ設定で<literal>alias</literal>を使用する</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        { "size": "50 GiB", "id": "lvm", "alias": "newPV" }
+      ]
+    }
+   ],
+   "volumeGroups": [
+    {
+      "name": "newVG",
+      "physicalVolumes": [ "newPV" ],
+      "logicalVolumes": [ { "name": "data", "size": "20 GiB" } ]
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      複数の既存デバイスに一致するセクションにエイリアスが含まれている場合、そのエイリアスはすべてのデバイスへの参照と見なされます。システムに少なくとも 2 つのディスクがあることを前提とした、以下の同等の例を検討してください。
+    </para>
+    <example>
+      <title>エイリアスを使用した同等の例</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": {
+        "sort": { "size": "desc" },
+        "max": 1
+      },
+      "alias": "biggest"
+    },
+    {
+      "search": {
+        "sort": { "size": "desc" },
+        "max": 1
+      },
+      "alias": "secondBiggest"
+    }
+  ],
+  "mdRaids": [
+    {
+      "devices": [ "biggest", "secondBiggest" ],
+      "level": "raid0"
+    }
+  ]
+}
+</screen>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": {
+        "sort": { "size": "desc" },
+        "max": 2
+      },
+      "alias": "big"
+    }
+  ],
+  "mdRaids": [
+    {
+      "devices": [ "big" ],
+      "level": "raid0"
+    }
+  ]
+}
+</screen>
+    </example>
+  </section>
+  <section xml:id="specify-device-size-agama-storage">
+    <title>デバイスのサイズの指定</title>
+    <para>
+      &agama;プロファイルでストレージを構成する場合、新しいデバイスの希望サイズ、または既存のデバイスのサイズを変更する場合はターゲットサイズを指定する必要があります。このスキーマでは、柔軟なサイズ指定が可能です。最も一般的な方法は、有効なサイズに解析可能な、人間が読み取れる文字列を使用することです。たとえば、<literal>10 GiB</literal>と指定します。あるいは、最小サイズとオプションの最大サイズを含む配列（タプル）としてサイズを指定することもできます。結果として得られるサイズは、これら 2 つのしきい値の間になります。最大値が省略された場合、デバイスは、指定された他のサイズ制約を守りながら、利用可能な連続した領域をすべて使用するように拡張されます。
+    </para>
+    <para>
+      既存のパーティションまたは論理ボリューム（LV）を対象とする設定では&mdash;検索セクションを含める必要があり&mdash;特別なキーワード <literal>current</literal> をサイズの下限または上限として使用できます。<literal>current</literal>の使用方法と、それが対応するデバイスのサイズ変更にどのように影響するかについては、<xref linkend="delete-shrink-existing-devices-agama-storage"/>を参照してください。
+    </para>
+    <para>
+      既存のデバイスに対して size プロパティが完全に省略されている場合（例えば、検索と組み合わせた場合）、&agama;は下限と上限の両方が<literal>current</literal>に設定されているかのように動作します。この特性は、パーティションまたは論理ボリュームがサイズ変更されないことを意味します。作成されるデバイスに対してサイズが省略されているものの、マウントポイントを指定するファイルシステムエントリが含まれている場合、&agama;はインストール製品の設定を適用することでサイズ制限を決定できます。&agama;の用語では、製品とはインストールされるオペレーティングシステムであり、<filename>/</filename>、<filename>swap</filename>、<filename>/home</filename>など、関連するファイルシステムのデフォルトのサイズ範囲を指定します。
+    </para>
+  </section>
+  <section xml:id="partition-boot-agama-storage">
+    <title>ブートに必要なパーティション</title>
+    <para>
+      <literal>boot</literal>エントリを使用して、ブートに必要な追加パーティションを&agama;が計算して作成するかどうかを設定できます。エイリアスを使用する場合も動作は同じです。デバイスが指定されていない場合、&agama;はルートファイルシステムの場所を基準にします。
+    </para>
+    <example>
+      <title>ブートに必要なパーティション</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": "/dev/sda",
+      "alias": "bootDisk"
+    },
+    {
+      "search": "/dev/sdb",
+      "partitions": [
+        { "filesystem": { "path": "/" } }
+      ]
+    }
+  ],
+  "boot": {
+    "configure": true,
+    "device": "bootDisk"
+  }
+}
+</screen>
+    </example>
+  </section>
+  <section xml:id="keep-existing-filesystem-encryption-agama-storage">
+    <title>既存のファイルシステムまたは暗号化レイヤーの保持</title>
+    <para>
+      エントリ <literal>filesystem</literal> には、デフォルト値が <literal>false</literal> である <literal>reuseIfPossible</literal> フラグが含まれています。<literal>search</literal> と組み合わせて使用することで、デバイスを再フォーマットしてはならないことを指定できます。
+    </para>
+  </section>
+  <section xml:id="delete-shrink-existing-devices-agama-storage">
+    <title>既存のデバイスの削除と縮小</title>
+    <para>
+      ストレージ構成の提案では、パーティション、LVM論理ボリューム、MD RAID、LVMボリュームグループなど、既存のストレージコンポーネントの管理方法を定義できるようにする必要があります。パーティションまたはLVM論理ボリュームの定義を、システム上に既に存在する1つ以上のデバイスと照合するために、検索メカニズムが採用されています。一致が見つかったら、必要なアクションを指定できます。
+    </para>
+    <para>
+      コンポーネントは、無条件で削除するようにマークするか、新しく定義されたデバイスのための領域を確保する必要がある場合に削除するようにマークできます。また、必要なサイズに縮小したり、特定のサイズや範囲に縮小または拡張したりすることも可能です。まずコンポーネントの縮小を試み、縮小しても十分な空き領域が確保できない場合にのみ削除に進むといった、複合的なアクションを指定することも可能です。
+    </para>
+    <para>
+      削除は、無条件削除の場合は対応する <literal>delete</literal> フラグ、条件付き削除の場合は <literal>deleteIfNeeded</literal> フラグを使用して行われます。パーティションに対してこれらのフラグのいずれかが有効になっている場合、ファイルシステムの宣言など、そのパーティションの他の用途を指定することは適切ではありません。例えば、パーティション番号 <literal>1</literal> を無条件で削除し、新しい <literal>30 GiB</literal> パーティションのための領域を確保するために必要に応じて他のパーティションを条件付きで削除するように、提案を設定できます。
+    </para>
+    <example>
+      <title>既存のデバイスの削除と縮小</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        {
+          "search": {
+            "condition": { "number": 1 }
+          },
+          "delete": true
+        },
+        { "search": {}, "deleteIfNeeded": true },
+        { "size": "30 GiB" }
+      ]
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      多くの場合、一部のパーティションや論理ボリュームは、宣言されたデバイスのための領域を確保するためだけに縮小されます。しかし、サイズ変更は破壊的な操作ではないため、特定のパーティションをサイズ変更（縮小または拡張）し、その後フォーマットおよび／またはマウントするように宣言できます。
+    </para>
+    <note>
+      <title>サイズ変更の制限</title>
+      <para>
+        パーティションのサイズ変更は、その内容やファイルシステムの種類によって制限される場合があります。
+      </para>
+    </note>
+    <para>
+      <literal>search</literal>と<literal>resize</literal>を組み合わせるだけで、可能であれば&agama;が指定されたパーティションのサイズを変更することが期待されていることを示すのに十分です。キーワード<literal>current</literal>は、サイズ範囲の<literal>min</literal>および/または<literal>max</literal>として使用でき、常にデバイスの正確な元のサイズと同等です。<literal>current</literal>を使用する最も簡単な方法は、一致したデバイスが元のサイズを維持するように指定することです。検索によって見つかったデバイスでは、サイズを完全に省略した場合、元のサイズを維持するのがデフォルトです。
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        {
+          "search": {
+            "condition": { "number": 1 }
+          },
+          "size": { "min": "current", "max": "current" }
+        }
+      ]
+    }
+  ]
+}
+</screen>
+    <para>
+      他の組み合わせを使用して、可能であればデバイスのサイズを変更する方法を指定できます。以下の例では、<literal>filesystem</literal>検索条件の<literal>label</literal>フィールドを使用し、既存のパーティションをファイルシステムラベル（<command>e2label</command>などのツールを使って事前に、または以前のインストール時に設定されたもの）で照合します。
+    </para>
+    <example>
+      <title>ファイルシステムラベルによって照合された既存のデバイスの削除と縮小</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        {
+          "search": {
+            "condition": { "filesystem": { "label": "shrinkIfNeeded" } }
+          },
+          "size": { "min": 0, "max": "current" }
+        },
+        {
+          "search": {
+            "condition": { "filesystem": { "label": "resizeToFixedSize" } }
+          },
+          "size": "15 GiB"
+        },
+        {
+          "search": {
+            "condition": { "filesystem": { "label": "resizeByRange" } }
+          },
+          "size": { "min": "10 GiB", "max": "50 GiB" }
+        },
+        {
+          "search": {
+            "condition": { "filesystem": { "label": "growAsMuchAsPossible" } }
+          },
+          "size": { "min": "current" }
+        }
+      ]
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      サイズ制限を<literal>current</literal>と固定値の組み合わせとして指定する場合は、結果として得られる<literal>min</literal>が結果として得られる<literal>max</literal>より大きくならないようにしてください。
+    </para>
+    <para>
+      <literal>deleteIfNeeded</literal>とサイズ範囲の両方を組み合わせて、&agama;が最初にパーティションを縮小し、縮小だけでは不十分な場合にのみ削除することでスペースを確保する必要があることを示すことができます。
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        {
+          "search": {},
+          "size": { "min": 0, "max": "current" },
+          "deleteIfNeeded": true
+        }
+      ]
+    }
+  ]
+}
+</screen>
+  </section>
+  <section xml:id="generate-default-volumes-agama-storage">
+    <title>デフォルトボリュームの生成</title>
+    <para>
+      すべての製品は、デフォルトで作成するパーティションや、それぞれでサポートされるファイルシステムなど、ストレージボリュームを定義する設定を提供します。デフォルトまたは必須の製品ボリュームは、<literal>partitions</literal>または<literal>logicalVolumes</literal>セクションで<literal>generate</literal>セクションを使用することで自動的に生成できます。
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        { "generate": "default" }
+      ]
+    }
+  ]
+}
+</screen>
+    <para>
+      <literal>generate</literal>セクションを使用すると、すべての製品ボリュームを明示的に記述しなくても作成できます。上記の設定は、以下と同等になります。
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        { "filesystem": { "path": "/" } },
+        { "filesystem": { "path": "/home" } },
+        { "filesystem": { "path": "swap" } }
+      ]
+    }
+  ]
+}
+</screen>
+    <para>
+      パスが明示的に定義されている場合、<literal>generate</literal>セクションはそのパスのボリュームを生成しません。例えば、以下の設定では、ルートとswapのみが自動的に追加されます。
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        { "generate": "default" },
+        { "filesystem": { "path": "/home" } }
+      ]
+    }
+  ]
+}
+</screen>
+    <para>
+      自動生成されたボリュームも設定できます。例えば、パーティションを暗号化する場合：
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        {
+          "generate": {
+            "partitions": "default",
+            "encryption": {
+              "luks1": { "password": "12345" }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
+</screen>
+    <para>
+      <literal>mandatory</literal>キーワードは、必須のパーティションまたは論理ボリュームのみを生成するために使用できます：
+    </para>
+<screen language="agama-json">
+"storage": {
+  "volumeGroups": [
+    {
+      "name": "system",
+      "logicalVolumes": [
+        { "generate": "mandatory" }
+      ]
+    }
+  ]
+}
+</screen>
+  </section>
+  <section xml:id="generate-physical-volumes-agama-storage">
+    <title>物理ボリュームの生成</title>
+    <para>
+      ボリュームグループを設定して、指定したデバイス群を物理ボリュームとして明示的に使用できます。使用するデバイスのエイリアスが、物理ボリュームのリストに追加されます：
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": "/dev/vda",
+      "partitions": [
+        { "alias": "pv2", "size": "100 GiB" },
+        { "alias": "pv1", "size": "20 GiB" }
+      ]
+    }
+  ],
+  "volumeGroups": [
+    {
+      "name": "system",
+      "physicalVolumes": ["pv1", "pv2"]
+    }
+  ]
+}
+</screen>
+    <para>
+      パーティションを作成するターゲットデバイスを指定するだけで、物理ボリュームを自動的に生成することも可能です。そのために、<literal>generate</literal>セクションが物理ボリュームのリストに追加されます：
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": "/dev/vda",
+      "alias": "pvs-disk"
+    }
+  ],
+  "volumeGroups": [
+    {
+      "name": "system",
+      "physicalVolumes": [
+        { "generate": ["pvs-disk"] }
+      ]
+    }
+  ]
+}
+</screen>
+    <para>
+      自動生成された物理ボリュームを暗号化する必要がある場合は、暗号化設定がgenerateセクションに追加されます：
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": "/dev/vda",
+      "alias": "pvs-disk"
+    }
+  ],
+  "volumeGroups": [
+    {
+      "name": "system",
+      "physicalVolumes": [
+        {
+          "generate": {
+            "targetDevices": ["pvs-disk"],
+            "encryption": {
+              "luks2": { "password": "12345" }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
+</screen>
+  </section>
+</topic>

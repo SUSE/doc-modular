@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_fencing.xml -->
+
+<topic xml:id="ha-fencing-creating-resources-for-physical-device"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>为物理设备创建屏蔽资源</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <xi:include href="../snippets/ha-fence-agent.xml"/>
+    </abstract>
+  </info>
+
+  <para>
+    当节点需要被屏蔽时，屏蔽操作通常由集群中的另一个节点执行。因此，在此过程中，您将创建多个屏蔽资源，每个资源针对一个特定节点。每个屏蔽资源都可以在集群中的任何节点上运行，但它所针对的节点除外。
+  </para>
+  <itemizedlist>
+    <title>先决条件</title>
+    <listitem>
+      <para>
+        现有的 &ha; 集群已在运行。
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        所有集群节点都可以访问物理屏蔽设备。
+      </para>
+    </listitem>
+  </itemizedlist>
+  <para>
+    仅在集群中的一个节点上执行此过程：
+  </para>
+  <procedure>
+    <step>
+      <para>
+        以 &rootuser; 用户或具有 <command>sudo</command> 权限的用户身份登录。
+      </para>
+    </step>
+    <step>
+      <para>
+        显示可用屏蔽代理列表：
+      </para>
+  <screen>&prompt.user;<command>sudo crm ra list stonith</command></screen>
+    </step>
+    <step>
+      <para>
+        显示设备所需和可选参数的列表，并记下您特定设置所需的参数：
+      </para>
+<screen>&prompt.user;<command>sudo crm ra info fence_<replaceable>AGENT</replaceable></command></screen>
+    </step>
+    <step>
+      <para>
+        以交互模式启动 &crmsh;：
+      </para>
+<screen>&prompt.user;<command>sudo crm configure</command></screen>
+      <para>
+        此模式允许您在一次性提交所有更改之前进行多项配置更改。
+      </para>
+    </step>
+    <step>
+      <para>
+        为集群中的每个节点创建一个屏蔽资源。指定您的设备类型、该设备类型的参数以及监控操作：
+      </para>
+<screen>&prompt.crm.conf;<command>primitive <replaceable>RESOURCE-NAME</replaceable> fence_<replaceable>AGENT</replaceable> \
+  params <replaceable>KEY=VALUE</replaceable> <replaceable>KEY=VALUE</replaceable> <replaceable>KEY=VALUE</replaceable> [...] \
+  op monitor interval=<replaceable>INTEGER</replaceable> timeout=<replaceable>INTEGER</replaceable></command></screen>
+      <example xml:id="ha-fencing-creating-resources-for-physical-device-primitives">
+        <title>使用 &ibm; RSA 设备为两个节点创建屏蔽资源</title>
+        <para>
+          此示例显示了针对两个节点 <systemitem>&node1;</systemitem> 和 <systemitem>&node2;</systemitem> 的 &ibm; RSA 无人值守设备的基本资源配置：
+      </para>
+<screen>&prompt.crm.conf;<command>primitive fence-rsa-&node1; fence_rsa \
+  params pcmk_host_list=&node1; \</command><co xml:id="co-ha-fence-node"/>
+  <command>ip=&subnetI;.101 username=root password=secret \</command><co xml:id="co-ha-fence-login"/>
+  <command>op monitor interval=30m timeout=120s</command><co xml:id="co-ha-fence-monitorr"/>
+&prompt.crm.conf;<command>primitive fence-rsa-&node2; fence_rsa \
+  params pcmk_host_list=&node2; \
+  ip=&subnetI;.102 username=root password=secret \
+  op monitor interval=30m timeout=120s</command></screen>
+        <calloutlist>
+          <callout arearefs="co-ha-fence-node">
+            <para>
+              使用 <literal>pcmk_host_list</literal> 指定此资源要针对的节点。在此示例中，资源 <literal>fence-rsa-&node1;</literal> 屏蔽节点 <systemitem>&node1;</systemitem>。
+            </para>
+         </callout>
+         <callout arearefs="co-ha-fence-login">
+            <para>
+              提供屏蔽设备的登录详细信息。所需的参数取决于具体设备。
+            </para>
+            <para>
+              如果您使用 <literal>password</literal> 参数，密码会在 <command>crm configure show</command> 的输出中被遮盖，但会以明文形式存储在 CIB 和命令历史记录中。或者，您可以使用其他参数，例如 <literal>identity_file</literal>。
+            </para>
+          </callout>
+          <callout arearefs="co-ha-fence-monitorr">
+            <para>
+              包含一个监控操作以检查设备的状态。理想情况下，屏蔽设备不需要经常使用，并且不太可能在屏蔽操作期间发生故障。因此，对于大多数设备，30 分钟或更长的监控间隔应该足够了。
+            </para>
+          </callout>
+        </calloutlist>
+      </example>
+    </step>
+    <step>
+      <para>
+        添加位置约束，以便每个屏蔽资源<emphasis>不能</emphasis>在其目标节点上运行：
+      </para>
+<screen>&prompt.crm.conf;<command>location <replaceable>CONSTRAINT-NAME</replaceable> <replaceable>RESOURCE-NAME</replaceable> -inf: <replaceable>NODE-NAME</replaceable></command></screen>
+      <example xml:id="ha-fencing-creating-resources-for-physical-device-constraints">
+        <title>两个节点上 &ibm; RSA 资源的位置约束</title>
+        <para>
+          此示例显示了两个节点 <systemitem>&node1;</systemitem> 和 <systemitem>&node2;</systemitem> 的位置约束：
+        </para>
+<screen>&prompt.crm.conf;<command>location loc-rsa-&node1; fence-rsa-&node1; -inf: &node1;</command>
+&prompt.crm.conf;<command>location loc-rsa-&node2; fence-rsa-&node2; -inf: &node2;</command></screen>
+        <para>
+          资源 <literal>fence-rsa-&node1;</literal> <emphasis>不能</emphasis>在 <systemitem>&node1;</systemitem> 上运行，资源 <literal>fence-rsa-&node2;</literal> <emphasis>不能</emphasis>在 <systemitem>&node2;</systemitem> 上运行。在双节点集群中，这意味着 <literal>fence-rsa-&node1;</literal> 始终在 <systemitem>&node2;</systemitem> 上运行。在具有更多节点的集群中，这意味着 <literal>fence-rsa-&node1;</literal> 可以在除 <systemitem>&node1;</systemitem> 之外的<emphasis>任何</emphasis>节点上运行。
+        </para>
+      </example>
+    </step>
+    <step>
+      <para>
+        为整个集群启用节点屏蔽：
+      </para>
+<screen>&prompt.crm.conf;<command>property fencing-enabled=true</command></screen>
+    </step>
+    <step>
+      <para>
+        添加屏蔽超时以定义等待屏蔽操作完成的时长：
+      </para>
+<screen>&prompt.crm.conf;<command>property fencing-timeout=60</command></screen>
+      <para>
+        默认值为 <literal>60</literal> 秒，但您可能需要根据您的具体设置和基础设施进行更改。
+      </para>
+    </step>
+    <step>
+      <para>
+        查看更新后的集群配置：
+      </para>
+<screen>&prompt.crm.conf;<command>show</command></screen>
+    </step>
+    <step>
+      <para>
+        提交更改：
+      </para>
+<screen>&prompt.crm.conf;<command>commit</command></screen>
+    </step>
+    <step>
+      <para>
+        退出交互模式：
+      </para>
+<screen>&prompt.crm.conf;<command>quit</command></screen>
+    </step>
+    <step>
+      <para>
+        检查集群状态以确保屏蔽资源可以启动：
+      </para>
+<screen>&prompt.user;<command>sudo crm status</command></screen>
+    </step>
+  </procedure>
+  <para>
+    如果屏蔽资源的状态为 <literal>Stopped</literal>，则节点可能无法连接到屏蔽设备。您可以使用特定屏蔽代理的命令行工具检查连接。有关详细信息，请运行 <command>man fence_<replaceable>AGENT</replaceable></command> 命令。
+  </para>
+  <example xml:id="ha-fencing-creating-resources-for-physical-device-troubleshooting">
+    <title>测试节点与 &ibm; RSA 设备的连接</title>
+    <para>
+      此命令使用前一个过程中的示例信息来检查节点 <systemitem>&node2;</systemitem> 的状态。请根据您的具体配置和设备调整此命令。
+    </para>
+<screen><prompt xmlns="http://docbook.org/ns/docbook">&node1;> </prompt><command>sudo fence_rsa -a &subnetI;.102 -l root -p secret -n &node2; -o status</command></screen>
+    <para>
+      如果连接成功，输出将显示 <literal>Status: ON</literal>。如果连接不成功，输出将显示一条解释该问题的错误消息。
+    </para>
+  </example>
+</topic>

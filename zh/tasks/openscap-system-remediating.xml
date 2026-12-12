@@ -1,0 +1,292 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-unversioned/blob/main/openscap/xml/article_openscap.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<topic xml:id="openscap-system-remediating"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>修复漏洞</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        应用修复程序，使用 <command>oscap</command>、&ssg; shell 脚本或 Ansible 剧本使您的 &suselinux; 系统符合安全控制文件的要求。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="openscap-system-remediating-intro">
+    <title>简介</title>
+    <para>
+      扫描系统后，您可以自动或手动修复已识别的策略违规。&ssg; 提供了两种格式的修复脚本（shell 脚本和 Ansible 剧本），<command>oscap</command> 可以直接应用，或者您可以查看并独立运行它们。
+    </para>
+    <important>
+      <title>自动修复并非总是可用</title>
+      <para>
+        对于在运行中的系统上应用时破坏性过大的修复，不提供自动修复。此类规则必须手动修复。
+      </para>
+    </important>
+    <para>
+      总体修复过程如下：
+    </para>
+    <procedure>
+      <step>
+        <para>
+          <command>oscap</command> 扫描系统并将每条失败的规则标记为修复候选对象。
+        </para>
+      </step>
+      <step>
+        <para>
+          对于每条失败的规则，<command>oscap</command> 会在 XCCDF 文件中定位相应的 <tag class="element">xccdf:fix</tag> 元素，准备环境并执行修复脚本。
+        </para>
+      </step>
+      <step>
+        <para>
+          执行修复后，<command>oscap</command> 会重新评估该规则以确认修复是否成功。
+        </para>
+      </step>
+      <step>
+        <para>
+          所有修复结果都存储在输出的 XCCDF 文件中。
+        </para>
+      </step>
+    </procedure>
+    <note>
+      <para>
+        必须多次运行修复。规则按字母顺序应用。某些规则依赖于其他规则，并且系统可能需要在各次运行之间重新启动，以便更改生效。
+      </para>
+    </note>
+  </section>
+  <section xml:id="openscap-system-remediating-fly">
+    <title>即时修复</title>
+    <para>
+      最简单的方法是使用 <option>--remediate</option> 选项在单个命令中进行扫描和修复。系统首先被扫描，然后 <command>oscap</command> 会立即尝试修复每条失败的规则。
+    </para>
+    <warning>
+      <title><option>--skip-rule</option> 选项的用法</title>
+      <para>
+        除非您已明确配置变量 <literal>var_accounts_authorized_local_users_regex</literal>，否则请务必使用 <option>--skip-rule</option> 跳过规则 <literal>xccdf_org.ssgproject.content_rule_accounts_authorized_local_users</literal>。如果不这样做，可能会导致 <command>sudo</command> 在重启后无法工作。
+      </para>
+    </warning>
+<screen>&prompt.sudo;<command>oscap xccdf eval --remediate \
+  --profile xccdf_org.ssgproject.content_profile_hipaa \
+  --results /tmp/results.xml \
+  --report /tmp/report.html \
+  --skip-rule xccdf_org.ssgproject.content_rule_accounts_authorized_local_users \
+  /usr/share/xml/scap/ssg/content/ssg-sle16-ds.xml</command></screen>
+    <para>
+      为使更改生效，请重启系统。
+    </para>
+<screen>&prompt.sudo;<command>reboot</command></screen>
+    <para>
+      在生成的 <filename>/tmp/results.xml</filename> 文件中，第一个 <tag class="element">TestResult</tag> 元素包含修复前的扫描结果。第二个 <tag class="element">TestResult</tag> 元素包含修复后的结果，其中 <literal>fixed</literal> 的规则结果表示修复成功，而 <literal>error</literal> 表示修复未成功。
+    </para>
+  </section>
+  <section xml:id="openscap-system-remediating-post-scan">
+    <title>扫描后修复</title>
+    <para>
+      或者，您可以将扫描和修复分为两个步骤。这使您能够在应用任何修复之前查看扫描结果。
+    </para>
+    <procedure>
+      <step>
+        <para>
+          扫描系统并保存结果：
+        </para>
+<screen>&prompt.sudo;<command>oscap xccdf eval \
+  --profile xccdf_org.ssgproject.content_profile_hipaa \
+  --results /tmp/results.xml \
+  /usr/share/xml/scap/ssg/content/ssg-sle16-ds.xml</command></screen>
+        <para>
+          结果存储在 <filename>/tmp/results.xml</filename> 中的 <tag class="element">TestResult</tag> 元素内。系统仅进行评估——此阶段不会进行任何更改。
+        </para>
+      </step>
+      <step>
+        <para>
+          使用上一步的结果文件作为输入运行修复：
+        </para>
+<screen>&prompt.sudo;<command>oscap xccdf remediate \
+  --results /tmp/results.xml \
+  /tmp/results.xml</command></screen>
+        <para>
+          <command>oscap</command> 会在同一文件中创建一个新的 <tag class="element">xccdf:TestResult</tag> 元素，继承第一个结果中的数据，并仅对初始扫描中失败的规则应用修复。
+        </para>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="openscap-system-remediating-review">
+    <title>生成修复脚本以供审查</title>
+    <para>
+      若要在应用修复说明之前进行检查，请使用 <command>oscap xccdf
+      generate fix</command> 将修复内容保存到文件而不执行它。
+    </para>
+    <para>
+      若要生成 shell 脚本：
+    </para>
+<screen>&prompt.user;<command>oscap xccdf generate fix \
+  --template urn:xccdf:fix:script:sh \
+  --profile xccdf_org.ssgproject.content_profile_hipaa \
+  --output my-remediation-script.sh \
+  /usr/share/xml/scap/ssg/content/ssg-sle16-ds.xml</command></screen>
+    <para>
+      若要生成 Ansible 剧本：
+    </para>
+<screen>&prompt.user;<command>oscap xccdf generate fix \
+  --template urn:xccdf:fix:script:ansible \
+  --profile xccdf_org.ssgproject.content_profile_hipaa \
+  --output my-remediation-playbook.yml \
+  /usr/share/xml/scap/ssg/content/ssg-sle16-ds.xml</command></screen>
+  </section>
+  <section xml:id="openscap-system-remediating-shell-scripts">
+    <title>使用 SSG shell 脚本进行修复</title>
+    <para>
+      &ssg; 附带了针对每个受支持控制文件的预构建 shell 脚本。这些脚本可用于直接修复，无需条件或定制。
+    </para>
+    <procedure>
+      <step>
+        <para>
+          列出可用的 shell 脚本：
+        </para>
+<screen>&prompt.user;<command>ls -l /usr/share/scap-security-guide/bash/</command></screen>
+        <para>
+          脚本名称遵循 <filename>sle16-script-<replaceable>PROFILE-NAME</replaceable>.sh</filename> 格式。支持的控制文件名称包括：<literal>anssi_bp28_minimal</literal>、<literal>anssi_bp28_intermediary</literal>、<literal>anssi_bp28_enhanced</literal>、<literal>anssi_bp28_high</literal>、<literal>hipaa</literal>、<literal>pci-dss-4</literal>。
+        </para>
+      </step>
+      <step>
+        <para>
+          让脚本可执行：
+        </para>
+<screen>&prompt.sudo;<command>chmod +x sle16-script-<replaceable>PROFILE-NAME</replaceable>.sh</command></screen>
+      </step>
+      <step>
+        <para>
+          运行脚本：
+        </para>
+<screen>&prompt.sudo;<command>./sle16-script-<replaceable>PROFILE-NAME</replaceable>.sh</command></screen>
+      </step>
+    </procedure>
+    <note>
+      <para>
+        在每个脚本中，规则遵循以下格式：<literal># BEGIN fix
+        (<replaceable>N</replaceable>/<replaceable>TOTAL</replaceable>) for
+        <replaceable>RULE-ID</replaceable></literal> 到 <literal># END fix for
+        <replaceable>RULE-ID</replaceable></literal>。包含以 <literal>IS MISSING!</literal> 结尾的行的规则无法自动修复，必须手动修复。
+      </para>
+    </note>
+  </section>
+  <section xml:id="openscap-system-remediating-ansible">
+    <title>使用 Ansible 剧本进行修复</title>
+    <para>
+      对于每个受支持的控制文件，&ssg; 还附带了可用于修复的 Ansible 剧本。
+    </para>
+    <procedure>
+      <step>
+        <para>
+          安装 <package>ansible</package> 软件包。
+        </para>
+<screen>&prompt.sudo;<command>zypper install ansible</command></screen>
+      </step>
+      <step>
+        <para>
+          列出可用的 Ansible 剧本：
+        </para>
+<screen>&prompt.user;<command>ls -l /usr/share/scap-security-guide/ansible/</command></screen>
+        <para>
+          剧本名称遵循 <filename>sle16-playbook-<replaceable>PROFILE-NAME</replaceable>.yml</filename> 格式。
+        </para>
+      </step>
+      <step>
+        <para>
+          创建包含以下内容的清单文件 <filename>ansible_inventory.yml</filename>：
+        </para>
+<screen>all:
+  hosts:
+    localhost
+  vars:
+    ansible_connection: local</screen>
+      </step>
+      <step>
+        <para>
+          运行该剧本：
+        </para>
+<screen>&prompt.sudo;<command>ansible-playbook -i ansible_inventory.yml \
+  sle16-playbook-<replaceable>PROFILE-NAME</replaceable>.yml</command></screen>
+      </step>
+      <step>
+        <para>
+          若要在执行期间跳过特定规则，请使用 <option>--tags</option> 选项。通过在剧本文件中搜索来查找规则的标签。例如：
+        </para>
+<screen>&prompt.sudo;<command>ansible-playbook -i ansible_inventory.yml \
+  sle16-playbook-<replaceable>PROFILE-NAME</replaceable>.yml \
+  --tags "package_aide_installed,aide_build_database"</command></screen>
+      </step>
+    </procedure>
+    <note>
+      <para>
+        您可能需要多次重复修复步骤。某些规则需要重启系统才能生效，且规则按字母顺序执行，这意味着规则之间的依赖关系可能无法在单次运行中解决。
+      </para>
+    </note>
+  </section>
+  <section xml:id="openscap-system-remediating-customizing">
+    <title>使用 SCAP Workbench 自定义 &ssg;</title>
+    <para>
+      如果可用的控制文件无法完全满足您的要求，您可以使用 SCAP Workbench 创建自定义控制文件，并将其保存为定制文件。然后可以使用 <command>oscap</command> 并通过 <option>--tailoring-file</option> 选项应用该定制文件。
+    </para>
+    <procedure>
+      <step>
+        <para>
+          启动 SCAP Workbench：
+        </para>
+<screen>&prompt.sudo;<command>scap-workbench</command></screen>
+      </step>
+      <step>
+        <para>
+          选择 <literal>SLE16</literal> 作为目标系统变体，然后选择 <guilabel>加载内容</guilabel>。
+        </para>
+      </step>
+      <step>
+        <para>
+          从 <guilabel>控制文件</guilabel> 下拉列表中选择一个基础控制文件，然后选择 <guilabel>自定义</guilabel>。
+        </para>
+      </step>
+      <step>
+        <para>
+          请按照以下格式为自定义控制文件设置唯一 ID：<literal>xccdf_<replaceable>REVERSE-DNS</replaceable>_profile_<replaceable>PROFILE-NAME</replaceable></literal>。例如 <literal>xccdf_org.<replaceable>mycompany</replaceable>_profile_<replaceable>server</replaceable></literal>。
+        </para>
+        <warning>
+          <para>
+            在 SCAP Workbench 中设置控制文件 ID 后，将无法更改。
+          </para>
+        </warning>
+      </step>
+      <step>
+        <para>
+          取消选择您不想包含的任何规则，然后选择 <guilabel>确定</guilabel>。
+        </para>
+      </step>
+      <step>
+        <para>
+          将自定义项保存为定制文件：选择 <guilabel>选择自定义文件</guilabel> > <guilabel>打开</guilabel> > <guilabel>仅保存自定义项</guilabel>。
+        </para>
+      </step>
+      <step>
+        <para>
+          使用 <command>oscap</command> 应用定制文件：
+        </para>
+<screen>&prompt.sudo;<command>oscap xccdf eval \
+  --profile xccdf_org.<replaceable>mycompany</replaceable>_profile_<replaceable>server</replaceable> \
+  --tailoring-file <replaceable>ssg-sle16-ds-tailoring.xml</replaceable> \
+  --report /tmp/report.html \
+  /usr/share/xml/scap/ssg/content/ssg-sle16-ds.xml</command></screen>
+      </step>
+    </procedure>
+  </section>
+</topic>

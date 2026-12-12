@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<topic xml:id="ha-sbd-replacing-existing-device-with-new-device"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>用新设备替换现有的 &sbd; 设备</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        如果需要替换 &sbd; 设备，可以使用 <command>crm sbd device add</command> 添加新设备，并使用 <command>crm sbd device remove</command> 移除旧设备。如果集群有两个 &sbd; 设备，您可以按任意顺序运行这些命令。但是，如果集群有一个或三个 &sbd; 设备，则必须按特定顺序运行这些命令：
+      </para>
+      <itemizedlist>
+        <listitem>
+          <para>
+            一个设备：<command>crm sbd device remove</command> 无法移除唯一的设备，因此必须先添加新设备，然后才能移除旧设备。
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            三个设备：<command>crm sbd device add</command> 无法添加第四个设备，因此必须先移除旧设备，然后才能添加新设备。
+          </para>
+        </listitem>
+      </itemizedlist>
+    </abstract>
+  </info>
+
+  <important>
+    <title>需要重启集群</title>
+    <para>
+      在此过程中，必须重启集群服务两次：一次是在添加新设备后，<emphasis>另一次</emphasis>是在移除旧设备后。我们建议先将集群置于维护模式。这样，资源管理的服务便可在集群重启期间继续运行。不过，在集群处于维护模式时，资源将无法实现高可用性。
+    </para>
+  </important>
+  <xi:include href="../snippets/ha-dlm-warning.xml"/>
+
+  <itemizedlist>
+    <title>先决条件</title>
+    <listitem>
+      <para>
+        基于磁盘的 &sbd; 已配置并正在运行，且至少有一个设备。
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        所有集群节点均可访问一个额外的共享存储设备。
+      </para>
+    </listitem>
+  </itemizedlist>
+  <para>
+    仅在集群中的一个节点上执行此过程：
+  </para>
+  <procedure>
+    <step>
+      <para>
+        以 &rootuser; 用户或具有 <command>sudo</command> 权限的用户身份登录。
+      </para>
+    </step>
+    <step>
+      <para>
+        检查是否有任何资源正在运行：
+      </para>
+<screen>&prompt.user;<command>sudo crm status</command></screen>
+    </step>
+    <xi:include href="../snippets/ha-dlm-stop.xml"/>
+    <xi:include href="../snippets/ha-maintenance-mode-on.xml"/>
+    <step xml:id="ha-sbd-replacing-check-sbd-devices">
+      <para>
+        检查已配置为与 &sbd; 一起使用的设备数量：
+      </para>
+<screen>&prompt.user;<command>sudo crm sbd configure show sysconfig</command></screen>
+      <para>
+        输出在 <literal>SBD_DEVICE</literal> 行中显示一个或多个设备 ID。设备数量决定了后续步骤的顺序。
+      </para>
+    </step>
+    <step>
+      <para>
+        根据 <xref linkend="ha-sbd-replacing-check-sbd-devices"/> 中显示的设备数量，添加或移除设备：
+      </para>
+      <variablelist>
+        <varlistentry>
+          <term>一个设备：</term>
+          <listitem>
+            <para>
+              将新设备添加到现有的 &sbd; 配置中：
+            </para>
+<screen>&prompt.user;<command>sudo crm sbd device add /dev/disk/by-id/<replaceable>DEVICE_ID</replaceable></command></screen>
+            <para>
+              该脚本会自动重启集群服务。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>两个或三个设备：</term>
+          <listitem>
+            <para>
+              从 &sbd; 配置中移除旧设备：
+            </para>
+<screen>&prompt.user;<command>sudo crm sbd device remove /dev/disk/by-id/<replaceable>DEVICE_ID</replaceable></command></screen>
+            <para>
+              脚本会发出警告，提示您需要手动重启集群服务。
+            </para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+    </step>
+    <step>
+      <para>
+        如果您需要手动重启集群服务，请运行以下命令：
+      </para>
+<screen>&prompt.user;<command>sudo crm cluster restart --all</command></screen>
+      <para>
+        检查群集的状态：
+      </para>
+<screen>&prompt.user;<command>sudo crm status</command></screen>
+      <para>
+        节点的状态将为 <literal>UNCLEAN (offline)</literal>，但很快会变为 <literal>Online</literal>。
+      </para>
+    </step>
+    <step>
+      <para>
+        根据 <xref linkend="ha-sbd-replacing-check-sbd-devices"/> 中显示的设备数量，添加或移除设备：
+      </para>
+      <variablelist>
+        <varlistentry>
+          <term>一个设备：</term>
+          <listitem>
+            <para>
+              从 &sbd; 配置中移除旧设备：
+            </para>
+<screen>&prompt.user;<command>sudo crm sbd device remove /dev/disk/by-id/<replaceable>DEVICE_ID</replaceable></command></screen>
+            <para>
+              脚本会发出警告，提示您需要手动重启集群服务。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>两个或三个设备：</term>
+          <listitem>
+            <para>
+              将新设备添加到现有的 &sbd; 配置中：
+            </para>
+<screen>&prompt.user;<command>sudo crm sbd device add /dev/disk/by-id/<replaceable>DEVICE_ID</replaceable></command></screen>
+            <para>
+              该脚本会自动重启集群服务。
+            </para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+    </step>
+    <step>
+      <para>
+        如果您需要手动重启集群服务，请运行以下命令：
+      </para>
+<screen>&prompt.user;<command>sudo crm cluster restart --all</command></screen>
+      <para>
+        检查群集的状态：
+      </para>
+<screen>&prompt.user;<command>sudo crm status</command></screen>
+      <para>
+        节点的状态将为 <literal>UNCLEAN (offline)</literal>，但很快会变为 <literal>Online</literal>。
+      </para>
+    </step>
+    <xi:include href="../snippets/ha-maintenance-mode-off.xml"/>
+    <xi:include href="../snippets/ha-dlm-start.xml"/>
+    <step>
+      <para>
+        再次检查 &sbd; 配置：
+      </para>
+<screen>&prompt.user;<command>sudo crm sbd configure show sysconfig</command></screen>
+      <para>
+        输出现在应在 <literal>SBD_DEVICE</literal> 行中显示新设备。
+      </para>
+    </step>
+    <step>
+      <para>
+        检查 &sbd; 的状态以确保列出了正确的设备：
+      </para>
+<screen>&prompt.user;<command>sudo crm sbd status</command></screen>
+    </step>
+  </procedure>
+</topic>

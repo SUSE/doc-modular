@@ -1,0 +1,533 @@
+<?xml version="1.0"?><!DOCTYPE topic [
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+  %entities;
+]>
+
+<topic xml:id="qemu-host-installation" role="reference" xml:lang="zh-cn" xmlns="http://docbook.org/ns/docbook" version="5.2" xmlns:its="http://www.w3.org/2005/11/its" xmlns:xi="http://www.w3.org/2001/XInclude" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:trans="http://docbook.org/ns/transclusion">
+  <title>设置 &kvm; &vmhost;</title>
+  <info xmlns:d="http://docbook.org/ns/docbook">
+    <dm:docmanager xmlns:dm="urn:x-suse:ns:docmanager">
+      <dm:bugtracker/>
+      <dm:translation>yes</dm:translation>
+    </dm:docmanager>
+</info>
+  <para>
+    本节介绍如何设置和使用 &productname; &productnumber; 作为基于 &qemu;-&kvm; 的虚拟机主机。
+  </para>
+  <tip>
+    <title>资源</title>
+    <para>
+      虚拟 Guest 系统所需的硬件资源与将其安装在物理机上时所需的资源相同。您打算在主机系统上运行的客户机越多，需要添加到 &vmhost; 的硬件资源&mdash;（处理器、磁盘、内存和网络）&mdash;就越多。
+    </para>
+  </tip>
+  <section xml:id="kvm-host-cpu">
+    <title>CPU 的虚拟化支持</title>
+
+    <para>
+      要运行 &kvm;，您的处理器必须支持虚拟化，并且需要在 BIOS 中启用虚拟化。<filename>/proc/cpuinfo</filename> 文件包含有关 CPU 功能的信息。
+    </para>
+
+    <para os="sles;sles4sap">
+	    要了解您的系统是否支持虚拟化，请参见文章 <link os="sles" xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SLES-virtualization-support/">虚拟化限制和支持</link><link os="sles4sap" xlink:href="https://documentation.suse.com/sles-sap/&productnumber;/html/SAP-virtualization-support/">虚拟化限制和支持</link> 中的 <emphasis>架构支持</emphasis> 一节。
+    </para>
+  </section>
+  <section xml:id="kvm-host-soft">
+    <title>所需的软件</title>
+
+    <para>
+      &kvm; 主机需要安装多个软件包。要安装所有必要的软件包，请执行以下操作：
+    </para>
+
+    <procedure>
+      <step>
+        <para>
+          安装 <package>patterns-server-kvm_server</package> 和 <package>patterns-server-kvm_tools</package>。有关可用虚拟化模式的完整列表，请参见 <link os="sles" xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SLES-virtualization/index.html#virt-components-installation-patterns">安装虚拟化组件</link><link os="sles4sap" xlink:href="https://documentation.suse.com/sles-sap/&productnumber;/html/SAP-virtualization/index.html#virt-components-installation-patterns">安装虚拟化组件</link><link os="sles4nvidia" xlink:href="https://documentation.suse.com/sles-nvidia/&productnumber;/html/NVIDIA-virtualization/index.html#virt-components-installation-patterns">安装虚拟化组件</link>。
+        </para>
+      </step>
+      <step>
+        <para>
+          创建 <guimenu>网桥</guimenu>。如果您不打算为虚拟客户机专门配备额外的物理网卡，那么网桥是将客户机连接到网络的标准方式。<phrase os="sles;sles4sap">有关创建网桥的详细信息，请参见 <link os="sles" xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SLES-virtualization-libvirt/index.html#libvirt-networks-bridged">网桥</link><link os="sles4sap" xlink:href="https://documentation.suse.com/sles-sap/&productnumber;/html/SAP-virtualization-libvirt/index.html#libvirt-networks-bridged">网桥</link>。</phrase>
+        </para>
+      </step>
+      <step>
+        <para>
+          安装所有所需的软件包（并激活新网络设置）后，尝试加载适用于您的处理器类型的 &kvm; 内核模块&mdash;<systemitem>kvm_intel</systemitem> 或 <systemitem>kvm_amd</systemitem>：
+        </para>
+<screen>&prompt.root;modprobe kvm_amd</screen>
+        <para>
+          检查该模块是否已加载到内存中：
+        </para>
+        <screen>&prompt.user;lsmod | grep kvm
+kvm_amd               237568  20
+kvm                  1376256  17 kvm_amd</screen>
+        <para>
+          现在，&kvm; 主机已准备好为 &kvm; &vmguest; 提供服务。有关运行和管理虚拟机的详细信息，请参见 <xref linkend="qemu-running-vms-qemukvm"/>。
+        </para>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="kvm-host-virtio">
+    <title>&kvm; 主机特定功能</title>
+
+    <para>
+      您可以通过让基于 &kvm; 的 &vmguest; 充分使用 &vmhost; 硬件的特定功能（<emphasis>半虚拟化</emphasis>），来提高这些客户机的性能。本节介绍了允许客户机直接访问物理主机硬件，从而绕过仿真层以获得最佳性能的技术。
+    </para>
+
+    <tip>
+      <para>
+        本节中的示例假设读者基本了解 <command>qemu-system-<replaceable>ARCH</replaceable></command> 命令行选项。有关详细信息，请访问 <xref linkend="qemu-running-vms-qemukvm"/>。
+      </para>
+    </tip>
+
+    <section xml:id="kvm-virtio-scsi">
+      <title>使用具有 <systemitem>virtio-scsi</systemitem> 的主机存储设备</title>
+      <para>
+        <systemitem>virtio-scsi</systemitem> 是 &kvm; 的高级存储堆栈。它取代了以前用于 SCSI 设备直通的 <systemitem>virtio-blk</systemitem> 堆栈。与 <systemitem>virtio-blk</systemitem> 相比，它具有多项优势：
+      </para>
+      <variablelist>
+        <varlistentry>
+          <term>提高了可缩放性</term>
+          <listitem>
+            <para>
+              &kvm; 客户机的 PCI 控制器数量有限，导致挂接的设备数量也受到限制。<systemitem>virtio-scsi</systemitem> 通过将多个存储设备组合到单个控制器上，解决了这一限制。<systemitem>virtio-scsi</systemitem> 控制器上的每个设备以逻辑单元 (<emphasis>LUN</emphasis>) 表示。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>标准命令集</term>
+          <listitem>
+            <para>
+              <systemitem>virtio-blk</systemitem> 会使用 <systemitem>virtio-blk</systemitem> 驱动程序和虚拟机监控器均需识别的一小部分命令，因此引入新命令需要同时更新该驱动程序和监控器。
+            </para>
+            <para>
+              相比之下，<systemitem>virtio-scsi</systemitem> 并不定义命令，而是遵循行业标准 SCSI 规范为这些命令定义一个传输协议。此方法与光纤通道、ATAPI 和 USB 设备等其他技术共享。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>设备命名</term>
+          <listitem>
+            <para>
+              <systemitem>virtio-blk</systemitem> 设备在 Guest 中显示为 <filename>/dev/vd<replaceable>X</replaceable></filename>，这与物理系统中的设备名称不同，可能导致迁移时出现问题。
+            </para>
+            <para>
+              <systemitem>virtio-scsi</systemitem> 会确保设备名称与物理系统上的名称相同，这样便可轻松重新定位虚拟机。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>SCSI 设备直通</term>
+          <listitem>
+            <para>
+              对于由主机上整个 LUN 提供支持的虚拟磁盘，最好让 Guest 直接向 LUN 发送 SCSI 命令（直通）。此功能在 <systemitem>virtio-blk</systemitem> 中受到限制，因为 Guest 需使用 virtio-blk 协议而不是 SCSI 命令直通，此外，此功能并不适用于 Windows Guest。<systemitem>virtio-scsi</systemitem> 从根本上消除了这些限制。
+            </para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+      <section>
+        <title><systemitem>virtio-scsi</systemitem> 的用法</title>
+        <para>
+          &kvm; 支持对 <systemitem>virtio-scsi-pci</systemitem> 设备使用 SCSI 直通功能：
+        </para>
+<screen>&prompt.root;qemu-system-x86_64 [...] \
+-device virtio-scsi-pci,id=scsi</screen>
+      </section>
+    </section>
+
+    <section xml:id="kvm-qemu-vnet">
+      <title>使用 <systemitem>vhost-net</systemitem> 实现加速网络</title>
+      <para>
+        <systemitem>vhost-net</systemitem> 模块用于加速 &kvm; 的半虚拟化网络驱动程序。它可提供更低的延迟和更高的网络吞吐量。通过以下示例命令行启动 Guest 即可使用 <literal>vhost-net</literal> 驱动程序：
+      </para>
+<screen>&prompt.root;qemu-system-x86_64 [...] \
+-netdev tap,id=guest0,vhost=on,script=no \
+-net nic,model=virtio,netdev=guest0,macaddr=00:16:35:AF:94:4B</screen>
+      <para>
+        <literal>guest0</literal> 是 vhost 驱动的设备的标识字符串。
+      </para>
+    </section>
+
+    <section xml:id="kvm-qemu-multiqueue">
+      <title>使用多队列 virtio-net 提升网络性能</title>
+      <para>
+        随着 &vmguest; 中虚拟处理器数量的增加，&qemu; 提供了使用<emphasis>多队列</emphasis>提升网络性能的方式。多队列 virtio-net 允许 &vmguest; 虚拟处理器并行传输数据包，从而提升网络性能。&vmhost; 和 &vmguest; 两端都需要支持多队列。
+      </para>
+      <tip>
+        <title>性能优势</title>
+        <para>
+          多队列 virtio-net 解决方案在以下情况下最有利：
+        </para>
+        <itemizedlist mark="bullet" spacing="normal">
+          <listitem>
+            <para>
+              网络流量包较大。
+            </para>
+          </listitem>
+          <listitem>
+            <para>
+              &vmguest; 上存在许多同时保持活动状态的连接，这些连接主要是在客户机系统之间、客户机与主机之间，或者客户机与外部系统之间建立的。
+            </para>
+          </listitem>
+          <listitem>
+            <para>
+              活动队列数量等于 &vmguest; 中虚拟处理器的数量。
+            </para>
+          </listitem>
+        </itemizedlist>
+      </tip>
+      <note>
+        <para>
+          尽管多队列 virtio-net 可以增加总网络吞吐量，但由于使用了虚拟处理器的计算资源，因此也会增加处理器资源消耗。
+        </para>
+      </note>
+      <procedure xml:id="kvm-qemu-mq-enable">
+        <title>如何启用多队列 virtio-net</title>
+        <para>
+          以下过程列出了使用 <command>qemu-system-ARCH</command> 启用多队列功能的重要步骤。假设在 &vmhost; 上设置了一个具有多队列功能（自内核版本 3.8 开始支持此功能）的 tap 网络设备。
+        </para>
+        <step>
+          <para>
+            在 <command>qemu-system-ARCH</command> 中，为该 tap 设备启用多队列：
+          </para>
+<screen>-netdev tap,vhost=on,queues=<replaceable>2*N</replaceable></screen>
+          <para>
+            其中 <literal>N</literal> 表示队列对的数量。
+          </para>
+        </step>
+        <step>
+          <para>
+            在 <command>qemu-system-ARCH</command> 中，为 virtio-net-pci 设备启用多队列并指定 MSI-X（消息信号式中断）矢量：
+          </para>
+<screen>-device virtio-net-pci,mq=on,vectors=<replaceable>2*N+2</replaceable></screen>
+          <para>
+            其中 MSI-X 矢量数量的计算公式源于：N 个矢量用于 TX（传输）队列，N 个矢量用于 RX（接收）队列，一个矢量用于配置目的，一个矢量用于可能的 VQ（矢量量化）控制。
+          </para>
+        </step>
+        <step>
+          <para>
+            在 &vmguest; 中，在相关的网络接口（在本示例中为 <literal>eth0</literal>）上启用多队列：
+          </para>
+<screen>&prompt.sudo;ethtool -L eth0 combined 2*N</screen>
+        </step>
+      </procedure>
+      <para>
+        最终的 <command>qemu-system-ARCH</command> 命令行类似于以下示例：
+      </para>
+<screen>qemu-system-x86_64 [...] -netdev tap,id=guest0,queues=8,vhost=on \
+-device virtio-net-pci,netdev=guest0,mq=on,vectors=10</screen>
+      <para>
+        对于命令行中的两个选项，需指定相同的网络设备 <literal>id</literal> (<literal>guest0</literal>)。
+      </para>
+      <para>
+        在运行中的 &vmguest; 内，以 &rootuser; 权限执行以下命令：
+      </para>
+<screen>&prompt.sudo;ethtool -L eth0 combined 8</screen>
+      <para>
+        现在，Guest 系统网络将使用 <command>qemu-system-ARCH</command> 超级管理程序的多队列支持。
+      </para>
+    </section>
+
+    <section xml:id="kvm-vfio">
+      <title>VFIO：对设备进行安全的直接访问</title>
+      <para>
+        将 PCI 设备直接分配到 &vmguest;（PCI 直通）可以避免在性能关键型路径中进行任何模拟，从而避免性能问题。VFIO 取代了传统的 &kvm; &pciback; 设备分配方式。此功能的先决条件是 &vmhost; 配置符合 <xref linkend="ann-vt-io-require"/> 中所述的要求。
+      </para>
+      <para>
+        要通过 VFIO 将 PCI 设备分配到 &vmguest;，需要确定该设备属于哪个 IOMMU 组。<xref linkend="gloss-vt-acronym-iommu"/>（用于将支持直接内存访问的 I/O 总线连接到主内存的输入/输出内存管理单元）API 支持组表示法。组是可与系统中的所有其他设备相互隔离的一组设备。因此，组是 <xref linkend="vt-io-vfio"/> 使用的所有权单元。
+      </para>
+      <procedure>
+        <title>通过 VFIO 将 PCI 设备分配到 &vmguest;</title>
+        <step>
+          <para>
+            标识要分配到 Guest 的主机 PCI 设备。
+          </para>
+<screen>&prompt.sudo;lspci -nn
+[...]
+00:10.0 Ethernet controller [0200]: Intel Corporation 82576 \
+Virtual Function [8086:10ca] (rev 01)
+[...]</screen>
+          <para>
+            记下设备 ID（在本例中为 <literal>00:10.0</literal>）和供应商 ID (<literal>8086:10ca</literal>)。
+          </para>
+        </step>
+        <step>
+          <para>
+            确定此设备的 IOMMU 组：
+          </para>
+<screen>&prompt.sudo;readlink /sys/bus/pci/devices/0000\:00\:10.0/iommu_group
+../../../kernel/iommu_groups/20</screen>
+          <para>
+            此设备的 IOMMU 组为 <literal>20</literal>。现在，您可以检查该设备是否属于同一个 IOMMU 组：
+          </para>
+<screen>&prompt.sudo;ls -l /sys/bus/pci/devices/0000\:01\:10.0/iommu_group/devices/
+[...] 0000:00:1e.0 -&gt; ../../../../devices/pci0000:00/0000:00:1e.0
+[...] 0000:01:10.0 -&gt; ../../../../devices/pci0000:00/0000:00:1e.0/0000:01:10.0
+[...] 0000:01:10.1 -&gt; ../../../../devices/pci0000:00/0000:00:1e.0/0000:01:10.1</screen>
+        </step>
+        <step>
+          <para>
+            从设备驱动程序取消绑定设备：
+          </para>
+<screen>&prompt.sudo;echo "0000:01:10.0" &gt; /sys/bus/pci/devices/0000\:01\:10.0/driver/unbind</screen>
+        </step>
+        <step>
+          <para>
+            使用步骤 1 中记下的供应商 ID 将设备绑定到 vfio-pci 驱动程序：
+          </para>
+<screen>&prompt.sudo;echo "8086 153a" &gt; /sys/bus/pci/drivers/vfio-pci/new_id</screen>
+          <para>
+            随即会创建一个新设备 <filename>/dev/vfio/<replaceable>IOMMU_GROUP</replaceable></filename>，在本例中为 <filename>/dev/vfio/20</filename>。
+          </para>
+        </step>
+        <step>
+          <para>
+            更改新建设备的所有权：
+          </para>
+<screen>&prompt.sudo;chown qemu.qemu /dev/vfio/<replaceable>DEVICE</replaceable></screen>
+        </step>
+        <step>
+          <para>
+            现在，运行为其分配了 PCI 设备的 &vmguest;。
+          </para>
+<screen>&prompt.sudo;qemu-system-<replaceable>ARCH</replaceable> [...] -device
+     vfio-pci,host=00:10.0,id=<replaceable>ID</replaceable></screen>
+        </step>
+      </procedure>
+      <important>
+        <title>不支持热插拔</title>
+        <para>
+          截至 &productname; &productnumber;，不支持热插拔通过 VFIO 传递给 &vmguest; 的 PCI 设备。
+        </para>
+      </important>
+      <para>
+        <filename>/usr/src/linux/Documentation/vfio.txt</filename> 文件中提供了有关 <xref linkend="vt-io-vfio"/> 驱动程序的更详细信息（需要安装软件包 <systemitem>kernel-source</systemitem>）。
+      </para>
+    </section>
+
+    <section xml:id="kvm-qemu-virtfs">
+     <title>VirtFS：在主机与 Guest 之间共享目录</title>
+     <para>
+      &vmguest; 通常在单独的计算空间中运行&mdash;它们各自都有自己的内存范围、专用处理器和文件系统空间。能够共享 &vmhost; 文件系统的某些部分，就能通过简化相互数据交换来提高虚拟化环境的灵活性。网络文件系统（例如 CIFS 和 NFS）是传统的共享目录方式，但由于它们不是专为虚拟化目的而设计，因此会有重大的性能和功能问题。
+     </para>
+     <note>
+      <para>
+       <emphasis>SELinux 要求：</emphasis>对于 <literal>security_model=mapped</literal>，请配置 SELinux 上下文：
+      </para>
+       <screen>&prompt.root; semanage fcontext -a -t virtiofsd_t "/tmp(/.*)?"
+&prompt.root; restorecon -Rv /tmp</screen>
+     </note>
+
+     <section xml:id="virtiofs-host-configuration">
+      <title>主机配置</title>
+      <para>
+       除了安装 <package>virtiofsd</package> 外，主机端无需执行任何操作。&vmguest; XML libvirt 文件应具有如下配置：
+      </para>
+      <screen>
+&lt;filesystem type="virtiofs" accessmode="mapped"&gt;
+   &lt;driver type="virtiofs"/&gt;
+   &lt;source dir="/tmp"/&gt;
+   &lt;target dir="host_tmp"/&gt;
+   &lt;alias name="fs0"/&gt;
+   &lt;address type="pci" domain="0x0000" bus="0x01" slot="0x00" function="0x0"/&gt;
+&lt;/filesystem&gt;</screen>
+     <important>
+      <title>9p 已弃用</title>
+       <para>
+        <literal>9p Protocol</literal> 是一种存在严重缺陷的旧版解决方案。此外，由于用户空间和内核空间之间不断进行上下文切换，在顺序 I/O 操作中，它的处理器开销比 <literal>virtiofs</literal> 高约 30%～50%。
+       </para>
+      </important>
+
+      <section xml:id="virtiofs-accessmodes">
+       <title>virtiofs 的访问模式选项</title>
+       <para>
+        <literal>&lt;filesystem></literal> 元素中的 <literal>accessmode</literal> 属性定义了客户机文件权限如何映射到主机权限。仅有两个有效值：
+       </para>
+       <table>
+        <title>virtiofs 访问模式选项</title>
+        <tgroup cols="3">
+         <colspec colname="mode" colwidth="1*"/>
+         <colspec colname="description" colwidth="2*"/>
+         <colspec colname="security_impact" colwidth="2*"/>
+         <thead>
+          <row>
+           <entry><literal>accessmode</literal></entry>
+           <entry>说明</entry>
+           <entry>安全影响</entry>
+          </row>
+         </thead>
+         <tbody>
+          <row>
+           <entry><literal>mapped</literal></entry>
+           <entry>
+            <para>
+             默认模式。使用转换表将客户机 UID/GID 映射到主机 UID/GID。客户机文件看起来就像由主机上的专用“virtiofs”用户（通常为 UID 1000）所拥有。
+            </para>
+            <para>
+             示例：客户机用户 <literal>uid=1000</literal> 写入主机 <literal>/tmp</literal> → 主机文件看起来由 <literal>virtiofsd</literal> 用户拥有（而非客户机用户）。
+            </para>
+           </entry>
+           <entry>
+            <para>
+             <emphasis>推荐用于所有环境</emphasis>。
+            </para>
+            <para>
+             防止客户机用户直接访问主机用户帐户。
+            </para>
+            <para>
+             <emphasis>不需要匹配的主机用户</emphasis>。
+            </para>
+           </entry>
+          </row>
+          <row>
+           <entry><literal>passthrough</literal></entry>
+           <entry>
+            <para>
+             客户机 UID/GID 直接在主机上使用。主机上必须有与客户机用户相匹配的用户。
+            </para>
+            <para>
+             示例：客户机用户 <literal>uid=1000</literal> 写入主机 <literal>/tmp</literal> → 主机文件显示为由具有 <literal>uid=1000</literal> 的用户拥有。
+            </para>
+           </entry>
+           <entry>
+            <para>
+             <emphasis>仅适用于受信任的客户机</emphasis>（例如，同一租户的云环境）。
+            </para>
+            <para>
+             <emphasis>需要匹配的主机用户</emphasis>（例如，主机必须拥有 <literal>useradd -u 1000 guestuser</literal>）。
+            </para>
+            <para>
+             <emphasis>安全风险：</emphasis>遭入侵的客户机可以直接访问主机用户帐户。
+            </para>
+           </entry>
+          </row>
+          <row>
+           <entry><literal>none</literal></entry>
+           <entry>
+            <para>
+             <emphasis>无效值</emphasis>（常见的文档错误）。
+            </para>
+            <para>
+             <literal>virtiofsd</literal> 拒绝此选项并报错：<literal>security_model=none is not supported</literal>。
+            </para>
+            <para>
+             <emphasis>始终使用 <literal>mapped</literal>（默认）或 <literal>passthrough</literal></emphasis>。
+            </para>
+           </entry>
+           <entry>
+            <para>
+             <emphasis>导致配置立即失败</emphasis>。
+            </para>
+           </entry>
+          </row>
+         </tbody>
+        </tgroup>
+       </table>
+       <note>
+        <para>
+         <emphasis>关键配置规则：</emphasis> <literal>accessmode='mapped'</literal> 必须与主机 <literal>virtiofsd</literal> 中的 <literal>security_model=mapped</literal> 相匹配。模式不匹配会导致挂载失败，并出现如下错误：<literal>Failed to set security context: Operation not permitted</literal>。
+        </para>
+       </note>
+      </section>
+     </section>
+     <section xml:id="virtiofs-guest-configuration">
+      <title>客户机配置</title>
+      <para>
+       在客户机上，加载内核模块并挂载文件系统：
+      </para>
+      <example>
+      <title>客户机挂载命令</title>
+      <para><literal>virtiofs</literal> 模块应自动加载。如果未加载，请执行：</para>
+      <screen>&prompt.root; modprobe virtiofs</screen>
+      <para>现在，您可以在 &vmguest; 上挂载目标目录：</para>
+      <screen>&prompt.root; mount -t virtiofs -o dax host_tmp /mnt/hosttmp</screen>
+       <para>
+        <emphasis>选项：</emphasis>
+      </para>
+        <itemizedlist>
+         <listitem>
+          <para><literal>virtiofs</literal></para>
+         </listitem>
+         <listitem>
+         <para><literal>dax</literal>：启用直接访问以提高性能（推荐）。<literal>dax</literal> 不能与 BTRFS 文件系统一起使用。</para>
+         </listitem>
+         <listitem>
+         <para><literal>host_tmp</literal>：&vmguest; 配置中的目标目录。</para>
+         </listitem>
+        </itemizedlist>
+      </example>
+     </section>
+     <section>
+      <title>使 virtiofs 挂载在重启后仍然有效</title>
+       <para>只需将此行添加到 <filename>/etc/fstab</filename>：</para>
+       <screen>host_tmp /mnt/hosttmp virtiofs  rw,nofail 0 0</screen>
+     </section>
+     <section xml:id="troubleshooting">
+      <title>排查常见问题</title>
+      <itemizedlist>
+       <listitem>
+       <para>
+       <emphasis>客户机内核检查：</emphasis> 验证模块 <literal>virtiofs</literal> 是否已加载：
+       </para>
+        <screen>&prompt.root; lsmod | grep virtiofs</screen>
+       </listitem>
+       <listitem>
+        <para><literal>Permission denied</literal>：检查 SELinux 上下文（请参阅 <xref linkend="virtiofs-host-configuration"/>）</para>
+       </listitem>
+       <listitem>
+        <para><literal>Mount fails with 9p</literal>：验证您是否使用了 <literal>-t virtiofs</literal>（而非 <literal>9p</literal>）</para>
+       </listitem>
+       <listitem>
+        <para>客户机写入未同步：将 <literal>cache=none</literal> 添加到挂载选项中</para>
+       </listitem>
+      </itemizedlist>
+     </section>
+    </section>
+
+    <section xml:id="kvm-qemu-ksm">
+      <title>KSM：在 Guest 之间共享内存页</title>
+      <para>
+        内核同页合并 (<xref linkend="gloss-vt-acronym-ksm"/>) 是 Linux 内核的一项功能，可将多个运行中进程的相同内存页合并到一个内存区域中。由于 &kvm; 客户机在 Linux 中以进程的形式运行，<xref linkend="gloss-vt-acronym-ksm"/> 为超级管理程序提供了内存超额分配功能，以提高内存的使用效率。因此，如果您需要在内存有限的主机上运行多个虚拟机，<xref linkend="gloss-vt-acronym-ksm"/> 可能有所帮助。
+      </para>
+      <para>
+        <xref linkend="gloss-vt-acronym-ksm"/> 将其状态信息存储在 <filename>/sys/kernel/mm/ksm</filename> 目录下的文件中：
+      </para>
+<screen>&prompt.user;ls -1 /sys/kernel/mm/ksm
+full_scans
+merge_across_nodes
+pages_shared
+pages_sharing
+pages_to_scan
+pages_unshared
+pages_volatile
+run
+sleep_millisecs</screen>
+      <para>
+        有关 <filename>/sys/kernel/mm/ksm/*</filename> 文件含义的详细信息，请参见 <filename>/usr/src/linux/Documentation/vm/ksm.txt</filename>（软件包 <systemitem>kernel-source</systemitem>）。
+      </para>
+      <para>
+        要使用 <xref linkend="gloss-vt-acronym-ksm"/>，请执行以下操作。
+      </para>
+      <procedure>
+        <step>
+          <para>
+            尽管 &productnameshort; 在内核中包含了 <xref linkend="gloss-vt-acronym-ksm"/> 支持，但其默认处于禁用状态。要启用该支持，请运行以下命令：
+          </para>
+<screen>&prompt.root;echo 1 &gt; /sys/kernel/mm/ksm/run</screen>
+        </step>
+        <step>
+          <para>
+            现在，请在 &kvm; 下运行多个 &vmguest;，并检查 <filename>pages_sharing</filename> 和 <filename>pages_shared</filename> 文件的内容，例如：
+          </para>
+<screen>&prompt.user;while [ 1 ]; do cat /sys/kernel/mm/ksm/pages_shared; sleep 1; done
+13522
+13523
+13519
+13518
+13520
+13520
+13528</screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+</topic>

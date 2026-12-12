@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/rmt_install.xml -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="rmt-configuring-with-ansible"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>&ansible;を使用した&rmt;の設定</title>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <abstract>
+         <para>
+          次の手順で&rmt;を&ansible;で設定します。<package>ansible-rmt-server</package>パッケージは、自動化された&rmt;設定のための事前構築済みのプレイブックとロールを提供します。
+        </para>
+        </abstract>
+  </info>
+
+ <procedure>
+  <step>
+<para>
+<package>ansible-rmt-server</package>パッケージをインストールします。
+</para>
+<stepalternatives>
+<step>
+<para>
+変更可能なシステムの場合：
+</para>
+<screen>&prompt.root;<command>zypper in ansible-rmt-server</command></screen>
+</step>
+<step os="sles">
+<para>
+不変のシステムでは、プレイブックが必要とするパッケージもインストールし、システムを再起動して新しいスナップショットに切り替えます。これらのパッケージを省略すると、プレイブックはそれらを新しいスナップショットにインストールしますが、そのスナップショットは次回の再起動まで有効にならないため、プレイブックが起動しようとするサービスを利用できません。
+</para>
+<screen>&prompt.root;<command>transactional-update pkg install ansible-rmt-server mariadb nginx python3-PyMySQL</command>
+&prompt.root;<command>reboot</command></screen>
+</step>
+</stepalternatives>
+</step>
+    <step>
+      <para>
+        &ansible;設定ディレクトリに移動します。
+      </para>
+<screen>&prompt.root;<command>cd /usr/share/ansible/rmt</command></screen>
+    </step>
+
+    <step>
+      <para>
+       提供された例に基づいて設定ファイルを作成します。
+      </para>
+<stepalternatives>
+<step>
+<para>
+変更可能なシステムでは、<filename>group_vars/all.yml</filename>を作成します。
+</para>
+<screen>&prompt.root;<command>cp group_vars/all.yml.example group_vars/all.yml</command></screen>
+</step>
+<step os="sles">
+<para>
+不変のシステムでは、<filename>/usr</filename>は読み取り専用です。設定ファイルは書き込み可能な場所（例：<filename>/root/rmt-vars.yml</filename>）に作成し、資格情報が含まれているため&rootuser;のみが読み取れるようにしてください。
+</para>
+<screen>&prompt.root;<command>install -m 600 group_vars/all.yml.example /root/rmt-vars.yml</command></screen>
+</step>
+</stepalternatives>
+</step>
+
+    <step>
+      <para>
+設定ファイルを編集し、以下の変数を設定します。
+      </para>
+      <variablelist>
+        <varlistentry>
+          <term><literal>rmt_db_username</literal></term>
+          <listitem>
+            <para>
+              &rmt;のデータベースユーザー名（デフォルト：<literal>rmt</literal>）
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><literal>rmt_db_password</literal></term>
+          <listitem>
+            <para>
+              &rmt;データベースユーザの安全なパスワード
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><literal>RMT_ORGANIZATION_USERNAME</literal></term>
+          <listitem>
+            <para>
+              &scc;組織の資格情報。資格情報を取得するには、<link xlink:href="https://scc.suse.com/">Mirroring credentials</link>にログインします。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><literal>RMT_ORGANIZATION_PASSWORD</literal></term>
+          <listitem>
+            <para>
+              &scc;組織のパスワード
+            </para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+
+      <para>
+        設定例
+      </para>
+<screen>---
+rmt_db_username: rmt
+rmt_db_password: "your_secure_password"
+
+rmt:
+  RMT_ORGANIZATION_USERNAME: "your_scc_username"
+  RMT_ORGANIZATION_PASSWORD: "your_scc_password"</screen>
+    </step>
+
+    <step>
+      <para>
+        &ansible;プレイブックを実行して&rmt;を設定します。
+      </para>
+<para os="sles">
+不変のシステムでは、<filename>/root</filename>で作成した設定ファイルを追加変数として渡します。</para>
+<screen os="sles">&prompt.root;<command>ansible-playbook site.yml -e @/root/rmt-vars.yml</command></screen>
+      <para>
+        プレイブックは以下のタスクを実行します。
+      </para>
+      <itemizedlist>
+        <listitem>
+          <para>必要な依存関係（MariaDB、nginx、Pythonモジュール）をインストールします</para>
+        </listitem>
+        <listitem>
+          <para>MariaDBデータベースサービスを設定して起動します</para>
+        </listitem>
+        <listitem>
+          <para>&rmt;データベースとデータベースユーザーを作成します</para>
+        </listitem>
+        <listitem>
+          <para>HTTPS用のSSL証明書を生成します</para>
+        </listitem>
+        <listitem>
+          <para>nginx仮想ホストを設定します</para>
+        </listitem>
+        <listitem>
+          <para><filename>/etc/rmt.conf</filename>設定ファイルを作成します</para>
+        </listitem>
+        <listitem>
+          <para>データベースの移行を実行します</para>
+        </listitem>
+        <listitem>
+          <para>&rmt;サーバサービスを起動して有効化します</para>
+        </listitem>
+      </itemizedlist>
+    </step>
+
+    <step>
+      <para>
+        &selnx;が強制モードになっているシステムでは、nginxが&rmt;バックエンドサービスに接続できるようにします。
+      </para>
+<screen>&prompt.root;<command>setsebool -P httpd_can_network_connect 1</command></screen>
+    </step>
+
+    <step>
+      <para>
+        APIの稼働状態を確認して、インストールを検証します。
+      </para>
+<screen>&prompt.root;<command>curl -s http://localhost/api/health/status</command>
+{"state":"online"}</screen>
+    </step>
+  </procedure>
+
+  <tip>
+    <title>SSL証明書の場所</title>
+    <para>
+      &ansible;プレイブックは、以下の場所にSSL証明書を生成します。
+    </para>
+<variablelist>
+<varlistentry>
+<term>CA 証明書</term>
+<listitem><para> <filename>/etc/rmt/ssl/rmt-ca.crt</filename></para></listitem>
+</varlistentry>
+<varlistentry>
+  <term>CA機密鍵</term>
+  <listitem><para> <filename>/etc/rmt/ssl/rmt-ca.key</filename></para></listitem>
+  </varlistentry>
+  <varlistentry>
+    <term>サーバ証明書</term>
+    <listitem><para> <filename>/etc/rmt/ssl/rmt-server.crt</filename></para></listitem>
+    </varlistentry>
+    <varlistentry>
+      <term>サーバ秘密鍵</term>
+      <listitem><para> <filename>/etc/rmt/ssl/rmt-server.key</filename></para></listitem>
+      </varlistentry>
+</variablelist>
+</tip>
+</topic>

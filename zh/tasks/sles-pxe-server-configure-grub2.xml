@@ -1,0 +1,721 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-configure-grub2"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>配置 &grub; 以进行 PXE 引导</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        本节介绍如何为 &productname; &productnumber; 上的基于 PXE 的引导配置 &grub; 引导加载程序。内容包括创建网络引导目录结构、设置体系结构专用引导加载程序，以及构建支持多体系结构和多种安装类型的引导菜单。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-configure-grub2-intro">
+    <title>&grub; PXE 引导配置结构</title>
+    <para>
+      &grub; 作为 PXE 客户端的网络引导加载程序，负责加载内核和 initrd 文件以启动 &agama; 安装程序。本节展示如何构建一个 &grub; 配置，该配置可检测客户端体系结构、选择正确的网络接口，并提供一个涵盖多种安装类型和目标体系结构的引导菜单。
+    </para>
+    <para>
+      该配置被拆分为多个独立文件，分别用于体系结构检测、变量定义和引导菜单项。这种拆分方式使您无需复制共享设置即可添加特定于机器的配置和自动安装控制文件。
+    </para>
+  </section>
+  <section xml:id="sles-pxe-server-configure-grub2-reqs">
+    <title>&grub; PXE 引导配置要求</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          确保已按前文所述设置好 &grub; 网络引导目录结构。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          已按前文章节所述正确整理安装程序文件。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          已安装所有目标体系结构的 &grub; 软件包：<package>grub2-x86_64-efi</package>、<package>grub2-i386-pc</package>、<package os="sles">grub2-arm64-efi</package> 和 <package>grub2-powerpc-ieee1275</package>。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          用于 &uefisecboot; 支持的 <package>shim</package> 软件包（可选）。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          具备对 <filename>/srv/tftpboot</filename> 或等效 PXE 根目录的管理员访问权限。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-configure-grub2-main-config">
+    <title>创建 &grub; 配置</title>
+    <para>
+      &grub; 配置文件主要负责三项任务：检测客户端体系结构、管理网络接口，以及加载其他配置文件。这种模块化设计提供了很大的灵活性，可支持不同的部署场景。
+    </para>
+    <procedure xml:id="proc-create-main-grub-config">
+      <title>设置主 <filename>grub.cfg</filename> 文件</title>
+      <step>
+        <para>
+          在 <filename>/srv/tftpboot/boot/grub2/grub.cfg</filename> 路径下创建 &grub; 主配置文件：
+        </para>
+<screen>&prompt.sudo;<command>cat > /srv/tftpboot/boot/grub2/grub.cfg &lt;&lt; 'EOF'</command>
+# Architecture detection and mapping
+if [ "$grub_cpu" == "i386" ]; then
+  set arch='x86_64'
+elif [ "$grub_cpu" == "x86_64" ]; then
+  set arch='x86_64'<phrase os="sles">
+elif [ "$grub_cpu" == "arm64" ]; then
+  set arch='aarch64'</phrase>
+elif [ "$grub_cpu" == "powerpc" ]; then
+  set arch='ppc64le'
+fi
+
+if [ "X$arch" == "X" ]; then
+  echo "ERROR: No architecture found for ${grub_cpu}"
+  exit
+else
+  echo "Running on $arch CPU architecture"
+fi
+export arch
+
+
+# Network interface configuration for PXE-selected NIC
+# - dracut based images on SLE-16:
+set ipcfg="ifname=pxe0:${net_default_mac} ip=pxe0:dhcp"
+export ipcfg
+# - linuxrc installer on SLE-15:
+set ifcfg="ifcfg=${net_default_mac}=dhcp"
+export ifcfg
+
+# Define typical serial console kernel parameter
+#set sconsole="console=tty0 console=ttyS0,115200n8"
+#export sconsole
+
+# Load machine-specific configuration if available
+set config="/boot/config"
+export config
+if [ -s "${config}/${net_default_mac}/grub.cfg" ]; then
+  ## Source a host specific configuration of grub menu:
+  source "${config}/${net_default_mac}/grub.cfg"
+else
+  ## Source default grub boot menu:
+  source "${prefix}/menu.cfg"
+fi
+EOF
+</screen>
+      </step>
+    </procedure>
+    <variablelist>
+      <title>关键配置元素</title>
+      <varlistentry>
+        <term>体系结构检测</term>
+        <listitem>
+          <para>
+            将 &grub; 处理器类型映射至发行版体系结构，使统一的菜单项可在不同硬件平台上正常工作。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>网络接口管理</term>
+        <listitem>
+          <para>
+            使用 GRUB 2 变量 <varname>${net_default_mac}</varname> 定义 <varname>${ipcfg}</varname> 变量，仅在名为 <literal>pxe0</literal> 的 PXE 引导接口上启用 DHCP，避免多接口系统出现网络探测问题。
+            </para>
+          <note>
+            <title>在多 NIC 机器上选择特定的网络接口</title>
+            <para>
+              上述默认配置无需了解接口的真实名称：它使用 dracut 的 <literal>ifname=&lt;name>:&lt;MAC></literal> 语法，将自定义名称（<literal>pxe0</literal>）绑定到实际执行 PXE 引导的 NIC 上。本主题稍后的特定机器示例则硬编码了具体的接口名称（<literal>eno1</literal>）。如果目标机器有多个 NIC，且您需要从特定 NIC（例如第三个 NIC）引导，请先在该机器上确定其真实接口名称或 MAC 地址（例如使用 <command>ip link show</command>，或查阅硬件供应商的文档），然后直接在 <literal>ip=&lt;interface>:dhcp</literal> 中引用该名称，或者像默认配置那样使用 <literal>ifname=</literal> 将自定义名称绑定到其 MAC 地址。dracut 也支持同时使用多个 <literal>ip=</literal> 参数，但此时需要使用 <literal>bootdev=&lt;interface></literal> 指定由哪个网络接口提供路由和 netroot 信息。
+            </para>
+          </note>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>工具定义</term>
+        <listitem>
+          <para>
+            定义包含串行控制台参数的典型 <varname>${sconsole}</varname> 变量。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>针对特定计算机的配置</term>
+        <listitem>
+          <para>
+            根据 MAC 地址加载可选的特定计算机配置文件，支持自定义特定计算机的引导参数和自动安装控制文件。
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+  <section xml:id="sles-pxe-server-configure-grub2-menu">
+    <title>为多个 PXE 安装创建统一引导菜单</title>
+    <para>
+      引导菜单使用主配置中的变量提供与体系结构无关的菜单项，可自动适配不同硬件平台和安装类型。
+    </para>
+    <procedure xml:id="proc-create-grub-menu">
+      <title>设置 menu.cfg 文件</title>
+      <step>
+        <para>
+          在 <filename>/srv/tftpboot/boot/grub2/menu.cfg</filename> 下创建统一引导菜单：
+        </para>
+<screen>&prompt.sudo;<command>cat > /srv/tftpboot/boot/grub2/menu.cfg &lt;&lt; 'EOF'</command>
+menuentry 'SLES-16.0 Online Installation' {
+  linux  /boot/images/SLES-16.0/${arch}/linux showopts root=live:http://pxe.example.net/boot/images/SLES-16.0/${arch}/squashfs.img ${ipcfg} ${sconsole} ${autoinstall}
+  initrd /boot/images/SLES-16.0/${arch}/initrd
+}
+
+menuentry 'SLES-16.0 Local Installation' {
+  linux  /boot/images/SLES-16.0/${arch}/linux showopts root=live:http://pxe.example.net/boot/images/SLES-16.0/${arch}/squashfs.img inst.install_url=http://pxe.example.net/install/SLES-16.0/${arch} ${ipcfg} ${sconsole} ${autoinstall}
+  initrd /boot/images/SLES-16.0/${arch}/initrd
+}
+EOF
+</screen>
+      </step>
+    </procedure>
+    <note>
+      <title>菜单项的灵活性</title>
+      <para>
+        菜单项使用的变量会根据客户端体系结构和配置自动填充。<varname>${arch}</varname> 变量可确保加载正确的文件。
+       </para>
+       <para>
+        可选的 <varname>${ipcfg}</varname> 变量仅会设置 PXE 所选的网络接口。
+       </para>
+       <para>
+        可选的 <varname>${sconsole}</varname> 变量可在安装程序系统中启用串行控制台。
+       </para>
+    </note>
+    <note>
+     <title>混合使用内核和 initrd 加载协议</title>
+     <para>
+      &grub; 会自动在其加载的每条路径前加上引导时所用的协议和服务器，包括 <literal>linux</literal> 和 <literal>initrd</literal> 行中的路径，因此通常不需要显式指定协议。仅当您希望 &grub; 通过与引导时所用协议 <emphasis>不同的</emphasis> 协议加载这些特定文件时才指定它，例如通过 TFTP 引导但通过 HTTP 获取 <filename>linux</filename> 和 <filename>initrd</filename>：
+     </para>
+<screen>menuentry 'SLES-16.0 Online Installation' {
+linux  (http,192.168.1.200)/boot/images/SLES-16.0/${arch}/linux showopts root=live:http://pxe.example.net/boot/images/SLES-16.0/${arch}/squashfs.img ${ipcfg} ${sconsole} ${autoinstall}
+initrd (http,192.168.1.200)/boot/images/SLES-16.0/${arch}/initrd
+}</screen>
+     <para>
+      在协议前缀中使用 IP 地址而不是主机名。&grub; 本身将引导服务器解析为 IP 地址，在此处使用主机名会为每个路径触发单独的 DNS 查找。
+     </para>
+    </note>
+  </section>
+  <section xml:id="sles-pxe-server-configure-grub2-machine-specific">
+    <title>针对特定计算机的配置</title>
+    <para>
+      对于高级部署场景，可创建针对特定计算机的配置文件，以覆盖默认设置或提供自动化安装参数。
+    </para>
+    <procedure xml:id="proc-machine-specific-config">
+      <title>创建针对特定计算机的配置</title>
+      <step>
+        <para>
+          为针对特定计算机的配置创建目录：
+        </para>
+<screen>&prompt.sudo;<command>mkdir -p /srv/tftpboot/boot/config</command></screen>
+      </step>
+      <step>
+        <para>
+          对于 MAC 地址为 <literal>aa:bb:cc:dd:ee:ff</literal> 的计算机，创建特定配置：
+        </para>
+<screen>&prompt.sudo;<command>mkdir -p /srv/tftpboot/boot/config/aa:bb:cc:dd:ee:ff</command></screen>
+      </step>
+      <step>
+        <para>
+          创建针对特定计算机的 <filename>grub.cfg</filename>：
+        </para>
+<screen>&prompt.sudo;<command>cat > /srv/tftpboot/boot/config/aa:bb:cc:dd:ee:ff/grub.cfg &lt;&lt; 'EOF'</command>
+# Machine-specific configuration for aa:bb:cc:dd:ee:ff
+set default='SLES-16.0 Local Installation'
+
+# Activate the menu-entry after 5sec timeout
+set timeout=5
+
+# Use know predictable network interface name
+set ipcfg="ip=eno1:dhcp"
+
+# Set the autoinstall variable for this machine
+set autoinstall="inst.auto=http://pxe.example.net/install/profiles/aa:bb:cc:dd:ee:ff/sles16.json"
+export autoinstall
+
+# Load the default menu
+source "/boot/grub2/menu.cfg"
+EOF
+</screen>
+        <para>
+          或者，也可在针对特定主机的 <filename>grub.cfg</filename> 中提供自己的菜单项，例如为特定引导尝试生成：
+        </para>
+<screen>&prompt.sudo;<command>cat > /srv/tftpboot/boot/config/aa:bb:cc:dd:ee:ff/grub.cfg &lt;&lt; 'EOF'</command>
+set default='SLES-16.0 Auto-Installation'
+set timeout=5
+
+menuentry 'SLES-16.0 Auto-Installation' {
+  linux  /boot/images/SLES-16.0/${arch}/linux showopts root=live:http://pxe.example.net/boot/images/SLES-16.0/${arch}/squashfs.img inst.install_url=http://pxe.example.net/install/SLES-16.0/${arch} inst.auto=http://pxe.example.net/install/profiles/${net_default_mac}/sles16.json ip=eno1:dhcp
+  initrd /boot/images/SLES-16.0/${arch}/initrd
+}
+EOF
+</screen>
+      </step>
+    </procedure>
+    <example xml:id="ex-machine-specific-parameters">
+      <title>针对特定计算机的常用参数</title>
+      <variablelist>
+        <varlistentry>
+          <term><varname>default</varname></term>
+          <listitem>
+            <para>
+              指定自动引导的菜单项。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><varname>timeout</varname></term>
+          <listitem>
+            <para>
+              设置引导超时时间（秒）。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><varname>ipcfg</varname></term>
+          <listitem>
+            <para>
+              为特定硬件覆盖网络接口配置。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><varname>autoinstall</varname></term>
+          <listitem>
+            <para>
+              使用 <literal>inst.auto</literal> 内核参数提供特定于计算机的自动安装控制文件 URL。有关 <literal>inst.*</literal> 和其他 &agama; 引导参数的完整列表（包括哪些是强制性的、其确切语法和默认值），请参阅 <link os="sles" xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SLES-x86-64-agama-automated-installation/index.html#agama-boot-options">Agama 引导选项</link><link os="sles4sap" xlink:href="https://documentation.suse.com/sles-sap/&productnumber;/html/SAP-x86-64-agama-automated-installation/index.html#agama-boot-options">Agama 引导选项</link>。
+            </para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+    </example>
+  </section>
+  <section xml:id="sles-pxe-server-configure-grub2-verify">
+    <title>验证 &grub; 配置</title>
+    <para>
+      创建配置文件后，需要验证设置是否正确，且所有必需文件是否就位。
+    </para>
+    <procedure xml:id="proc-verify-grub-config">
+      <title>验证步骤</title>
+      <step>
+        <para>
+          检查 &grub; 目录结构：
+        </para>
+<screen>&prompt.user;<command>find /srv/tftpboot/boot/grub2 -type f -name "*.cfg" -o -name "*.efi" -o -name "core.*"</command></screen>
+      </step>
+      <step>
+        <para>
+          使用 &grub; 工具验证配置文件语法：
+        </para>
+<screen>&prompt.user;<command>grub2-script-check /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+<screen>&prompt.user;<command>grub2-script-check /srv/tftpboot/boot/grub2/menu.cfg</command></screen>
+      </step>
+      <step>
+        <para>
+          确保文件权限正确无误：
+        </para>
+<screen>&prompt.sudo;<command>chmod -R 644 /srv/tftpboot/boot/grub2/*.cfg</command></screen>
+<screen>&prompt.sudo;<command>find /srv/tftpboot/boot/grub2 -type d -exec chmod 0755 {} \;</command></screen>
+      </step>
+    </procedure>
+    <important>
+      <title>配置测试</title>
+      <para>
+        使用实际 PXE 客户端测试 &grub; 配置，以确保体系结构检测和菜单功能正常。<varname>${net_default_mac}</varname> 变量仅在实际网络引导场景中可用。
+      </para>
+    </important>
+  </section>
+  <section xml:id="sles-pxe-server-configure-grub2-troubleshooting">
+    <title>解决 &grub; 配置问题</title>
+    <para>
+      使用 &grub; PXE 配置时常见的问题及其解决方案。每个问题均包含诊断步骤和具体解决命令。
+    </para>
+    <section xml:id="sles-pxe-server-grub2-troubleshoot-arch">
+      <title>体系结构检测失败</title>
+      <para>
+        当 &grub; 无法检测到正确体系结构时，客户端可能会加载错误的二进制文件或完全无法加载。
+      </para>
+      <procedure xml:id="proc-debug-arch-detection">
+        <title>调试体系结构检测功能</title>
+        <step>
+          <para>
+            在 &grub; 配置中添加调试输出，以查看检测到的值：
+          </para>
+<screen>&prompt.sudo;<command>cat >> /srv/tftpboot/boot/grub2/grub.cfg &lt;&lt; 'EOF'</command>
+# Debug architecture detection
+echo "Detected grub_cpu: ${grub_cpu}"
+echo "Mapped arch: ${arch}"
+sleep 3
+EOF</screen>
+        </step>
+        <step>
+          <para>
+            测试配置语法：
+          </para>
+<screen>&prompt.user;<command>grub2-script-check /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            如果体系结构映射不完整，则扩展检测逻辑：
+          </para>
+<screen>&prompt.sudo;<command>sed -i '/elif \[ "$grub_cpu" == "powerpc" \]/a\\nelif [ "$grub_cpu" == "riscv64" ]; then\n  set arch='\''riscv64'\''\\' /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            验证体系结构专用目录是否存在：
+          </para>
+<screen>&prompt.user;<command>ls -la /srv/tftpboot/boot/grub2/</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-grub2-troubleshoot-network">
+      <title>找不到网络接口</title>
+      <para>
+        部分固件实现可能未正确设置 <varname>${net_default_mac}</varname> 变量，导致网络配置失败。
+      </para>
+      <procedure xml:id="proc-debug-network-interface">
+        <title>诊断网络接口问题</title>
+        <step>
+          <para>
+            添加调试输出，以检查网络变量：
+          </para>
+<screen>&prompt.sudo;<command>sed -i '/set ipcfg=/i\\necho "Default MAC: ${net_default_mac}"\necho "Network variables set"\nsleep 2' /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            创建备用网络配置：
+          </para>
+<screen>&prompt.sudo;<command>cat >> /srv/tftpboot/boot/grub2/grub.cfg &lt;&lt; 'EOF'</command>
+
+# Fallback network configuration if net_default_mac is empty
+if [ "X${net_default_mac}" == "X" ]; then
+  set ipcfg="ip=dhcp"
+  set ifcfg="ifcfg=*=dhcp"
+  echo "WARNING: Using fallback network configuration"
+  sleep 2
+fi
+EOF
+</screen>
+        </step>
+        <step>
+          <para>
+            使用特定接口测试网络配置：
+          </para>
+<screen>&prompt.sudo;<command>echo 'set ipcfg="ip=eno1:dhcp"' > /srv/tftpboot/boot/config/test-network.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            验证目标系统上的网络接口名称：
+          </para>
+<screen>&prompt.user;<command>ip link show</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-grub2-troubleshoot-file-paths">
+      <title>找不到文件路径</title>
+      <para>
+        文件路径错误会导致 &grub; 无法加载内核和 initrd 文件，致使引导失败。
+      </para>
+      <procedure xml:id="proc-debug-file-paths">
+        <title>验证文件路径可访问性</title>
+        <step>
+          <para>
+            检查安装程序文件是否位于预期位置：
+          </para>
+<screen>&prompt.user;<command>find /srv/tftpboot/boot/images -name "linux" -o -name "initrd" -o -name "squashfs.img"</command></screen>
+        </step>
+        <step>
+          <para>
+            验证能否通过 TFTP 访问引导文件：
+          </para>
+<screen>&prompt.user;<command>tftp localhost -c get /boot/grub2/grub.cfg /tmp/test-grub.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            测试能否通过 HTTP 访问安装程序文件：
+          </para>
+<screen>&prompt.user;<command>curl -I http://localhost/boot/images/SLES-16.0/x86_64/linux</command></screen>
+        </step>
+        <step>
+          <para>
+            检查文件权限和所有权：
+          </para>
+<screen>&prompt.user;<command>ls -la /srv/tftpboot/boot/images/SLES-16.0/*/</command></screen>
+        </step>
+        <step>
+          <para>
+            根据需要更正权限：
+          </para>
+<screen>&prompt.sudo;<command>chmod -R 644 /srv/tftpboot/boot/images/</command></screen>
+<screen>&prompt.sudo;<command>find /srv/tftpboot/boot/images/ -type d -exec chmod 755 {} \;</command></screen>
+        </step>
+        <step>
+          <para>
+            验证符号链接是否未被破坏：
+          </para>
+<screen>&prompt.user;<command>find /srv/tftpboot/boot/images/ -type l -exec ls -la {} \;</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-grub2-troubleshoot-efi">
+      <title>EFI 引导失败</title>
+      <para>
+        EFI 和安全引导问题可能会导致引导加载程序无法正确初始化或身份验证失败。
+      </para>
+      <procedure xml:id="proc-debug-efi-boot">
+        <title>诊断 EFI 引导问题</title>
+        <step>
+          <para>
+            验证安全引导文件是否存在：
+          </para>
+<screen>&prompt.user;<command>ls -la /srv/tftpboot/boot/grub2/x86_64-efi/*.efi</command></screen>
+        </step>
+        <step>
+          <para>
+            检查 shim 文件（<filename>bootx64.efi</filename> 或 <filename>shim.efi</filename>）、<filename>grub.efi</filename> 和 <filename>MokManager.efi</filename> 是否已正确复制：
+          </para>
+<screen>&prompt.user;<command>file /srv/tftpboot/boot/grub2/x86_64-efi/bootx64.efi</command></screen>
+        </step>
+        <step>
+          <para>
+            验证 EFI 文件完整性：
+          </para>
+<screen>&prompt.user;<command>sha256sum /srv/tftpboot/boot/grub2/x86_64-efi/*.efi</command></screen>
+        </step>
+        <step>
+          <para>
+            测试能否通过 TFTP 访问这些文件：
+          </para>
+<screen>&prompt.user;<command>tftp localhost -c get /boot/grub2/x86_64-efi/bootx64.efi /tmp/test-shim.efi</command></screen>
+        </step>
+        <step os="sles">
+          <para>
+            对于 aarch64 系统，验证 ARM64 EFI 文件：
+          </para>
+<screen>&prompt.user;<command>ls -la /srv/tftpboot/boot/grub2/arm64-efi/*.efi</command></screen>
+        </step>
+        <step>
+          <para>
+            检查 DHCP 配置是否提供了正确的引导加载程序路径：
+          </para>
+<screen>&prompt.user;<command>grep -n "bootx64.efi\|shim.efi<phrase os="sles">\|bootaa64.efi</phrase>"
+/etc/dnsmasq.d/dhcp.conf /etc/kea/kea-dhcp?.conf /etc/dhcpd?.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            如果文件缺失，从挂载到 <filename>/mnt</filename> 的 ISO 或 <package>shim</package> 软件包文件中重新复制相应文件：
+          </para>
+<screen>&prompt.sudo;<command>cp -v /mnt/EFI/BOOT/*.efi /srv/tftpboot/boot/grub2/x86_64-efi/</command></screen>
+<screen>&prompt.sudo;<command>cp -pL /usr/share/efi/x86_64/*.efi /srv/tftpboot/boot/grub2/x86_64-efi/</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-grub2-troubleshoot-menu">
+      <title>未加载菜单项</title>
+      <para>
+        当 &grub; 成功加载但菜单项无法正常工作或显示错误时，问题通常与变量展开或文件引用有关。
+      </para>
+      <procedure xml:id="proc-debug-menu-entries">
+        <title>调试菜单项问题</title>
+        <step>
+          <para>
+            测试菜单配置语法：
+          </para>
+<screen>&prompt.user;<command>grub2-script-check /srv/tftpboot/boot/grub2/menu.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            在菜单项中添加调试输出：
+          </para>
+<screen>&prompt.sudo;<command>sed -i '/linux_kernel.*{images}/i\\necho "Loading: ${images}/SLES-16.0/${arch}/linux"\necho "Architecture: ${arch}"' /srv/tftpboot/boot/grub2/menu.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            验证变量展开是否正常工作：
+          </para>
+<screen>&prompt.sudo;<command>cat > /srv/tftpboot/boot/grub2/debug-menu.cfg &lt;&lt; 'EOF'</command>
+menuentry 'Debug Variables' {
+  echo "arch = ${arch}"
+  echo "images = ${images}"
+  echo "ipcfg = ${ipcfg}"
+  sleep 5
+}
+EOF
+</screen>
+        </step>
+        <step>
+          <para>
+            使用简化的菜单项进行测试：
+          </para>
+<screen>&prompt.sudo;<command>cat > /srv/tftpboot/boot/grub2/simple-menu.cfg &lt;&lt; 'EOF'</command>
+menuentry 'Simple Test' {
+  linux /boot/images/SLES-16.0/x86_64/linux
+  initrd /boot/images/SLES-16.0/x86_64/initrd
+}
+EOF
+</screen>
+        </step>
+        <step>
+          <para>
+            临时加载测试菜单：
+          </para>
+<screen>&prompt.sudo;<command>sed -i 's|source "${prefix}/menu.cfg"|source "${prefix}/simple-menu.cfg"|' /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            测试完成后恢复原始菜单：
+          </para>
+<screen>&prompt.sudo;<command>sed -i 's|source "${prefix}/simple-menu.cfg"|source "${prefix}/menu.cfg"|' /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-grub2-troubleshoot-logging">
+      <title>启用详细日志记录</title>
+      <para>
+        对于持续存在的问题，可启用日志记录以捕获引导过程的详细信息。
+      </para>
+      <procedure xml:id="proc-enable-grub-logging">
+        <title>设置 &grub; 调试日志记录</title>
+        <step>
+          <para>
+            创建主配置的调试版本：
+          </para>
+<screen>&prompt.sudo;<command>cp /srv/tftpboot/boot/grub2/grub.cfg /srv/tftpboot/boot/grub2/grub.cfg.backup</command></screen>
+        </step>
+        <step>
+          <para>
+            添加调试输出：
+          </para>
+<screen>&prompt.sudo;<command>cat > /srv/tftpboot/boot/grub2/debug.cfg &lt;&lt; 'EOF'</command>
+# Debug configuration for GRUB troubleshooting
+set debug=all
+set pager=1
+
+echo "=== GRUB Debug Information ==="
+echo "grub_cpu: ${grub_cpu}"
+echo "grub_platform: ${grub_platform}"
+echo "net_default_mac: ${net_default_mac}"
+echo "net_default_server: ${net_default_server}"
+echo "============================="
+sleep 5
+EOF
+</screen>
+        </step>
+        <step>
+          <para>
+            在主文件中包含调试配置：
+          </para>
+<screen>&prompt.sudo;<command>sed -i '1i\source "${prefix}/debug.cfg"' /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            在引导尝试期间监控 TFTP 日志：
+          </para>
+<screen>&prompt.user;<command>sudo journalctl -f -u tftp.socket</command></screen>
+        </step>
+        <step>
+          <para>
+            监控 DHCP 日志中的 PXE 请求：
+          </para>
+<screen>&prompt.user;<command>sudo journalctl -f -u dhcpd</command></screen>
+        </step>
+        <step>
+          <para>
+            完成查错后禁用调试模式：
+          </para>
+<screen>&prompt.sudo;<command>sed -i '/source "${prefix}\/debug.cfg"/d' /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+  <section xml:id="sles-pxe-server-grub2-troubleshoot-multi-env">
+   <title>多环境子目录设置</title>
+   <para>
+    如果您希望从一个 TFTP 根目录下的子目录（例如 <filename>/srv/tftpboot/<replaceable>ENV1</replaceable>/boot/...</filename> 和 <filename>/srv/tftpboot/<replaceable>ENV2</replaceable>/boot/...</filename>）提供多个独立的 PXE 环境，则必须在以下所有位置中将本指南中使用的标准 <filename>/boot</filename> 前缀一致地替换为您自定义的前缀。即使漏改其中一处，也会导致引导失败。
+   </para>
+   <itemizedlist>
+    <listitem>
+     <para>
+       <emphasis role="bold">DHCP 引导文件名：</emphasis>交付给客户端的引导文件名必须包含自定义前缀。例如，<filename>/<replaceable>ENV1</replaceable>/boot/grub2/x86_64-efi/bootx64.efi</filename>。
+     </para>
+    </listitem>
+    <listitem>
+     <para>
+      <emphasis role="bold">nginx 位置别名：</emphasis>更新 <filename>/etc/nginx/nginx.conf</filename> 中的 <literal>location /boot</literal> 块以公开自定义前缀路径。
+     </para>
+     </listitem>
+     <listitem>
+      <para>
+       <emphasis role="bold"><filename>grub.cfg</filename> 源路径：</emphasis>更新 <filename>/srv/tftpboot/boot/grub2/grub.cfg</filename> 内硬编码的绝对路径：
+      </para>
+<screen>source "${config}/${net_default_mac}/grub.cfg"</screen>
+<screen>source "${prefix}/menu.cfg"</screen>
+      <para>
+       两者都必须使用自定义前缀。
+      </para>
+     </listitem>
+     <listitem>
+      <para>
+       <emphasis role="bold"><filename>menu.cfg</filename> 路径：</emphasis>更新 <filename>menu.cfg</filename> 内的所有 <filename>/boot/images/...</filename> 路径以使用自定义前缀。
+      </para>
+     </listitem>
+     <listitem>
+      <para>
+       <emphasis role="bold">按 MAC 地址划分的主机配置：</emphasis>如果您使用特定于机器的配置，还需更新每个按 MAC 地址划分的 <filename>grub.cfg</filename> 内的 <literal>source "/boot/grub2/menu.cfg"</literal> 行，以使用自定义前缀。
+      </para>
+     </listitem>
+     <listitem>
+      <para>
+       <emphasis role="bold">&selnx; 文件上下文：</emphasis>在您的自定义路径上运行 <command>restorecon</command>：
+      </para>
+<screen>&prompt.sudo;<command>restorecon -Rv /srv/tftpboot/<replaceable>ENV1</replaceable></command></screen>
+     </listitem>
+     <listitem>
+      <para>
+       <emphasis role="bold">&selnx; 策略：</emphasis>运行 <command>setsebool -P
+       httpd_serve_cobbler_files=1</command> 仅涵盖标准 <filename>/boot</filename> 路径。非标准前缀需要自定义 &selnx; 策略。使用 <command>ausearch -m avc -ts recent</command> 识别被拒绝的操作并创建相应的策略模块。
+      </para>
+     </listitem>
+   </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-configure-grub2-next-steps">
+    <title>后续步骤：完成 PXE 引导设置</title>
+    <para>
+      &grub; 现已配置。剩余任务如下：
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          配置 HTTP 和 TFTP 服务，以提供引导文件和安装程序内容。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          设置 DHCP 服务，引导 PXE 客户端使用适当的引导加载程序。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          在目标硬件上测试完整的 PXE 引导过程。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+</topic>

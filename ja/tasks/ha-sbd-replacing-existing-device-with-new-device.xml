@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<topic xml:id="ha-sbd-replacing-existing-device-with-new-device"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>既存の &sbd; デバイスを新しいデバイスに置き換える</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        &sbd; デバイスを置き換える必要がある場合は、<command>crm sbd device add</command> を使用して新しいデバイスを追加し、<command>crm sbd device remove</command> を使用して古いデバイスを削除できます。クラスターに &sbd; デバイスが2台ある場合は、これらのコマンドを任意の順序で実行できます。ただし、クラスターに &sbd; デバイスが1台または3台ある場合は、これらのコマンドを次の順序で実行する必要があります。
+      </para>
+      <itemizedlist>
+        <listitem>
+          <para>
+            1台のデバイス：<command>crm sbd device remove</command> は唯一のデバイスを削除できないため、古いデバイスを削除する前に新しいデバイスを追加する必要があります。
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            3台のデバイス：<command>crm sbd device add</command> は4台目のデバイスを追加できないため、新しいデバイスを追加する前に古いデバイスを削除する必要があります。
+          </para>
+        </listitem>
+      </itemizedlist>
+    </abstract>
+  </info>
+
+  <important>
+    <title>クラスタの再起動が必要です</title>
+    <para>
+      この手順では、クラスターサービスを2回再起動する必要があります。新しいデバイスを追加した後に1回、<emphasis>そして</emphasis>古いデバイスを削除した後に1回です。最初にクラスターをメンテナンス モードにすることをお勧めします。これにより、クラスタの再起動中もリソースによって管理されているサービスを継続して実行できます。ただし、クラスターがメンテナンス モードの間はリソースの高可用性は維持されません。
+    </para>
+  </important>
+  <xi:include href="../snippets/ha-dlm-warning.xml"/>
+
+  <itemizedlist>
+    <title>前提条件</title>
+    <listitem>
+      <para>
+        ディスクベースの &sbd; は既に構成されており、少なくとも1台のデバイスで実行されています。
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        追加の共有ストレージデバイスには、すべてのクラスターノードからアクセスできます。
+      </para>
+    </listitem>
+  </itemizedlist>
+  <para>
+    この手順は、クラスタ内の1つのノードに対してのみ実行します。
+  </para>
+  <procedure>
+    <step>
+      <para>
+        &rootuser;ユーザまたは<command>sudo</command>特権を持つユーザとしてログインします。
+      </para>
+    </step>
+    <step>
+      <para>
+        リソースが実行されているかどうかを確認します。
+      </para>
+<screen>&prompt.user;<command>sudo crm status</command></screen>
+    </step>
+    <xi:include href="../snippets/ha-dlm-stop.xml"/>
+    <xi:include href="../snippets/ha-maintenance-mode-on.xml"/>
+    <step xml:id="ha-sbd-replacing-check-sbd-devices">
+      <para>
+        &sbd; で使用するように構成されているデバイスの数を確認します。
+      </para>
+<screen>&prompt.user;<command>sudo crm sbd configure show sysconfig</command></screen>
+      <para>
+        出力の <literal>SBD_DEVICE</literal> 行には、1つ以上のデバイス ID が表示されます。デバイスの数によって、次の手順の順序が決まります。
+      </para>
+    </step>
+    <step>
+      <para>
+        <xref linkend="ha-sbd-replacing-check-sbd-devices"/> に表示されるデバイスの数に応じて、デバイスを追加または削除します。
+      </para>
+      <variablelist>
+        <varlistentry>
+          <term>1台のデバイス：</term>
+          <listitem>
+            <para>
+              既存の &sbd; 設定に新しいデバイスを追加します。
+            </para>
+<screen>&prompt.user;<command>sudo crm sbd device add /dev/disk/by-id/<replaceable>DEVICE_ID</replaceable></command></screen>
+            <para>
+              スクリプトによってクラスターサービスが自動的に再起動されます。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>2台または3台のデバイス：</term>
+          <listitem>
+            <para>
+              &sbd; 設定から古いデバイスを削除します。
+            </para>
+<screen>&prompt.user;<command>sudo crm sbd device remove /dev/disk/by-id/<replaceable>DEVICE_ID</replaceable></command></screen>
+            <para>
+              スクリプトは、クラスターサービスを手動で再起動するように警告します。
+            </para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+    </step>
+    <step>
+      <para>
+        クラスターサービスを手動で再起動する必要がある場合は、次のコマンドを実行してください。
+      </para>
+<screen>&prompt.user;<command>sudo crm cluster restart --all</command></screen>
+      <para>
+        クラスタの状態を確認します。
+      </para>
+<screen>&prompt.user;<command>sudo crm status</command></screen>
+      <para>
+        ノードのステータスは <literal>UNCLEAN (offline)</literal> になりますが、すぐに <literal>Online</literal> に変わります。
+      </para>
+    </step>
+    <step>
+      <para>
+        <xref linkend="ha-sbd-replacing-check-sbd-devices"/> に表示されるデバイスの数に応じて、デバイスを追加または削除します。
+      </para>
+      <variablelist>
+        <varlistentry>
+          <term>1台のデバイス：</term>
+          <listitem>
+            <para>
+              &sbd; 設定から古いデバイスを削除します。
+            </para>
+<screen>&prompt.user;<command>sudo crm sbd device remove /dev/disk/by-id/<replaceable>DEVICE_ID</replaceable></command></screen>
+            <para>
+              スクリプトは、クラスターサービスを手動で再起動するように警告します。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>2台または3台のデバイス：</term>
+          <listitem>
+            <para>
+              既存の &sbd; 設定に新しいデバイスを追加します。
+            </para>
+<screen>&prompt.user;<command>sudo crm sbd device add /dev/disk/by-id/<replaceable>DEVICE_ID</replaceable></command></screen>
+            <para>
+              スクリプトによってクラスターサービスが自動的に再起動されます。
+            </para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+    </step>
+    <step>
+      <para>
+        クラスターサービスを手動で再起動する必要がある場合は、次のコマンドを実行してください。
+      </para>
+<screen>&prompt.user;<command>sudo crm cluster restart --all</command></screen>
+      <para>
+        クラスタの状態を確認します。
+      </para>
+<screen>&prompt.user;<command>sudo crm status</command></screen>
+      <para>
+        ノードのステータスは <literal>UNCLEAN (offline)</literal> になりますが、すぐに <literal>Online</literal> に変わります。
+      </para>
+    </step>
+    <xi:include href="../snippets/ha-maintenance-mode-off.xml"/>
+    <xi:include href="../snippets/ha-dlm-start.xml"/>
+    <step>
+      <para>
+        &sbd; 設定を再度確認します：
+      </para>
+<screen>&prompt.user;<command>sudo crm sbd configure show sysconfig</command></screen>
+      <para>
+        出力の <literal>SBD_DEVICE</literal> 行に、新しいデバイスが表示されるはずです。
+      </para>
+    </step>
+    <step>
+      <para>
+        &sbd; のステータスを確認して、正しいデバイスが一覧に表示されていることを確認します。
+      </para>
+<screen>&prompt.user;<command>sudo crm sbd status</command></screen>
+    </step>
+  </procedure>
+</topic>

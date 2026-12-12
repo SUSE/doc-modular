@@ -1,0 +1,293 @@
+<?xml version="1.0"?><!DOCTYPE topic [
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+  %entities;
+]>
+
+<topic xml:id="libvirt-storage" role="reference" xml:lang="de-de" xmlns="http://docbook.org/ns/docbook" version="5.2" xmlns:its="http://www.w3.org/2005/11/its" xmlns:xi="http://www.w3.org/2001/XInclude" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:trans="http://docbook.org/ns/transclusion">
+  <title>Erweiterte Speicherthemen</title>
+  <info>
+    <dm:docmanager xmlns:dm="urn:x-suse:ns:docmanager">
+      <dm:bugtracker/>
+      <dm:translation>yes</dm:translation>
+    </dm:docmanager>
+  <revhistory xml:id="rh-cha-libvirt-storage">
+   <revision>
+     <date>2024-06-27</date>
+     <revdescription>
+       <para/>
+     </revdescription>
+   </revision>
+ </revhistory>
+</info>
+  <para>
+    Dieses Kapitel führt in fortgeschrittene Themen zur Speicherverwaltung aus der Perspektive von &vmhost; ein.
+  </para>
+  <section xml:id="sec-libvirt-storage-locking">
+    <title>Sperren von Festplattendateien und Blockgeräten mit <systemitem class="daemon">virtlockd</systemitem></title>
+
+    <para>
+      Das Sperren von Blockgeräten und Festplattendateien verhindert gleichzeitige Schreibzugriffe auf diese Ressourcen von verschiedenen VM-Gästen aus. Es bietet Schutz davor, denselben &vmguest; zweimal zu starten oder dieselbe Festplatte zu zwei verschiedenen virtuellen Maschinen hinzuzufügen. Dies verringert das Risiko, dass das Festplatten-Image einer virtuellen Maschine aufgrund einer falschen Konfiguration beschädigt wird.
+    </para>
+
+    <para>
+      Die Sperrung wird von einem Daemon namens <systemitem class="daemon">virtlockd</systemitem> gesteuert. Da er unabhängig vom <systemitem class="daemon">virtqemud</systemitem>-Daemon arbeitet, bleiben Sperren bei einem Absturz oder einem Neustart von <systemitem class="daemon">virtqemud</systemitem> erhalten. Sperren bleiben sogar während eines Updates von <systemitem class="daemon">virtlockd</systemitem> selbst bestehen, da es sich selbst neu ausführen kann. Dies stellt sicher, dass &vmguest;s <emphasis>nicht</emphasis> neu gestartet werden müssen, wenn ein <systemitem class="daemon">virtlockd</systemitem>-Update durchgeführt wird. <systemitem class="daemon">virtlockd</systemitem> wird für &kvm; unterstützt.
+    </para>
+
+    <section xml:id="sec-libvirt-storage-locking-enable">
+      <title>Sperren aktivieren</title>
+      <para>
+        Das Sperren virtueller Festplatten ist auf &productname; standardmäßig nicht aktiviert. Führen Sie die folgenden Schritte aus, um es zu aktivieren und beim Neustart automatisch zu starten:
+      </para>
+      <procedure>
+        <step>
+          <para>
+            Bearbeiten Sie <filename>/etc/libvirt/qemu.conf</filename> und setzen Sie
+          </para>
+<screen>lock_manager = "lockd"</screen>
+        </step>
+        <step>
+          <para>
+            Starten Sie den <systemitem class="daemon">virtlockd</systemitem>-Daemon mit folgendem Befehl:
+          </para>
+<screen>&prompt.sudo;systemctl start virtlockd</screen>
+        </step>
+        <step>
+          <para>
+            Starten Sie den <systemitem class="daemon">virtqemud</systemitem>-Daemon mit folgendem Befehl neu:
+          </para>
+<screen>&prompt.sudo;<command>systemctl restart virtqemud</command></screen>
+        </step>
+        <step>
+          <para>
+            Stellen Sie sicher, dass <systemitem class="daemon">virtlockd</systemitem> beim Systemstart automatisch gestartet wird:
+          </para>
+<screen>&prompt.sudo;systemctl enable virtlockd</screen>
+        </step>
+      </procedure>
+    </section>
+
+    <section xml:id="sec-libvirt-storage-locking-configure">
+      <title>Sperren konfigurieren</title>
+      <para>
+        Standardmäßig ist <systemitem class="daemon">virtlockd</systemitem> so konfiguriert, dass alle für Ihre &vmguest;s konfigurierten Festplatten automatisch gesperrt werden. Die Standardeinstellung verwendet einen <quote>direkten</quote> Sperrbereich, bei dem die Sperren für die tatsächlichen Dateipfade angefordert werden, die den &lt;disk>-Geräten des VM-Gasts zugeordnet sind. Zum Beispiel wird <literal>flock(2)</literal> direkt auf <filename>/var/lib/libvirt/images/my-server/disk0.raw</filename> aufgerufen, wenn das &vmguest; das folgende &lt;disk>-Gerät enthält:
+      </para>
+<screen>&lt;disk type='file' device='disk'&gt;
+ &lt;driver name='qemu' type='raw'/&gt;
+ &lt;source file='/var/lib/libvirt/images/my-server/disk0.raw'/&gt;
+ &lt;target dev='vda' bus='virtio'/&gt;
+&lt;/disk&gt;</screen>
+      <para>
+        Die <systemitem class="daemon">virtlockd</systemitem>-Konfiguration kann durch Bearbeiten der Datei <filename>/etc/libvirt/qemu-lockd.conf</filename> geändert werden. Sie enthält auch detaillierte Kommentare mit weiteren Informationen. Stellen Sie sicher, dass Sie Konfigurationsänderungen durch Neuladen von <systemitem class="daemon">virtlockd</systemitem> aktivieren:
+      </para>
+<screen>&prompt.sudo;systemctl reload virtlockd</screen>
+      <!-- fs 2014-08-05: FIXME Check if tru &sle; 11 SP3
+        <note>
+        <title>Locking currently only available for all disks</title>
+        <para>
+        Currently, locking can only be activated globally, so that all virtual
+        disks are locked. Support for locking selected disks is planned for future
+        releases.
+        </para>
+        </note>
+        <section id="sec-libvirt-storage-locking-configure-noauto">
+        <title>Manually managing locks</title>
+        <para>
+        As stated above, all virtual disks are locked by default. To
+        restrict locking to selected disks, you need to turn off auto locking by
+        setting
+        </para>
+        <screen>auto_disk_leases = 0</screen>
+        <para>
+        If auto locking is turned off you need to add &lt;lease> statements to
+        the &lt;devices> section of the &vmguest;s XML definitions by editing
+        them with the <command>virsh edit</command> command. A sample entry will
+        look like the following example:
+        </para>
+        see https://www.redhat.com/archives/libvir-list/2013-April/msg01714.html
+        <screen>TBD</screen>
+        <para>
+        Device leases
+        When using a lock manager, it may be desirable to record device leases against a VM. The lock manager will ensure the VM won't start unless the leases can be acquired.
+        ...
+        <devices>
+        ...
+        <lease>
+        <lockspace>somearea</lockspace>
+        <key>somekey</key>
+        <target path='/some/lease/path' offset='1024'/>
+        </lease>
+        ...
+        </devices>
+        ...
+        lockspace
+        This is an arbitrary string, identifying the lockspace within which the key is held. Lock managers may impose extra restrictions on the format, or length of the lockspace name.
+        key
+        This is an arbitrary string, uniquely identifying the lease to be acquired. Lock managers may impose extra restrictions on the format, or length of the key.
+        target
+        This is the fully qualified path of the file associated with the
+        lockspace. The offset specifies where the lease is stored within the file. If
+        the lock manager does not require a offset, just pass 0.
+        </para>
+        <important>
+        <title>Starting &vmguest;s without locking</title>
+        <para>
+        If auto locking is disabled, <systemitem
+        class="daemon">virtlockd</systemitem> automatically prevents all
+        &vmguest;s that have no proper <quote>lease-configuration</quote> from
+        being started. This ensures that only &vmguest;s with disks that are
+        locked can be started.
+        </para>
+        <para>
+        Disable this behavior by setting
+        </para>
+        <screen>require_lease_for_disks = 0</screen>
+        </important>
+        </section>
+        -->
+      <section xml:id="sec-libvirt-storage-locking-configure-shared-fs">
+        <title>Aktivieren eines indirekten Sperrbereichs</title>
+        <para>
+          Die Standardkonfiguration von <systemitem class="daemon">virtlockd</systemitem> verwendet einen <quote>direkten</quote> Sperrbereich. Dies bedeutet, dass die Sperren für die tatsächlichen Dateipfade angefordert werden, die den &lt;disk>-Geräten zugeordnet sind.
+        </para>
+        <para>
+          Wenn die Festplattendateipfade nicht für alle Hosts zugänglich sind, kann <systemitem class="daemon">virtlockd</systemitem> so konfiguriert werden, dass ein <quote>indirekter</quote> Sperrbereich zulässig ist. Dies bedeutet, dass ein Hash des Festplatten-Image-Pfads verwendet wird, um eine Datei im Verzeichnis des indirekten Sperrbereichs zu erstellen. Die Sperren werden dann auf diesen Hash-Dateien gehalten, anstatt auf den tatsächlichen Festplattendateipfaden. Ein indirekter Sperrbereich ist auch nützlich, wenn das Dateisystem, das die Festplattendateien enthält, keine <literal>fcntl()</literal>-Sperren unterstützt. Ein indirekter Sperrbereich wird mit der Einstellung <option>file_lockspace_dir</option> festgelegt:
+        </para>
+<screen>file_lockspace_dir = "<replaceable>/MY_LOCKSPACE_DIRECTORY</replaceable>"</screen>
+      </section>
+      <section xml:id="sec-libvirt-storage-locking-configure-lvm-iscsi">
+        <title>Sperrung auf LVM- oder iSCSI-Volumes aktivieren</title>
+        <para>
+          Wenn Sie virtuelle Festplatten sperren möchten, die sich auf LVM- oder iSCSI-Volumes befinden, die von mehreren Hosts gemeinsam genutzt werden, muss die Sperrung anhand der UUID anstelle des Pfads (der standardmäßig verwendet wird) erfolgen. Außerdem muss das Sperrbereichsverzeichnis auf einem gemeinsam genutzten Dateisystem platziert werden, auf das alle Hosts, die das Volume gemeinsam nutzen, zugreifen können. Legen Sie die folgenden Optionen für LVM und/oder iSCSI fest:
+        </para>
+<screen>lvm_lockspace_dir = "<replaceable>/MY_LOCKSPACE_DIRECTORY</replaceable>"
+iscsi_lockspace_dir = "<replaceable>/MY_LOCKSPACE_DIRECTORY</replaceable>"</screen>
+      </section>
+    </section>
+  </section>
+  <section xml:id="sec-libvirt-storage-resize">
+    <title>Online-Größenänderung von Gast-Blockgeräten</title>
+
+    <para>
+      Manchmal müssen Sie die Größe des von Ihrem Gastsystem verwendeten Blockgeräts ändern&mdash;vergrößern oder verkleinern&mdash;. Wenn zum Beispiel der ursprünglich zugewiesene Festplattenspeicher nicht mehr ausreicht, ist es an der Zeit, dessen Größe zu erhöhen. Wenn sich die Gastfestplatte auf einem <emphasis>logischen Volume</emphasis> befindet, können Sie die Größe ändern, während das Gastsystem läuft. Dies ist ein großer Vorteil gegenüber einer Offline-Festplattengrößenänderung, da der vom Gast bereitgestellte Dienst nicht durch den Größenänderungsprozess unterbrochen wird. Um die Größe einer &vmguest;-Festplatte zu ändern, folgen Sie diesen Schritten:
+    <!--(see the
+      <command>virt-resize</command> command from the
+      <xref linkend="sec-guestfs-tools"/> package)--></para>
+
+    <procedure>
+      <title>Online-Größenänderung der Gastfestplatte</title>
+      <step>
+        <para>
+          Überprüfen Sie innerhalb des Gastsystems die aktuelle Größe der Festplatte (zum Beispiel <filename>/dev/vda</filename>).
+        </para>
+<screen>&prompt.root;fdisk -l /dev/vda
+Disk /dev/sda: 160.0 GB, 160041885696 bytes, 312581808 sectors
+Units = sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 512 bytes / 512 bytes</screen>
+      </step>
+      <step>
+        <para>
+          Ändern Sie auf dem Host die Größe des logischen Volumes, das die <filename>/dev/vda</filename>-Festplatte des Gastes enthält, auf die erforderliche Größe, zum Beispiel 200&nbsp;GB.
+        </para>
+<screen>&prompt.root;lvresize -L 200G /dev/mapper/vg00-home
+Extending logical volume home to 200 GiB
+Logical volume home successfully resized</screen>
+      </step>
+      <step>
+        <para>
+          Ändern Sie auf dem Host die Größe des Blockgeräts, das mit der Festplatte <filename>/dev/mapper/vg00-home</filename> des Gastes verknüpft ist. Sie finden diese <replaceable>DOMAIN_ID</replaceable> mit <command>virsh
+          list</command>.
+        </para>
+<screen>&prompt.root;virsh blockresize  --path /dev/vg00/home --size 200G <replaceable>DOMAIN_ID</replaceable>
+Block device '/dev/vg00/home' is resized</screen>
+      </step>
+      <step>
+        <para>
+          Überprüfen Sie, ob die neue Festplattengröße vom Gast akzeptiert wird.
+        </para>
+<screen>&prompt.root;fdisk -l /dev/vda
+Disk /dev/sda: 200.0 GB, 200052357120 bytes, 390727260 sectors
+Units = sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 512 bytes / 512 bytes</screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sec-libvirt-storage-share">
+    <title>Gemeinsame Nutzung von Verzeichnissen zwischen Host und Gästen (Dateisystem-Passthrough)</title>
+
+    <para>
+      libvirt ermöglicht die gemeinsame Nutzung von Verzeichnissen zwischen Host und Gästen unter Verwendung der Dateisystem-Passthrough-Funktion (auch VirtFS genannt) von &qemu;. Ein solches Verzeichnis kann auch von mehreren &vmguest;s gleichzeitig aufgerufen und daher zum Austausch von Dateien zwischen &vmguest;s verwendet werden.
+    </para>
+
+    <note>
+      <title>Windows-Gäste und Dateisystem-Passthrough</title>
+      <para>
+        Die gemeinsame Nutzung von Verzeichnissen zwischen &vmhost; und Windows-Gästen über Dateisystem-Passthrough funktioniert nicht, da Windows die zum Einbinden des freigegebenen Verzeichnisses erforderlichen Treiber fehlen.
+      </para>
+    </note>
+
+    <para>
+      Um ein freigegebenes Verzeichnis auf einem &vmguest; verfügbar zu machen, gehen Sie wie folgt vor:
+    </para>
+
+    <procedure>
+      <step>
+        <para>
+          Öffnen Sie die Konsole des Gastes in &vmm; und wählen Sie entweder <menuchoice><guimenu>Ansicht</guimenu> <guimenu>Details</guimenu></menuchoice> aus dem Menü oder klicken Sie in der Symbolleiste auf <guimenu>Virtuelle Hardware-Details anzeigen</guimenu>. Wählen Sie <menuchoice> <guimenu>Hardware hinzufügen</guimenu> <guimenu>Dateisystem</guimenu> </menuchoice>, um das Dialogfeld <guimenu>Dateisystem-Passthrough</guimenu> zu öffnen.
+        </para>
+      </step>
+      <step>
+        <para>
+          <guimenu>Treiber</guimenu> ermöglicht Ihnen die Wahl zwischen einem <guimenu>Handle</guimenu>- oder <guimenu>Pfad</guimenu>-basierten Treiber. Die Standardeinstellung lautet <guimenu>Pfad</guimenu>. <guimenu>Modus</guimenu> lässt Sie das Sicherheitsmodell wählen, welches die Art und Weise beeinflusst, wie Dateiberechtigungen auf dem Host gesetzt werden. Drei Optionen stehen zur Auswahl:
+        </para>
+        <variablelist>
+          <varlistentry>
+            <term><guimenu>Passthrough</guimenu> (Standard)</term>
+            <listitem>
+              <para>
+                Dateien auf dem Dateisystem werden direkt mit den Anmeldeinformationen des Client-Benutzers erstellt. Dies ist ähnlich dem, was NFSv3 verwendet.
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><guimenu>Squash</guimenu></term>
+            <listitem>
+              <para>
+                Wie bei <guimenu>Passthrough</guimenu>, jedoch werden Fehler bei privilegierten Vorgängen wie <command>chown</command> ignoriert. Dies ist erforderlich, wenn &kvm; nicht mit <systemitem class="username">root</systemitem>-Rechten ausgeführt wird.
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><guimenu>Zugeordnet</guimenu></term>
+            <listitem>
+              <para>
+                Dateien werden mit den Anmeldeinformationen des Dateiservers erstellt (<literal>qemu.qemu</literal>). Die Benutzeranmeldeinformationen und die Anmeldeinformationen des Client-Benutzers werden in erweiterten Attributen gespeichert. Dieses Modell wird empfohlen, wenn Host- und Gastdomänen isoliert gehalten werden sollen.
+              </para>
+            </listitem>
+          </varlistentry>
+        </variablelist>
+      </step>
+      <step>
+        <para>
+          Geben Sie den Pfad zum Verzeichnis auf dem &vmhost; mit <guimenu>Quellpfad</guimenu> an. Geben Sie eine Zeichenfolge bei <guimenu>Zielpfad</guimenu> ein, die als Tag zum Einbinden des freigegebenen Verzeichnisses verwendet werden soll. Die Zeichenfolge in diesem Feld ist nur ein Tag, kein Pfad auf dem &vmguest;.
+        </para>
+      </step>
+      <step>
+        <para>
+          Klicken Sie auf <guimenu>Anwenden</guimenu>, um die Einstellung zu übernehmen. Wenn der &vmguest; derzeit ausgeführt wird, müssen Sie ihn herunterfahren, um die neue Einstellung anzuwenden (ein Neustart des Gastes reicht nicht aus).
+        </para>
+      </step>
+      <step>
+        <para>
+          Starten Sie den &vmguest;. Um das freigegebene Verzeichnis einzubinden, geben Sie den folgenden Befehl ein:
+        </para>
+<screen>&prompt.sudo;mount -t 9p -o trans=virtio,version=9p2000.L,rw <replaceable>TAG</replaceable> /<replaceable>MOUNT_POINT</replaceable></screen>
+        <para>
+          Um das freigegebene Verzeichnis dauerhaft verfügbar zu machen, fügen Sie die folgende Zeile zur Datei <filename>/etc/fstab</filename> hinzu:
+        </para>
+<screen><replaceable>TAG</replaceable>   /<replaceable>MOUNT_POINT</replaceable>    9p  trans=virtio,version=9p2000.L,rw    0   0</screen>
+      </step>
+    </procedure>
+  </section>  
+</topic>

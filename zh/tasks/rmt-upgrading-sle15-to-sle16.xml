@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/rmt_install.xml -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="rmt-upgrading-sle15-to-sle16"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>将 &rmt; 服务器从 &sle;&nbsp;15 升级到 &productnameshort;&nbsp;&productnumber;</title>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        将现有的 &rmt; 服务器从 &sle;&nbsp;15&nbsp;SP7 升级到 &productname;&nbsp;&productnumber; 后，修复两项平台变更带来的问题。在此之前，&rmt; 仍然不可用。</para>
+    </abstract>
+  </info>
+  <para>修复以下两项平台变更带来的问题：</para>
+<itemizedlist>
+<listitem><para><emphasis role="bold">网络堆栈替换：</emphasis> &productnameshort;&nbsp;&productnumber; 移除了旧版 <literal>wicked</literal> 网络框架，并统一采用 &nm; 作为唯一的网络控制堆栈。</para></listitem>
+  <listitem><para><emphasis role="bold">强制访问控制框架：</emphasis> &productnameshort;&nbsp;&productnumber; 默认在 <literal>enforcing</literal> 模式下将 <literal>AppArmor</literal> 替换为 &selnx;。</para></listitem>
+</itemizedlist>
+  <para>
+    使用发行版迁移系统升级主机本身，如 <link os="sles" xlink:href="https://documentation.suse.com/sles/&productnumber;1/html/SLES-upgrading/">升级到 &productname;&nbsp;&productnumber;</link><link os="sles4sap" xlink:href="https://documentation.suse.com/sles-sap/&productnumber;1/html/SAP-upgrading/">升级到 &productname;&nbsp;&productnumber;</link> 中所述。本节仅涵盖运行 &rmt; 的主机特有的步骤。
+  </para>
+
+  <important>
+    <title>升级成功后 &rmt; 可能仍然不可用</title>
+    <para>
+      发行版迁移系统报告的是发行版升级成功，而不是主机上运行的服务已正常运行。即使每个 <literal>suse-migration-*</literal> 单元最终状态都是 <literal>Result=success</literal>，且 <filename>/var/log/distro_migration.exitcode</filename> 包含 <literal>0</literal>，在您完成以下步骤之前，&rmt; 也不会启动。
+    </para>
+  </important>
+
+  <section xml:id="rmt-upgrading-sle15-to-sle16-before">
+    <title>准备升级</title>
+
+    <procedure>
+      <step>
+        <para>
+          将 &rmt; 配置文件和 &rmt; 数据库备份到主机外部的位置：
+        </para>
+<screen>&prompt.root;<command>cp /etc/rmt.conf /root/rmt.conf.backup</command>
+&prompt.root;<command>mysqldump --single-transaction rmt > /root/rmt.sql</command></screen>
+      </step>
+      <step>
+        <para>
+          记录 &mariadb; 数据目录的所有权信息。在 &sle;&nbsp;15 上，它属于 <literal>root</literal> 组，这会导致 &mariadb; 在升级后无法正常运行：
+        </para>
+<screen>&prompt.root;<command>ls -ld /var/lib/mysql</command>
+drwx------ 1 mysql root 442 /var/lib/mysql</screen>
+      </step>
+    </procedure>
+
+    <note>
+      <title>已注册的客户端依赖 &rmt; 服务器地址</title>
+      <para>
+        升级将 <systemitem class="daemon">wicked</systemitem> 替换为 &nm;，这会更改 DHCP 客户端标识符。因此，使用 DHCP 的主机很可能会获得一个新的 IP 地址。由于在此 &rmt; 服务器上注册的客户端通过其 &zypper; 服务定义中存储的 URL 访问该服务器，因此请在升级前为服务器分配一个稳定的 IP 地址或主机名。
+      </para>
+    </note>
+  </section>
+
+  <section xml:id="rmt-upgrading-sle15-to-sle16-after">
+    <title>完成升级</title>
+
+    <procedure>
+      <step>
+        <para>
+          检查哪些服务正在运行。&rmt; 通过 <literal>Requires=mariadb.service</literal> 依赖于 &mariadb;，因此数据库故障会导致 &rmt; 处于非活动状态：
+        </para>
+<screen>&prompt.root;<command>systemctl --failed</command>
+&prompt.root;<command>systemctl is-active mariadb nginx rmt-server</command></screen>
+      </step>
+      <step>
+        <para>
+          更正 &mariadb; 数据目录的所属组：
+        </para>
+<screen>&prompt.root;<command>chgrp -R mysql /var/lib/mysql</command></screen>
+        <para>
+          在 &productname;&nbsp;&productnumber; 上，<filename>mariadb.service</filename> 将 <literal>StateDirectory=mysql</literal> 与 <literal>User=mysql</literal> 和 <literal>Group=mysql</literal> 结合使用。因此，systemd 会在每次启动时调整 <filename>/var/lib/mysql</filename> 的所有权，而从 &sle;&nbsp;15 继承的 <literal>mysql:root</literal> 所有权会导致该操作失败：
+        </para>
+<screen>mariadb.service: Failed to set up special execution directory in /var/lib: Permission denied
+mariadb.service: Control process exited, code=exited, status=238/STATE_DIRECTORY</screen>
+        <para>
+          该错误被报告为权限问题而非所有权问题，这很容易被误认为是文件系统或 &selnx; 故障。
+        </para>
+      </step>
+      <step>
+        <para>
+          启动 &mariadb;：
+        </para>
+<screen>&prompt.root;<command>systemctl start mariadb</command></screen>
+      </step>
+      <step>
+        <para>
+          允许 nginx 连接到 &rmt; 后端：
+        </para>
+<screen>&prompt.root;<command>setsebool -P httpd_can_network_connect on</command></screen>
+        <para>
+          &productname;&nbsp;&productnumber; 使用强制模式下的 &selnx; 而非 AppArmor。<literal>httpd_can_network_connect</literal> 布尔值默认处于关闭状态，这会阻止 nginx 在 <literal>127.0.0.1:4224</literal> 上打开到 &rmt; 后端的连接。如果没有此设置，nginx 会以 <literal>502</literal> 响应其代理给 &rmt; 的每个请求。
+        </para>
+      </step>
+      <step>
+        <para>
+          验证 &rmt; 是否正确响应：
+        </para>
+<screen>&prompt.root;<command>curl -o /dev/null -w '%{http_code}\n' http://localhost/connect/subscriptions/products</command>
+401
+&prompt.root;<command>curl -o /dev/null -w '%{http_code}\n' http://localhost/repo/</command>
+200</screen>
+        <para>
+          <literal>401</literal> 是注册端点的预期响应：它表明 &rmt; 应用程序可访问且需要身份验证。<literal>502</literal> 表示上一步未完成。
+        </para>
+      </step>
+      <step>
+        <para>
+          重启主机并重复检查。确认重启后的更改至关重要：&selnx; 布尔值仅在通过 <option>-P</option> 设置时才会持久保存，而 &mariadb; 可能不会单独启用，因为 <filename>rmt-server.service</filename> 通过 <literal>Requires=</literal> 对其进行管理。
+        </para>
+      </step>
+    </procedure>
+
+    <note>
+      <title>&rmt;&nbsp;2 已升级至 &rmt;&nbsp;3</title>
+      <para>
+        &sle;&nbsp;15 SP7 同时提供 &rmt;&nbsp;2 和 &rmt;&nbsp;3，而 &productname;&nbsp;&productnumber; 仅提供 &rmt;&nbsp;3。因此，仍在运行 &rmt;&nbsp;2 的主机会在发行版升级过程中迁移至 &rmt;&nbsp;3。
+      </para>
+      <para>
+        无需执行任何操作。<filename>/etc/rmt.conf</filename> 和数据库内容将被保留，并且 <filename>rmt-server-migration.service</filename> 会在 <filename>rmt-server.service</filename> 启动前更新数据库架构。&rmt;&nbsp;3 与 &rmt;&nbsp;2 的区别在于其运行的 Ruby 和 Rails 版本，而非配置文件或其 <command>rmt-cli</command> 命令。
+      </para>
+      <para>
+        升级后确认版本：
+      </para>
+<screen>&prompt.root;<command>rmt-cli version</command></screen>
+    </note>
+
+    <warning>
+      <title>注册中断时，镜像储存库仍可继续工作</title>
+      <para>
+        nginx 直接从磁盘提供 <literal>/repo/</literal>，因此即使 &rmt; 应用程序无法访问且没有客户端可以注册，客户端仍能继续下载软件包。检查注册端点，而不仅仅是储存库路径。
+      </para>
+    </warning>
+  </section>
+</topic>

@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/rmt_install.xml -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="rmt-upgrading-sle15-to-sle16"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>&rmt; サーバーを &sle;&nbsp;15 から &productnameshort;&nbsp;&productnumber; にアップグレードする</title>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        既存の &rmt; サーバーを &sle;&nbsp;15&nbsp;SP7 から &productname;&nbsp;&productnumber; にアップグレードした後、2 つのプラットフォーム変更を修復します。それを行うまで、&rmt; は利用できないままです。</para>
+    </abstract>
+  </info>
+  <para>以下の 2 つのプラットフォーム変更を修復します。</para>
+<itemizedlist>
+<listitem><para><emphasis role="bold">ネットワークスタックの置換：</emphasis> &productnameshort;&nbsp;&productnumber; は、レガシーな <literal>wicked</literal> ネットワーキングフレームワークを削除し、&nm; を唯一のネットワーク制御スタックとして標準化します。</para></listitem>
+  <listitem><para><emphasis role="bold">強制アクセス制御フレームワーク：</emphasis> &productnameshort;&nbsp;&productnumber; は、デフォルトで <literal>AppArmor</literal> を <literal>enforcing</literal> モードの &selnx; に置き換えます。</para></listitem>
+</itemizedlist>
+  <para>
+    <link os="sles" xlink:href="https://documentation.suse.com/sles/&productnumber;1/html/SLES-upgrading/">&productname;&nbsp;&productnumber;へのアップグレード</link><link os="sles4sap" xlink:href="https://documentation.suse.com/sles-sap/&productnumber;1/html/SAP-upgrading/">&productname;&nbsp;&productnumber;へのアップグレード</link>で説明されているように、ディストリビューション移行システムを使用してホスト自体をアップグレードします。このセクションでは、&rmt; を実行しているホストに固有の手順のみを説明します。
+  </para>
+
+  <important>
+    <title>アップグレードが成功しても &rmt; が利用できない場合があります</title>
+    <para>
+      ディストリビューション移行システムは、ホスト上で実行されているサービスではなく、ディストリビューションのアップグレードが成功したことを報告します。すべての <literal>suse-migration-*</literal> ユニットが <literal>Result=success</literal> で終了し、<filename>/var/log/distro_migration.exitcode</filename> に <literal>0</literal> が含まれている場合でも、以下の手順を完了するまで &rmt; は起動しません。
+    </para>
+  </important>
+
+  <section xml:id="rmt-upgrading-sle15-to-sle16-before">
+    <title>アップグレードの準備</title>
+
+    <procedure>
+      <step>
+        <para>
+          &rmt; 設定ファイルと &rmt; データベースをホスト外の場所にバックアップします：
+        </para>
+<screen>&prompt.root;<command>cp /etc/rmt.conf /root/rmt.conf.backup</command>
+&prompt.root;<command>mysqldump --single-transaction rmt > /root/rmt.sql</command></screen>
+      </step>
+      <step>
+        <para>
+          &mariadb; データディレクトリの所有権を記録します。&sle;&nbsp;15 では、このデータディレクトリがグループ <literal>root</literal> に属しているため、アップグレード後に &mariadb; が動作しなくなります：
+        </para>
+<screen>&prompt.root;<command>ls -ld /var/lib/mysql</command>
+drwx------ 1 mysql root 442 /var/lib/mysql</screen>
+      </step>
+    </procedure>
+
+    <note>
+      <title>登録済みクライアントは&rmt;サーバーアドレスを参照します</title>
+      <para>
+        アップグレードによって <systemitem class="daemon">wicked</systemitem> が &nm; に置き換わり、DHCP クライアント識別子が変更されます。その結果、DHCP を使用しているホストは新しい IP アドレスを受け取る可能性が高くなります。この &rmt; サーバーに登録されているクライアントは、その &zypper; サービス定義に保存されている URL を通じてサーバーに到達するため、アップグレード前にサーバーに固定 IP アドレスまたはホスト名を割り当ててください。
+      </para>
+    </note>
+  </section>
+
+  <section xml:id="rmt-upgrading-sle15-to-sle16-after">
+    <title>アップグレードの完了</title>
+
+    <procedure>
+      <step>
+        <para>
+          どのサービスが実行されているかを確認します。&rmt;は<literal>Requires=mariadb.service</literal>を介して&mariadb;に依存しているため、データベースの障害により&rmt;は非アクティブのままになります：
+        </para>
+<screen>&prompt.root;<command>systemctl --failed</command>
+&prompt.root;<command>systemctl is-active mariadb nginx rmt-server</command></screen>
+      </step>
+      <step>
+        <para>
+          &mariadb;データディレクトリのグループ所有権を修正します：
+        </para>
+<screen>&prompt.root;<command>chgrp -R mysql /var/lib/mysql</command></screen>
+        <para>
+          &productname;&nbsp;&productnumber;では、<filename>mariadb.service</filename>が<literal>StateDirectory=mysql</literal>を<literal>User=mysql</literal>および<literal>Group=mysql</literal>と組み合わせます。そのため、systemdは起動のたびに<filename>/var/lib/mysql</filename>の所有権を調整しますが、&sle;&nbsp;15から継承された<literal>mysql:root</literal>の所有権により、それが失敗します。
+        </para>
+<screen>mariadb.service: Failed to set up special execution directory in /var/lib: Permission denied
+mariadb.service: Control process exited, code=exited, status=238/STATE_DIRECTORY</screen>
+        <para>
+          このエラーは所有権の問題ではなく権限の問題として報告されるため、ファイルシステムや&selnx;の障害と誤認しやすくなっています。
+        </para>
+      </step>
+      <step>
+        <para>
+          &mariadb;を起動します：
+        </para>
+<screen>&prompt.root;<command>systemctl start mariadb</command></screen>
+      </step>
+      <step>
+        <para>
+          nginxが&rmt;バックエンドに接続できるようにします：
+        </para>
+<screen>&prompt.root;<command>setsebool -P httpd_can_network_connect on</command></screen>
+        <para>
+          &productname;&nbsp;&productnumber;は、AppArmorの代わりにenforcingモードで&selnx;を使用します。<literal>httpd_can_network_connect</literal>ブール値はデフォルトでオフになっており、これによりnginxは<literal>127.0.0.1:4224</literal>上の&rmt;バックエンドへの接続を開くことができません。この設定がないと、nginxは&rmt;にプロキシするすべてのリクエストに対して<literal>502</literal>で応答します。
+        </para>
+      </step>
+      <step>
+        <para>
+          &rmt;が正しく応答することを確認します：
+        </para>
+<screen>&prompt.root;<command>curl -o /dev/null -w '%{http_code}\n' http://localhost/connect/subscriptions/products</command>
+401
+&prompt.root;<command>curl -o /dev/null -w '%{http_code}\n' http://localhost/repo/</command>
+200</screen>
+        <para>
+          <literal>401</literal>は登録エンドポイントでの期待される応答であり、&rmt;アプリケーションが到達可能であり、認証が必要であることを示しています。<literal>502</literal>は、前のステップが不完全であることを意味します。
+        </para>
+      </step>
+      <step>
+        <para>
+          ホストを再起動し、チェックを繰り返します。再起動後も変更が維持されていることを確認することが不可欠です：&selnx;ブール値は<option>-P</option>で設定された場合にのみ永続化され、<filename>rmt-server.service</filename>が<literal>Requires=</literal>を介して管理しているため、&mariadb;は個別に有効化できない可能性があります。
+        </para>
+      </step>
+    </procedure>
+
+    <note>
+      <title>&rmt;&nbsp;2は&rmt;&nbsp;3にアップグレードされます</title>
+      <para>
+        &sle;&nbsp;15 SP7は&rmt;&nbsp;2と&rmt;&nbsp;3の両方を提供しますが、&productname;&nbsp;&productnumber;は&rmt;&nbsp;3のみを提供します。したがって、&rmt;&nbsp;2を実行しているホストは、ディストリビューションアップグレードの一環として&rmt;&nbsp;3に移行します。
+      </para>
+      <para>
+        操作は不要です。<filename>/etc/rmt.conf</filename>とデータベースの内容は保持され、<filename>rmt-server.service</filename>が起動する前に<filename>rmt-server-migration.service</filename>がデータベーススキーマを更新します。&rmt;&nbsp;3は、設定ファイルや<command>rmt-cli</command>コマンドではなく、実行されるRubyおよびRailsのバージョンにおいて&rmt;&nbsp;2と異なります。
+      </para>
+      <para>
+        アップグレード後のバージョンを確認してください：
+      </para>
+<screen>&prompt.root;<command>rmt-cli version</command></screen>
+    </note>
+
+    <warning>
+      <title>登録が機能しなくても、ミラーリポジトリは動作し続けます</title>
+      <para>
+        nginxは<literal>/repo/</literal>をディスクから直接提供するため、&rmt;アプリケーションに到達できず、どのクライアントも登録できない場合でも、クライアントはパッケージのダウンロードを継続します。リポジトリパスだけでなく、登録エンドポイントも確認してください。
+      </para>
+    </warning>
+  </section>
+</topic>

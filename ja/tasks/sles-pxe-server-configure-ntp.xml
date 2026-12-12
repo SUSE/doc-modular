@@ -1,0 +1,257 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-configure-ntp"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title><systemitem>chrony</systemitem>を使用したNTPサーバの設定</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        このセクションでは、<systemitem>chrony</systemitem>を使用してNTPサービスを設定し、PXEサーバの時計を正確に保つ方法と、必要に応じて&productname; &productnumber;インストール中にPXEクライアントに時刻同期を提供する方法について説明します。適切な時刻同期を行うことで、証明書の検証エラーを回避し、ネットワークベースのインストール中にシステムログのタイムスタンプを正確に保つことができます。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-configure-ntp-intro">
+    <title>PXEブートにおけるNTP時刻同期の役割</title>
+    <para>
+      時刻が同期されていればHTTPS接続時の証明書検証エラーを回避でき、ログのタイムスタンプも正確に保たれますが、PXEデプロイメントを機能させるためにNTPが厳密に必須というわけではありません。PXEサーバ自体がPXEクライアントに時刻を提供する必要があるかどうかは、ネットワークによって異なります：
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          PXEクライアントがPXEサーバ以外のNTPソース（PXEサーバとは別に運用されているゲートウェイやルータなど。本記事の残りの部分で使用する設定では、サンプルネットワークのNTPサーバは<literal>192.168.1.1</literal>のゲートウェイです）にすでに到達できる場合、PXEサーバ自身の時計を正確に保つために必要なのは<systemitem>chrony</systemitem>だけです。PXEクライアントは、PXEサーバからではなく、DHCPを介してその外部ソースからNTPサーバのアドレスを取得します。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          PXEサーバがネットワークのゲートウェイとしても機能している場合（例えば、クライアントが到達可能な他のNTPソースがないエアギャップネットワークや隔離されたテストネットワークなど）、以下に示すように、PXEサーバ上の<systemitem>chrony</systemitem>を設定して、それらのクライアントにも時刻を提供します。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-configure-ntp-reqs">
+    <title>chrony NTPサービスを設定するための要件</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          インストール済みの<package>chrony</package>パッケージ。
+        </para>
+<screen>&prompt.sudo;<command>zypper install chrony</command></screen>
+      </listitem>
+      <listitem>
+        <para>
+          アップストリームNTPサーバへのネットワーク接続。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          NTPサービスを設定するための管理者特権。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-configure-ntp-setup">
+    <title><systemitem>chrony</systemitem> NTPサービスの設定</title>
+    <para>
+      <systemitem>chrony</systemitem>サービスは、アップストリームサーバへの自動時刻同期と、ネットワーククライアントへのローカル時刻提供機能を備えたNTP機能を提供します。
+    </para>
+    <procedure xml:id="proc-configure-chrony">
+      <title><systemitem>chrony</systemitem> NTPサーバの設定</title>
+      <step>
+        <para>
+          <systemitem>chrony</systemitem>サービスを有効にして開始します。
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable --now chronyd.service</command></screen>
+      </step>
+      <step>
+        <para>
+          オプションとして、PXEサーバ自体以外のNTPソースに到達できない場合（例えば、PXEサーバがネットワークのゲートウェイとしても機能している場合など）に、PXEクライアントがこのサーバから時刻を同期できるようにします：
+        </para>
+<screen>&prompt.sudo;<command>cat >> /etc/chrony.conf &lt;&lt; 'EOF'</command>
+# Allow NTP clients on the PXE network to sync from this server
+allow 192.168.1.0/24
+allow 2001:db8:0:1::/64
+EOF
+</screen>
+        <para>
+          変更を適用するために<systemitem>chrony</systemitem>を再起動します：
+        </para>
+<screen>&prompt.sudo;<command>systemctl restart chronyd.service</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-configure-ntp-verify">
+    <title>NTP設定の検証</title>
+    <para>
+      NTPサービスの機能をテストし、時刻同期が正しく機能することを確認します。
+    </para>
+    <procedure xml:id="proc-verify-ntp">
+      <title>NTPサーバ機能のテスト</title>
+      <step>
+        <para>
+          <systemitem>chrony</systemitem>サービスの状態を確認します。
+        </para>
+<screen>&prompt.user;<command>systemctl status chronyd.service</command></screen>
+      </step>
+      <step>
+        <para>
+          現在の時刻同期ステータスを表示します。
+        </para>
+<screen>&prompt.user;<command>chronyc tracking</command></screen>
+      </step>
+      <step>
+        <para>
+          設定されたNTPソースを一覧表示します。
+        </para>
+<screen>&prompt.user;<command>chronyc sources</command></screen>
+      </step>
+      <step>
+        <para>
+          NTPサーバ統計情報を確認します。
+        </para>
+<screen>&prompt.user;<command>chronyc sourcestats</command></screen>
+      </step>
+      <step>
+        <para>
+          必要に応じて、PXEクライアントに時刻を提供するよう<systemitem>chrony</systemitem>を設定した場合は、<literal>allow</literal>ディレクティブが設定されていることを確認してください：
+        </para>
+<screen>&prompt.user;<command>grep allow /etc/chrony.conf</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-configure-ntp-troubleshooting">
+    <title>NTP設定のトラブルシューティング</title>
+    <para>
+      このセクションでは、PXE環境でNTPサービス用に<systemitem>chrony</systemitem>を設定する際によくある問題について説明します。
+    </para>
+    <section xml:id="sles-pxe-server-ntp-troubleshoot-service">
+      <title>chronyサービスの起動に関する問題</title>
+      <para>
+        <systemitem>chrony</systemitem>サービスが設定エラーやネットワーク接続の問題により起動できないことがあります。
+      </para>
+      <procedure xml:id="proc-debug-ntp-service">
+        <title>NTPサービスの問題の解決</title>
+        <step>
+          <para>
+            <systemitem>chrony</systemitem>サービスの状態とログを確認します。
+          </para>
+<screen>&prompt.user;<command>systemctl status chronyd.service</command></screen>
+        </step>
+        <step>
+          <para>
+            詳細なサービスログを表示します。
+          </para>
+<screen>&prompt.user;<command>journalctl -u chronyd.service -f</command></screen>
+        </step>
+        <step>
+          <para>
+            <systemitem>chrony</systemitem>設定をテストします。
+          </para>
+<screen>&prompt.sudo;<command>chronyd -Q</command></screen>
+        </step>
+        <step>
+          <para>
+            必要に応じてサービスを再起動します。
+          </para>
+<screen>&prompt.sudo;<command>systemctl restart chronyd.service</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-ntp-troubleshoot-sync">
+      <title>時刻同期の失敗</title>
+      <para>
+        ネットワークの問題やサーバの設定が正しくないために、時刻同期に失敗することがあります。
+      </para>
+      <procedure xml:id="proc-debug-ntp-sync">
+        <title>時刻同期の問題の診断</title>
+        <step>
+          <para>
+            現在の時刻同期ステータスを確認します。
+          </para>
+<screen>&prompt.user;<command>chronyc tracking</command></screen>
+        </step>
+        <step>
+          <para>
+            NTPソースの接続性を表示します。
+          </para>
+<screen>&prompt.user;<command>chronyc sources -v</command></screen>
+        </step>
+        <step>
+          <para>
+            即時同期を強制実行します。
+          </para>
+<screen>&prompt.sudo;<command>chronyc makestep</command></screen>
+        </step>
+        <step>
+          <para>
+            システムの時刻をハードウェアクロックと照合します。
+          </para>
+<screen>&prompt.user;<command>timedatectl status</command></screen>
+        </step>
+        <step>
+          <para>
+            NTPサーバへのネットワーク接続を確認します。
+          </para>
+<screen>&prompt.user;<command>chronyc activity</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-ntp-troubleshoot-firewall">
+      <title>ファイアウォールとネットワークの問題</title>
+      <para>
+        NTPトラフィックがファイアウォールルールによってブロックされ、時刻同期が妨げられることがあります。
+      </para>
+      <procedure xml:id="proc-debug-ntp-firewall">
+        <title>NTPネットワーク接続の解決</title>
+        <step>
+          <para>
+            ファイアウォールでNTPポートが開いているか確認します：
+          </para>
+<screen>&prompt.user;<command>firewall-cmd --list-services | grep ntp</command></screen>
+        </step>
+        <step>
+          <para>
+            必要に応じてNTPサービスをファイアウォールに追加します。
+          </para>
+<screen>&prompt.sudo;<command>firewall-cmd --permanent --add-service=ntp</command></screen>
+        </step>
+        <step>
+          <para>
+            ファイアウォール設定を再ロードします。
+          </para>
+<screen>&prompt.sudo;<command>firewall-cmd --reload</command></screen>
+        </step>
+        <step>
+          <para>
+            NTP接続を手動でテストします。
+          </para>
+<screen>&prompt.user;<command>ntpdate -q pool.ntp.org</command></screen>
+        </step>
+        <step>
+          <para>
+            <systemitem>chrony</systemitem>ポートの使用状況を確認します。
+          </para>
+<screen>&prompt.user;<command>ss -ulnp | grep :123</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+  <section xml:id="sles-pxe-server-configure-ntp-next-steps">
+    <title>次のステップ</title>
+    <para>
+      NTPが設定されました。DHCPなど、デプロイメントに必要な残りのPXEサービスの設定を続行します。
+    </para>
+  </section>
+</topic>

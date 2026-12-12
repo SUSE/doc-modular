@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/tuning_kexec.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="kdump-troubleshoot"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>&kdump;のトラブルシューティング</title>
+    <meta name="maintainer" content="ssarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        &kdump;は通常、次の3つのいずれかのポイントで失敗します：クラッシュカーネルのメモリ予約が小さすぎる、キャプチャカーネルが起動しない、またはダンプが保存されないのいずれかです。どの段階で失敗しているかを絞り込むために、以下のチェックを行ってください。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="kdump-troubleshoot-insufficient-memory">
+    <title>クラッシュカーネルのメモリ予約が不十分です</title>
+    <para>
+      クラッシュによってメモリ不足に関するエラーメッセージが表示される場合、またはキャプチャカーネル内でOOMキラーが呼び出される場合は、予約されたクラッシュカーネルメモリがこのシステムに対して小さすぎます。<xref linkend="kdump-crashkernel-memory-sizing"/>に従った後でも予約が小さすぎる可能性があります。適切な量は、クラッシュ時に実行されている実際のワークロードに依存するためです。
+    </para>
+    <procedure>
+      <step>
+        <para>
+          カーネルコマンドラインから現在予約されている量を確認してください：
+        </para>
+        <screen>&prompt.user; cat /proc/cmdline</screen>
+        <para>
+          表示されたすべての<literal>crashkernel=</literal>値（単一の値、または個別の<literal>,low</literal>/<literal>,high</literal>値）を合計して、MiB単位の現在の合計予約量を取得します。
+        </para>
+      </step>
+      <step>
+        <para>
+          <filename>/etc/sysconfig/kdump</filename>を編集し、<literal>KDUMP_CRASHKERNEL</literal>を現在の合計値のおよそ2倍にします：
+        </para>
+        <screen>KDUMP_CRASHKERNEL="crashkernel=<replaceable>DOUBLED_SIZE</replaceable>M"</screen>
+      </step>
+      <step>
+        <para>
+          再起動して新しい予約を適用し、再度クラッシュの再現を試みてください。<xref linkend="kdump-verify-capture"/>を参照してください。
+        </para>
+        <screen>&prompt.sudo; reboot</screen>
+      </step>
+      <step>
+        <para>
+          ダンプが確実に完了するまで、増加量を減らして繰り返してください。最後に失敗したサイズと最後に成功したサイズの間の値を記録しておくと、繰り返し倍にするよりも早く妥当な最終値を絞り込めます。
+        </para>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="kdump-troubleshoot-other-issues">
+    <title>その他の一般的な問題</title>
+    <variablelist>
+      <varlistentry>
+        <term>キャプチャカーネルの起動中に画面が真っ暗なままになる</term>
+        <listitem>
+          <para>
+            シリアルコンソールを設定し、キャプチャカーネルの起動メッセージを読み取れる場所に保存してください。ローカルコンソールが真っ暗な状態では、デバッグの手がかりが得られません。出力が得られたら、<filename>/etc/sysconfig/kdump</filename>で<literal>KDUMP_VERBOSE="11"</literal>を設定してログ出力を増やしてください。値11は、キャプチャカーネルのコマンドラインから<literal>quiet</literal>オプションを削除します。また、<command>makedumpfile</command>およびダンプを保存する<command>kdump-save</command>スクリプトのデバッグ出力も有効になります。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>キャプチャ中の<command>makedumpfile</command>またはネットワーク構成エラー</term>
+        <listitem>
+          <para>
+            <literal>KDUMP_CONTINUE_ON_ERROR="false"</literal>または<literal>KDUMP_IMMEDIATE_REBOOT="false"</literal>を設定します。自動的に再起動する代わりに、エラーが発生した際、または<command>makedumpfile</command>が完了した後に、キャプチャ環境内のインタラクティブシェルに移行するため、問題を直接調査できます。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>キャプチャカーネルの起動中に発生するDracutのエラー</term>
+        <listitem>
+          <para>
+            <filename>/etc/sysconfig/kdump</filename>内の<literal>KDUMP_COMMANDLINE_APPEND</literal>にDracut独自のデバッグオプションを追加します。例：<literal>KDUMP_COMMANDLINE_APPEND="rd.debug"</literal>。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>キャプチャ<literal>initramfs</literal>が正しく生成されません</term>
+        <listitem>
+          <para>
+            デバッグを有効にして再生成し、どこで失敗するかを確認します：
+          </para>
+          <screen>&prompt.sudo; mkdumprd -f -d</screen>
+          <para>
+            生成されたイメージの内容を直接調査するには：
+          </para>
+          <screen>&prompt.sudo; lsinitrd --unpack /var/lib/kdump/initrd</screen>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+</topic>

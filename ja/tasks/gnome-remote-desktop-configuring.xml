@@ -1,0 +1,248 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="task-configuring-gnome-remote-desktop"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>&gnome;リモートデスクトップの設定</title>
+    <meta name="maintainer" content="cwickert@suse.com" its:translate="no"/>
+    <abstract><!-- can be changed via merge in the assembly -->
+      <para>
+        このセクションでは、&gnome;リモートデスクトップを&gnome;ディスプレイマネージャ（GDM）と統合するように設定する方法を説明します。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="task-example-introduction">
+    <title>概要</title>
+    <para>
+      GNOMEリモートデスクトップはGNOMEディスプレイマネージャとの統合をサポートして、リモートログイン機能を実現します。この仕組みでは、リモートユーザが最初にシステム全体の資格情報を使用して認証して、グラフィカルログイン画面にアクセスし、そこでユーザ固有の資格情報を使用してログインできます。
+    <!-- cwickert 2025-07-10: FIXME next sentence out until we describe VNC as well. --><!-- This feature is only available via the RDP protocol. --></para>
+  </section>
+  <section xml:id="task-example-requirements">
+    <title>要件</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          サーバとして機能する&gnome;デスクトップ環境を備えた&sle;システム。インストール中に、<menuchoice><guilabel>ソフトウェア</guilabel> <guilabel>選択の変更</guilabel> <guilabel>&gnome;デスクトップ環境（Wayland）</guilabel></menuchoice>で&gnome;を選択できます。実行中のシステムで、<command>zypper in -t pattern gnome</command>を使用して&gnome;をインストールします。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <command>gnome-connections</command>、 <command>remmina</command>、またはRDPプロトコルをサポートするその他のビューアを備えた1つ以上のクライアント。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="task-configure-gnome-remote-desktop">
+    <title>設定</title>
+    <para>
+      以下の手順では、&gnome;リモートデスクトップを&gnome;ディスプレイマネージャと統合するように設定する方法を説明します。
+    </para>
+    <procedure>
+      <title>&gnome;リモートデスクトップの設定 </title>
+      <!-- <para>
+        A short introduction to the procedure.
+      </para> -->
+      <step xml:id="st-gnome-remote-desktop-create-directory">
+        <para>
+          TLS暗号化キーと証明書用のディレクトリを作成します。
+        </para>
+<screen>&prompt.sudo;-u gnome-remote-desktop <command>mkdir</command> -p <filename>~gnome-remote-desktop/.local/share/gnome-remote-desktop/</filename></screen>
+        <para>
+          <systemitem class="username">gnome-remote-desktop</systemitem>ユーザは、 <package>gnome-remote-desktop</package>パッケージがインストールされるときに自動的に作成されます。その <filename>home</filename>ディレクトリは<filename>/var/lib/gnome-remote-desktop</filename>です。
+        </para>
+      </step>
+      <step xml:id="st-grd-tls">
+        <para>
+          暗号化用のTLSキーと証明書を生成します。この生成には異なる方法があります。
+        </para>
+        <stepalternatives>
+          <step xml:id="st-gnome-remote-desktopopenssl">
+            <para>
+              <command>openssl</command>を使用します。有効期間が365日の4096ビットのRSAキーを生成するには、次のコマンドを実行します。
+            </para>
+<screen>&prompt.sudo;-u gnome-remote-desktop <command>openssl</command> req -new -newkey rsa:4096 -days 365 -nodes -x509 -subj \
+  /C=<replaceable>COUNTRY_CODE</replaceable>/ST=<replaceable>STATE</replaceable>/L=<replaceable>LOCALITY</replaceable>/O=<replaceable>ORGANIZATION</replaceable>/CN=&exampledomain1; \
+  -out <filename>~gnome-remote-desktop/.local/share/gnome-remote-desktop/tls.crt</filename> \
+  -keyout <filename>~gnome-remote-desktop/.local/share/gnome-remote-desktop/tls.key</filename></screen>
+            <para>
+              国コード、州、地域、組織、および共通名を置き換えるか、不要なパラメータは省略してください。国コードには<link xlink:href="https://www.iso.org/obp/ui/#search/code/"></link>から取得した2文字の<citetitle>ISO 3166-1 alpha-2</citetitle>コードを使用してください。
+            </para>
+          </step>
+          <step xml:id="st-gnome-remote-desktop-certificate-gnutls">
+            <para>
+              証明書生成をガイドする対話型コマンドを希望する場合は、<package>gnutls</package>パッケージの<command>certtool</command>を使用します。
+            </para>
+<screen>&prompt.sudo;<command>zypper</command> in gnutls
+&prompt.sudo;-u gnome-remote-desktop <command>certtool</command> --generate-privkey \
+ --outfile <filename>~gnome-remote-desktop/.local/share/gnome-remote-desktop/tls.key</filename>
+&prompt.sudo;-u gnome-remote-desktop <command>certtool</command> --generate-self-signed \
+ --load-privkey <filename>~gnome-remote-desktop/.local/share/gnome-remote-desktop/tls.key</filename></screen>
+          </step>
+        </stepalternatives>
+      </step>
+      <step xml:id="st-gnome-remote-desktop-configure">
+        <para>
+          <command>grdctl</command>を使用してGNOMEリモートデスクトップを設定します。
+        </para>
+        <substeps>
+          <step xml:id="st-gnome-remote-desktop-configure-encryption-key">
+            <para>
+              暗号化キーを設定します:
+            </para>
+<screen>&prompt.sudo;<command>grdctl</command> --system rdp set-tls-key <filename>~gnome-remote-desktop/.local/share/gnome-remote-desktop/tls.key</filename></screen>
+          </step>
+          <step xml:id="st-gnome-remote-desktop-configure-encryption-cert">
+            <para>
+              暗号化証明書を設定します:
+            </para>
+<screen>&prompt.sudo;<command>grdctl</command> --system rdp set-tls-cert <filename>~gnome-remote-desktop/.local/share/gnome-remote-desktop/tls.crt</filename></screen>
+          </step>
+          <step xml:base="st-gnome-remote-desktop-configure-system-credentials">
+            <para>
+              RDP経由でログインマネージャにアクセスするためのシステム資格情報を設定します。
+            </para>
+<screen>&prompt.sudo;<command>grdctl</command> --system rdp set-credentials</screen>
+            <para>
+              このユーザ名とパスワードの組み合わせは、個々のユーザ資格情報と混同しないでください。RDPシステム資格情報は、すべてのユーザが&gnome;ディスプレイマネージャにアクセスするために使用され、ユーザは自分のユーザ資格情報を使用してログインできます。
+            </para>
+          </step>
+          <step xml:id="st-gnome-remote-desktop-enable-rdp">
+            <para>
+              RDPプロトコルを有効にします。
+            </para>
+<screen>&prompt.sudo;<command>grdctl</command> --system rdp enable</screen>
+          </step>
+        </substeps>
+      </step>
+      <step xml:id="st-enable-gnome-remote-desktop-service">
+        <para>
+          &gnome;リモートデスクトップサービスを有効にして起動します:
+        </para>
+<screen>&prompt.sudo;<command>systemctl</command> enable --now gnome-remote-desktop.service</screen>
+      </step>
+      <step xml:id="st-open-firewall-gnome-remote-desktop">
+        <para>
+          デフォルトのRDPポートでの接続用にファイアウォールを開きます。
+        </para>
+<screen>&prompt.sudo;<command>firewall-cmd</command> --permanent --add-service=rdp
+&prompt.sudo;<command>firewall-cmd</command> --reload</screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="task-gnome-remote-desktop-summary">
+    <title>概要</title>
+    <para>
+      これで、&gnome;リモートデスクトップサーバが設定されました。<command>gnome-connections</command>、 <command>remmina</command>、またはRDPプロトコルをサポートするその他のビューアを使用してシステムに接続します。
+    </para>
+  </section>
+  <section xml:id="task-gnome-remote-desktop-troubleshooting">
+    <title>トラブルシューティング</title>
+    <para>
+      リモートデスクトップサーバへの接続に問題がある場合は、次の手順に従ってトラブルシューティングします。
+    </para>
+    <procedure>
+      <step>
+        <para>
+          &gnome;ディスプレイマネージャに接続できるが、ユーザとしてログインできない場合は、<command>ssh</command>での接続を試して、ユーザパスワードを確認します。
+        </para>
+      </step>
+      <step>
+        <para>
+          リモートデスクトップサーバに接続できるが、&gnome;リモートデスクトップがRDP接続用のシステム資格情報を受け入れない場合は、サービスがすでに実行されている間に資格情報を設定した可能性があります。変更を反映させるには再起動してください。
+        </para>
+<screen>&prompt.sudo;<command>systemctl</command> restart gnome-remote-desktop.service</screen>
+      </step>
+      <step>
+        <para>
+          RDPシステム資格情報がまだ受け入れられない場合は、リセットします。
+        </para>    
+<screen>&prompt.sudo;<command>grdctl</command> --system rdp clear-credentials
+&prompt.sudo;<command>grdctl</command> --system rdp set-credentials
+&prompt.sudo;<command>systemctl</command> restart gnome-remote-desktop.service</screen>
+      </step>
+      <step>
+        <para>
+          RDPビューアを使用してリモートデスクトップサーバにアクセスできない場合は、gnome-remote-desktopサービスが実行されているかどうかを確認します。
+        </para>
+<screen>&prompt.sudo;<command>systemctl</command> status gnome-remote-desktop</screen>
+        <stepalternatives>
+          <step>
+            <para>
+              サービスが実行されていない場合は、サービスを開始します。
+            </para>
+<screen>&prompt.sudo;<command>systemctl</command> start gnome-remote-desktop.service</screen>
+          </step>
+          <step>
+            <para>
+              &systemd;が「<systemitem class="daemon">gnome-remote-desktop.service</systemitem>の設定が変更された」と警告した場合は、&systemd;に設定を再読み込みさせ、サービスを再起動します:
+            </para>
+<screen>&prompt.sudo;<command>systemctl</command> daemon-reload
+&prompt.sudo;<command>systemctl</command> restart gnome-remote-desktop.service</screen>
+          </step>
+        </stepalternatives>
+      </step>
+      <step>
+        <para>
+          &gnome;ディスプレイマネージャが実行されているかどうかを確認します:
+        </para>
+<screen>&prompt.sudo;<command>systemctl</command> status display-manager.service</screen>
+        <para>
+          警告が表示された場合は、ディスプレイマネージャを再起動します。
+        </para>
+<screen>&prompt.sudo;<command>systemctl</command> restart display-manager.service</screen>
+      </step>
+      <step>
+        <para>
+          <systemitem class="daemon">gnome-remote-desktop</systemitem>がデフォルトのRDPポート3389でリスンしていることを確認します。
+        </para>
+<screen>&prompt.sudo;<command>ss</command> -tulnp | grep :3389</screen>
+      </step>
+      <step>
+        <para>
+          ファイアウォールのポートが開いていることを確認します。
+        </para>
+<screen>&prompt.sudo;<command>firewall-cmd</command> --query-service=rdp</screen>   
+      </step>
+      <step>
+        <para>
+          クライアントがリモートデスクトップサーバにアクセスできることを確認します。
+        </para>
+        <substeps>
+          <step>
+            <para>
+              ホスト名でサーバに接続している場合は、クライアントからホスト名が正しく解決されているかどうかを確認します。
+            </para>
+<screen>&prompt.user;<command>host</command> <replaceable>SERVER_HOST_NAME</replaceable></screen>
+            <para>
+              サーバの名前が解決されない場合は、代わりにIPアドレスに接続してみます。
+            </para>
+          </step>
+          <step>
+            <para>
+              RDPビューアがIPでリモートデスクトップサーバにアクセスできない場合は、サーバにpingを実行してみます。
+            </para>
+<screen>&prompt.user;<command>ping</command> -c 5 <replaceable>SERVER_IP</replaceable></screen>
+            <para>
+              IPアドレスにpingを実行できる場合は、IPでリモートデスクトップサーバに接続してみます。IPアドレスにpingを実行できない場合は、ネットワークのセットアップを確認します。
+            </para>
+          </step>
+        </substeps>
+      </step>
+    </procedure>
+  </section>
+</topic>

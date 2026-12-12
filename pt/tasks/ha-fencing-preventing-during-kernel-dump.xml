@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_fencing.xml -->
+
+<topic xml:id="ha-fencing-preventing-during-kernel-dump"
+ role="task" xml:lang="pt-br"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Como evitar o fencing de nós durante um despejo de memória do kernel</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Use este procedimento se os nós tiverem <systemitem>kdump</systemitem> configurado. Caso contrário, você pode ignorar este procedimento.
+      </para>
+    </abstract>
+  </info>
+
+  <xi:include href="../snippets/ha-fence-kdump.xml"/>
+  <itemizedlist>
+    <title>Pré-requisitos</title>
+    <listitem>
+      <para>
+        O cluster usa um dispositivo físico de fencing de nós.
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        Os recursos de cluster para o dispositivo de fencing já estão configurados.
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        <systemitem>kdump</systemitem> está instalado e configurado em todos os nós.
+      </para>
+    </listitem>
+  </itemizedlist>
+  <para>
+    Execute este procedimento apenas em um nó no cluster:
+  </para>
+  <procedure>
+    <step>
+      <para>
+        Faça login como usuário &rootuser; ou como usuário com privilégios de <command>sudo</command>.
+      </para>
+    </step>
+    <step>
+      <para>
+        Crie um recurso <literal>fence_kdump</literal> que possa verificar todos os nós no cluster. Por exemplo:
+      </para>
+<screen>&prompt.user;<command>sudo crm configure primitive <replaceable>RESOURCE-NAME</replaceable> fence_kdump \
+  params pcmk_host_list="<replaceable>NODE-LIST</replaceable>" timeout=<replaceable>INTEGER</replaceable></command></screen>
+      <para>
+        O recurso é registrado no daemon <systemitem>pacemaker-fenced</systemitem> em todos os nós especificados. Você não precisa clonar este recurso.
+      </para>
+      <para>
+        Para obter mais informações, execute o comando <command>crm ra info fence_kdump</command>.
+      </para>
+      <example xml:id="ha-fencing-preventing-during-kernel-dump-primitives">
+        <title>Recurso <literal>fence_kdump</literal> para dois nós</title>
+        <para>
+          Este exemplo mostra uma configuração básica de recurso para dois nós, <systemitem>&node1;</systemitem> e <systemitem>&node2;</systemitem>:
+        </para>
+<screen>&prompt.user;<command>sudo crm configure primitive check-kdump fence_kdump \
+  params pcmk_host_list="&node1;,&node2;"</command><co xml:id="co-ha-fence-kdump-nodename"/> <command>timeout=60</command><co xml:id="co-ha-fence-kdump-timeout"/></screen>
+        <calloutlist>
+          <callout arearefs="co-ha-fence-kdump-nodename">
+            <para>
+              Uma lista de nós do cluster separados por vírgulas. Quando um nó precisa passar por fencing, este recurso fica à escuta de uma mensagem de <systemitem>fence_kdump_send</systemitem> nesse nó. Se uma mensagem for recebida, considera-se que o nó passou por fencing. Se nenhuma mensagem for recebida, o dispositivo físico de fencing deve executar o fencing do nó.
+            </para>
+          </callout>
+          <callout arearefs="co-ha-fence-kdump-timeout">
+            <para>
+              Quanto tempo aguardar por uma mensagem de um nó. O padrão é <literal>60</literal> segundos.
+            </para>
+          </callout>
+        </calloutlist>
+      </example>
+    </step>
+    <step>
+      <para>
+        Verifique se o recurso <literal>fence_kdump</literal> aparece em todos os nós:
+      </para>
+<screen>&prompt.user;<command>sudo crm cluster run "sudo stonith_admin -L"</command></screen>
+      <para>
+        Você verá uma saída similar a esta:
+      </para>
+<screen>INFO: [alice]
+check-kdump
+fence-rsa-bob
+2 fence devices found
+
+INFO: [bob]
+check-kdump
+fence-rsa-alice
+2 fence devices found
+</screen>
+    </step>
+    <step>
+      <para>
+        Especifique a ordem dos dispositivos de fencing. Isso instrui o cluster a verificar se um <systemitem>kdump</systemitem> está em andamento <emphasis>antes</emphasis> de decidir se deve acionar o dispositivo físico de fencing. Inclua todos os nós em um comando:
+      </para>
+<screen>&prompt.user;<command>sudo crm configure fencing_topology \
+  <replaceable>NODE-NAME</replaceable>: <replaceable>KDUMP-RESOURCE</replaceable> <replaceable>FENCING-RESOURCE</replaceable> \
+  <replaceable>NODE-NAME</replaceable>: <replaceable>KDUMP-RESOURCE</replaceable> <replaceable>FENCING-RESOURCE</replaceable> \
+  [...]</command></screen>
+      <para>
+        Para obter mais informações, execute o comando <command>crm configure help fencing_topology</command>.
+      </para>
+      <example xml:id="ha-fencing-preventing-during-kernel-dump-topology">
+        <title>Topologia de fencing para dois nós</title>
+        <para>
+          Este exemplo mostra a ordem dos dispositivos de fencing para dois nós, <systemitem>&node1;</systemitem> e <systemitem>&node2;</systemitem>:
+        </para>
+<screen>&prompt.user;<command>sudo crm configure fencing_topology \
+  &node1;: check-kdump fence-rsa-&node1; \
+  &node2;: check-kdump fence-rsa-&node2;</command></screen>
+        <para>
+          Ambos os nós têm <systemitem>kdump</systemitem> e um dispositivo RSA físico &ibm; configurado. Se <systemitem>&node1;</systemitem> precisar passar por fencing, o cluster primeiro chama o recurso <literal>check-kdump</literal> para verificar se <systemitem>&node1;</systemitem> está executando um <systemitem>kdump</systemitem>. Caso contrário, o cluster chama o recurso <literal>fence-rsa-&node1;</literal> para executar o fencing de <systemitem>&node1;</systemitem>.
+        </para>
+      </example>
+    </step>
+    <step>
+      <para>
+        Talvez você precise aumentar o tempo limite de fencing para que a ação de fencing tenha tempo de terminar:
+      </para>
+<screen>&prompt.user;<command>sudo crm configure property fencing-timeout=<replaceable>INTEGER</replaceable></command></screen>
+      <para>
+        O valor apropriado depende da sua configuração e infraestrutura específicas.
+      </para>
+    </step>
+    <step>
+      <para>
+        Abra a porta do gateway de segurança para mensagens <literal>kdump</literal> em todos os nós:
+      </para>
+<screen>&prompt.user;<command>sudo crm cluster run "sudo firewall-cmd --add-port=7410/udp --permanent"</command>
+&prompt.user;<command>sudo crm cluster run "sudo firewall-cmd --reload"</command></screen>
+    </step>
+    <step>
+      <para>
+        Configure <systemitem>fence_kdump_send</systemitem> para enviar uma mensagem a todos os nós quando o processo <systemitem>kdump</systemitem> for concluído. No arquivo <filename>/etc/sysconfig/kdump</filename>, edite a linha <literal>KDUMP_POSTSCRIPT</literal>:
+      </para>
+<screen>KDUMP_POSTSCRIPT="/usr/lib/fence_kdump_send -c 5<co xml:id="co-fence-kdump-send-count"/> -i 10<co xml:id="co-fence-kdump-send-interval"/> -p 7410<co xml:id="co-fence-kdump-send-port"/> <replaceable>NODE-LIST</replaceable>"<co xml:id="co-fence-kdump-send-nodes"/></screen>
+      <calloutlist>
+        <callout arearefs="co-fence-kdump-send-count">
+          <para>
+            Use <literal>--count</literal> (ou <literal>-c</literal>) para especificar quantas mensagens enviar. Recomendamos enviar várias mensagens caso a primeira falhe.
+          </para>
+        </callout>
+        <callout arearefs="co-fence-kdump-send-interval">
+          <para>
+            Use <literal>--interval</literal> (ou <literal>-i</literal>) para especificar o intervalo entre as mensagens. O padrão é <literal>10</literal> segundos.
+          </para>
+       </callout>
+       <callout arearefs="co-fence-kdump-send-port">
+          <para>
+            Use <literal>--port</literal> (ou <literal>-p</literal>) para especificar a porta do gateway de segurança para mensagens <literal>kdump</literal>.
+          </para>
+        </callout>
+        <callout arearefs="co-fence-kdump-send-nodes">
+          <para>
+            Substitua <replaceable>NODE-LIST</replaceable> por uma lista separada por espaços de todos os nós do cluster.
+          </para>
+        </callout>
+      </calloutlist>
+    </step>
+    <step>
+      <para>
+        Copie o arquivo <systemitem>kdump</systemitem><filename>/etc/sysconfig/kdump</filename> para o restante dos nós:
+      </para>
+<screen>&prompt.user;<command>sudo crm cluster copy /etc/sysconfig/kdump</command></screen>
+    </step>
+    <step>
+      <para>
+        Regenere o <systemitem>kdump</systemitem> <filename>initrd</filename> em todos os nós:
+      </para>
+<screen>&prompt.user;<command>sudo crm cluster run "sudo mkdumprd"</command></screen>
+    </step>
+  </procedure>
+</topic>

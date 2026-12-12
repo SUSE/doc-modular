@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/rmt_certificates.xml -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="rmt-regenerating-certificates"
+ role="task" xml:lang="de-de"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Verwaltung von TLS/SSL-Zertifikaten</title>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Erneuern Sie die TLS/SSL-Zertifikate Ihres &rmt;-Servers mit dem &ansible;-Playbook, wenn diese ablaufen.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="rmt-configuration-files-ssl">
+    <title>SSL-Zertifikate und HTTPS</title>
+    <para>
+      Standardmäßig ist der Zugriff auf von <command>&suse;Connect</command> genutzte API-Endpunkte auf HTTPS beschränkt. nginx ist so konfiguriert, dass es ein SSL-Zertifikat und einen privaten Schlüssel von den folgenden Speicherorten verwendet:
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>Zertifikat: <filename>/etc/rmt/ssl/rmt-server.crt</filename></para>
+      </listitem>
+      <listitem>
+        <para>Privater Schlüssel: <filename>/etc/rmt/ssl/rmt-server.key</filename></para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      Das &ansible;-Playbook generiert eine benutzerdefinierte Zertifizierungsstelle, die zum Signieren von HTTPS-Zertifikaten verwendet wird. Für die Registrierung müssen Client-Maschinen der Zertifizierungsstelle vertrauen:
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          Bei Registrierungen während der Installation von Installationsmedien oder mit dem &yast;-Registrierungsmodul werden Sie durch eine Meldung aufgefordert, dem Server-Zertifikat zu vertrauen.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Verwenden Sie für die Registrierung eines Client-Systems über die Befehlszeile das Skript <command>rmt-client-setup</command>. </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="rmt-regenerating-certificates-https">
+    <title>Erneuerung von HTTPS-Zertifikaten</title>
+
+    <para>
+      HTTPS-Zertifikate müssen vor ihrem Ablauf erneuert werden. Auf den am &rmt;-Server registrierten Client-Maschinen sind keine weiteren Aktionen erforderlich, wenn nur HTTPS-Zertifikate erneuert werden.
+    </para>
+
+    <note>
+      <title>Vom Playbook generierte Zertifikate sind selbstsigniert</title>
+      <para>
+        Das Playbook generiert ein selbstsigniertes Server-Zertifikat, das weder einen Common Name noch Subject Alternative Names enthält und nicht vom CA-Zertifikat in <filename>/etc/rmt/ssl/rmt-ca.crt</filename> signiert ist. Clients, die Hostnamen überprüfen, lehnen ein solches Zertifikat ab. Wenn Ihre Clients das Server-Zertifikat überprüfen, stellen Sie selbst eines mit einem Common Name, den erforderlichen Subject Alternative Names und einer Signatur Ihrer CA aus und speichern Sie es als <filename>/etc/rmt/ssl/rmt-server.crt</filename> und den zugehörigen Schlüssel unter <filename>/etc/rmt/ssl/rmt-server.key</filename>.</para>
+    </note>
+    <warning>
+      <title>Überschreiben vorhandener Zertifikate</title>
+      <para>
+        Jeder nachfolgende Durchlauf des Playbooks überschreibt die vorhandenen Server-Zertifikate.
+      </para>
+    </warning>
+
+    <procedure>
+      <step>
+        <para>
+          Beenden Sie die Dienste nginx und rmt-server.
+        </para>
+<screen>&prompt.root;<command>systemctl stop nginx</command>
+&prompt.root;<command>systemctl stop rmt-server</command></screen>
+      </step>
+      <step>
+        <para>
+          Entfernen Sie zuvor erstellte Zertifikate.
+        </para>
+<screen>&prompt.root;<command>rm /etc/rmt/ssl/rmt-server.*</command></screen>
+      </step>
+      <step>
+        <para>
+          Erstellen Sie Zertifikate mithilfe des &ansible;-Playbooks neu:
+        </para>
+<screen>&prompt.root;<command>cd /usr/share/ansible/rmt</command>
+&prompt.root;<command>ansible-playbook site.yml</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="rmt-regenerating-certificates-ca">
+    <title>CA-Zertifikate und HTTPS-Zertifikate neu erstellen</title>
+
+    <para>
+      CA-Zertifikate können nach ihrem Ablauf oder bei Sicherheitsproblemen neu erstellt werden.
+    </para>
+
+    <warning>
+      <title>CA-Zertifikat auf allen Clients importieren</title>
+      <para>
+        Das neu erstellte CA-Zertifikat muss auf allen Clients importiert werden, die beim &rmt;-Server registriert sind. Wenn das Zertifikat nicht importiert wird, können Clients keine sichere Verbindung zum &rmt;-Server herstellen, und alle nachfolgenden Paketaktualisierungen und Registrierungsanfragen schlagen mit SSL/TLS-Verifizierungsfehlern fehl.</para>
+   <para>
+        Um das Zertifikat zu importieren, führen Sie das <command>rmt-client-setup</command>-Skript auf den Client-Rechnern aus.</para>
+    </warning>
+    <procedure>
+      <step>
+        <para>
+          Beenden Sie den nginx-Dienst und die rmt-server-Dienste.
+        </para>
+<screen>&prompt.root;<command>systemctl stop nginx</command></screen>
+</step>
+<step>
+<para>Beenden Sie den rmt-server-Dienst.</para>
+<screen>&prompt.root;<command>systemctl stop rmt-server</command></screen>
+      </step>
+      <step>
+        <para>
+          Entfernen Sie zuvor erstellte CA- und HTTPS-Zertifikate.
+        </para>
+<screen>&prompt.root;<command>rm /etc/rmt/ssl/rmt-ca.*
+  rm /etc/rmt/ssl/rmt-server.*</command>
+</screen>
+      </step>
+      <step>
+        <para>
+          Erstellen Sie Zertifikate mithilfe des &ansible;-Playbooks neu:
+        </para>
+<screen>&prompt.root;<command>cd /usr/share/ansible/rmt</command>
+&prompt.root;<command>ansible-playbook site.yml</command></screen>
+      </step>
+    </procedure>
+  </section>
+</topic>

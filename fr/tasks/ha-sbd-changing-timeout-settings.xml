@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<!-- partially refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_storage_protection.xml -->
+
+<topic xml:id="ha-sbd-changing-timeout-settings"
+ role="task" xml:lang="fr-fr"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Modification des paramètres de délai d'attente &sbd;</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        &sbd; repose sur plusieurs paramètres de délai d'attente différents pour gérer l'isolation des nœuds. Lorsque vous configurez &sbd; à l'aide de &crmshell;, ces délais d'attente sont automatiquement calculés et ajustés. Les valeurs automatiques sont suffisantes pour la plupart des cas d'utilisation, mais si vous devez les modifier, vous pouvez utiliser la commande <command>crm sbd configure</command>.
+    </para>
+    </abstract>
+  </info>
+
+  <xi:include href="../snippets/ha-cluster-restart-warning.xml"/>
+  <xi:include href="../snippets/ha-dlm-warning.xml"/>
+
+  <itemizedlist>
+    <title>Conditions préalables</title>
+    <listitem>
+      <para>
+        &sbd; est déjà configuré et en cours d'exécution.
+      </para>
+    </listitem>
+  </itemizedlist>
+  <para>
+    Effectuez cette procédure sur un seul nœud du cluster :
+  </para>
+<procedure>
+    <step>
+      <para>
+        Connectez-vous soit en tant qu'utilisateur &rootuser;, soit en tant qu'utilisateur disposant de privilèges <command>sudo</command>.
+      </para>
+    </step>
+    <step>
+      <para>
+        Vérifiez si des ressources sont en cours d'exécution :
+      </para>
+<screen>&prompt.user;<command>sudo crm status</command></screen>
+    </step>
+    <xi:include href="../snippets/ha-dlm-stop.xml"/>
+    <xi:include href="../snippets/ha-maintenance-mode-on.xml"/>
+    <step>
+      <para>
+        Vérifiez les paramètres de délai d'attente actuels :
+      </para>
+<screen>&prompt.user;<command>sudo crm sbd configure show</command></screen>
+    </step>
+    <step>
+      <para>
+        Modifiez l'une ou les deux valeurs de délai d'attente suivantes selon vos besoins :
+      </para>
+<screen>&prompt.user;<command>sudo crm sbd configure \</command>
+  <command>watchdog-timeout=<replaceable>INTEGER_IN_SECONDS</replaceable> \</command><co xml:id="co-sbd-watchdog-timeout"/>
+  <command>msgwait-timeout=<replaceable>INTEGER_IN_SECONDS</replaceable> \</command><co xml:id="co-sbd-msgwait-timeout"/></screen>
+      <para>
+        Si vous modifiez un délai d'attente, l'autre délai d'attente est automatiquement ajusté de sorte que le <literal>msgwait-timeout</literal> soit le double du <literal>watchdog-timeout</literal>. Vous n'avez besoin de modifier manuellement les deux délais d'attente que si vous souhaitez que le <literal>msgwait-timeout</literal> soit <emphasis>supérieur</emphasis> au double du <literal>watchdog-timeout</literal>. Si vous essayez de rendre le <literal>msgwait-timeout</literal> <emphasis>inférieur</emphasis> au double du <literal>watchdog-timeout</literal>, la commande échoue avec un avertissement.
+      </para>
+      <calloutlist>
+        <callout arearefs="co-sbd-watchdog-timeout">
+          <para>
+            Le <literal>watchdog-timeout</literal> définit la durée pendant laquelle le watchdog attend une réponse de &sbd; avant de procéder à l'isolation du nœud. Le &sbd; sans disque lit ce délai d'attente à partir de <filename>/etc/sysconfig/sbd</filename>, mais le &sbd; basé sur disque le lit à partir des métadonnées du périphérique, lesquelles prévalent sur les paramètres de <filename>/etc/sysconfig/sbd</filename>.
+          </para>
+          <para>
+            Pour le &sbd; basé sur disque dans une configuration multipath, ce délai d'attente doit être supérieur au <literal>max_polling_interval</literal> dans <filename>/etc/multipath.conf</filename>, afin de laisser suffisamment de temps pour détecter l'échec d'un chemin et basculer vers le chemin suivant.
+         </para>
+        </callout>
+        <callout arearefs="co-sbd-msgwait-timeout">
+          <para>
+            <emphasis>Utilisé uniquement pour le &sbd; basé sur disque.</emphasis> Une fois le <literal>msgwait-timeout</literal> atteint, &sbd; suppose qu'un message écrit dans l'emplacement du nœud sur le périphérique &sbd; a été remis avec succès. Le délai d'attente doit être suffisamment long pour que le nœud détecte qu'il doit s'auto-isoler.
+          </para>
+          <para>
+            Lorsque vous augmentez ce délai d'attente, le script ajuste également automatiquement le paramètre <literal>SBD_DELAY_START</literal>. Cela permet d'éviter une situation où un nœud redémarre trop rapidement et rejoint le cluster avant que l'action d'isolation ne soit considérée comme terminée, ce qui peut provoquer un scénario de split-brain.
+          </para>
+        </callout>
+      </calloutlist>
+      <tip role="compact">
+        <para>
+          Vous ne devriez pas avoir besoin de modifier le <literal>allocate-timeout</literal> ou le <literal>loop-timeout</literal>.
+        </para>
+      </tip>
+      <para>
+        Le script ajuste automatiquement tous les autres délais d'attente associés dans le cluster, puis redémarre les services du cluster.
+      </para>
+    </step>
+    <xi:include href="../snippets/ha-maintenance-mode-off.xml"/>
+    <xi:include href="../snippets/ha-dlm-start.xml"/>
+    <step>
+      <para>
+        Lorsque vous modifiez un délai d'attente avec <command>crm sbd configure</command>, les délais d'attente d'isolation globaux sont également ajustés automatiquement. Les valeurs automatiques suffisent pour la plupart des cas d'utilisation, mais si vous devez les modifier, vous pouvez utiliser la commande <command>crm configure property</command> :
+      </para>
+<screen>&prompt.user;<command>sudo crm configure property fencing-timeout=<replaceable>INTEGER_IN_SECONDS</replaceable></command><co xml:id="co-fencing-timeout"/>
+&prompt.user;<command>sudo crm configure property fencing-watchdog-timeout=<replaceable>INTEGER_IN_SECONDS</replaceable></command><co xml:id="co-fencing-watchdog-timeout"/></screen>
+      <para>
+        Cette commande n'ajuste <emphasis>pas</emphasis> automatiquement les autres délais d'attente, et ces paramètres pourraient être écrasés si vous modifiez à nouveau la configuration &sbd;.
+      </para>
+      <calloutlist>
+        <callout arearefs="co-fencing-timeout">
+          <para>
+            Le <literal>fencing-timeout</literal> définit la durée d'attente pour que l'action d'isolation se termine.
+          </para>
+       </callout>
+       <callout arearefs="co-fencing-watchdog-timeout">
+          <para>
+            <emphasis>Utilisé uniquement pour le &sbd; sans disque.</emphasis> Le <literal>fencing-watchdog-timeout</literal> définit la durée d'attente pour que le watchdog isole le nœud.
+          </para>
+        </callout>
+      </calloutlist>
+    </step>
+    <step>
+      <para>
+        Vérifiez que les paramètres de délai d'attente ont été modifiés :
+      </para>
+<screen>&prompt.user;<command>sudo crm sbd configure show</command></screen>
+      <para>
+        Cette commande répertorie également les éventuels problèmes de configuration et vous indique comment les résoudre.
+      </para>
+    </step>
+  </procedure>
+
+  <para>
+    Si vous devez calculer manuellement des délais d'attente, vous pouvez utiliser ces formules de base pour la plupart des cas d'utilisation :
+  </para>
+  <variablelist xml:id="ha-sbd-calculating-timeouts">
+    <varlistentry>
+      <term>&sbd; basé sur disque</term>
+      <listitem>
+        <para>
+          <literal>msgwait-timeout >= (watchdog-timeout * 2)</literal>
+        </para>
+        <para>
+          <literal>fencing-timeout >= msgwait-timeout + 20%</literal>
+        </para>
+      </listitem>
+    </varlistentry>
+    <varlistentry>
+      <term>&sbd; sans disque</term>
+      <listitem>
+        <para>
+          <literal>fencing-watchdog-timeout >= (watchdog-timeout * 2)</literal>
+        </para>
+        <para>
+          <literal>fencing-timeout >= fencing-watchdog-timeout + 20%</literal>
+        </para>
+      </listitem>
+    </varlistentry>
+  </variablelist>
+  <para>
+    Pour plus d'informations, exécutez la commande <command>crm help TimeoutFormulas</command>.
+  </para>
+</topic>

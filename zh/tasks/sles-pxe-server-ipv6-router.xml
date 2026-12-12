@@ -1,0 +1,283 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-ipv6-router"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>配置 IPv6 路由器通告</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        本章介绍如何配置 IPv6 路由器通告 (RA) 功能，以便为 PXE 客户端提供充足的路由器通告。在 &productname; &productnumber; 安装过程中，IPv6 RA 可实现 IPv6 路由配置和有状态 DHCPv6 地址自动配置。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-ipv6-router-intro">
+    <title>IPv6 路由器通告在 PXE 引导中的作用</title>
+    <para>
+      IPv6 路由器通告（RA）会向 PXE 客户端提供网络配置信息，包括 IPv6 路由和 DHCPv6 地址自动配置设置。如果您的网络中尚无能够提供适当路由器通告的 IPv6 路由器，本节将介绍如何配置 PXE 服务器以提供这些通告：通往网络的 IPv6 路由和默认路由，以及使用 <literal>AdvManagedFlag on</literal> 进行的有状态 DHCPv6 地址自动配置。
+    </para>
+  </section>
+  <section xml:id="sles-pxe-server-ipv6-router-reqs">
+    <title>配置 IPv6 路由器通告的要求</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          已安装 <package>radvd</package> 软件包。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          服务器接口已完成 IPv6 网络配置。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          具备配置路由器通告服务的管理员权限。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-ipv6-router-setup">
+    <title>配置 <systemitem>radvd</systemitem> 以支持 IPv6 路由器通告</title>
+    <para>
+      <systemitem>radvd</systemitem> 服务通过 <filename>/etc/radvd.conf</filename> 中定义的配置提供 IPv6 路由器通告功能。
+    </para>
+    <procedure xml:id="proc-configure-radvd">
+      <title>设置 <systemitem>radvd</systemitem> IPv6 路由器通告</title>
+      <step>
+        <para>
+          配置 <systemitem>radvd</systemitem> 服务：
+        </para>
+<screen>&prompt.sudo;<command>cat > /etc/radvd.conf &lt;&lt; 'EOF'</command>
+interface eno1
+{
+    # radvd options
+    IgnoreIfMissing on;                 # Do not fail and exit when interface is missed
+    AdvSendAdvert on;                   # Sending RAs on the interface is not disabled
+
+    # Configuration settings
+
+    AdvManagedFlag on;                  # Request IPv6 address and dns options via DHCPv6
+    AdvOtherConfigFlag off;             # Request only dns info via DHCPv6, IP via SLAAC
+
+    AdvDefaultLifetime 1800;            # Add default route via this router for 1800sec
+
+    prefix 2001:db8:0:1::/64            # Add direct route for this local network/prefix
+    {
+        AdvAutonomous           off;    # Assign IPv6 address via SLAAC
+        AdvValidLifetime        7200;
+        AdvPreferredLifetime    3600;
+    };
+};
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          启用并启动 <systemitem>radvd</systemitem> 服务：
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable --now radvd</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-ipv6-router-verify">
+    <title>验证 IPv6 路由器通告</title>
+    <para>
+      测试 IPv6 RA 功能，确保其配置正确且运行正常。
+    </para>
+    <procedure xml:id="proc-verify-radvd">
+      <title>测试 IPv6 路由器通告</title>
+      <step>
+        <para>
+          检查 <systemitem>radvd</systemitem> 服务状态：
+        </para>
+<screen>&prompt.user;<command>systemctl status radvd</command></screen>
+      </step>
+      <step>
+        <para>
+          使用 <command>radvdump</command> 查看并验证 IPv6 RA 设置：
+        </para>
+<screen>&prompt.user;<command>radvdump</command></screen>
+        <para>
+          <command>radvdump</command> 实用程序会显示 IPv6 路由器每隔几分钟发送的 IPv6 RA 设置。
+        </para>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-ipv6-router-forwarding">
+    <title>为路由器功能配置 IP 转发</title>
+    <para>
+      如果 PXE 服务器同时作为路由器，则必须启用 IP 转发以使其具备路由器功能。
+    </para>
+    <procedure xml:id="proc-enable-ip-forwarding">
+      <title>在 PXE 服务器上启用 IP 转发</title>
+      <step>
+        <para>
+          创建网络配置文件：
+        </para>
+<screen>&prompt.sudo;<command>cat > /etc/sysctl.d/90-network.conf &lt;&lt; 'EOF'</command>
+# This machine is a router
+net.ipv4.conf.all.forwarding = 1
+net.ipv6.conf.all.forwarding = 1
+
+# Accept host autoconf on the router's uplink interface
+net.ipv6.conf.<replaceable>UPLINK</replaceable>.accept_ra = 2
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          应用网络配置设置：
+        </para>
+<screen>&prompt.sudo;<command>sysctl -p /etc/sysctl.d/90-network.conf</command></screen>
+      </step>
+    </procedure>
+    <note>
+      <title>路由器配置注意事项</title>
+      <para>
+        默认情况下，路由器不会处理用于主机自动配置的 IPv6 RA。要在路由器的上行接口上接受 IPv6 RA，需要 <literal>accept_ra = 2</literal> sysctl 设置；将 <replaceable>UPLINK</replaceable> 替换为该接口的名称。有关路由器配置的更多详细信息（包括防火墙调整和其他必要步骤），请参见《管理指南》中的“网络配置”章节。
+      </para>
+    </note>
+  </section>
+  <section xml:id="sles-pxe-server-ipv6-router-troubleshooting">
+    <title>排查 IPv6 路由器通告问题</title>
+    <para>
+      本节介绍了为 PXE 环境配置 IPv6 路由器通告时常见的问题。
+    </para>
+    <section xml:id="sles-pxe-server-ipv6-troubleshoot-service">
+      <title><systemitem>radvd</systemitem> 服务问题</title>
+      <para>
+        <systemitem>radvd</systemitem> 服务可能会因配置错误或接口问题而无法启动。
+      </para>
+      <procedure xml:id="proc-debug-radvd-service">
+        <title>解决 <systemitem>radvd</systemitem> 服务问题</title>
+        <step>
+          <para>
+            检查 <systemitem>radvd</systemitem> 服务状态和日志：
+          </para>
+<screen>&prompt.user;<command>systemctl status radvd</command></screen>
+        </step>
+        <step>
+          <para>
+            查看详细服务日志：
+          </para>
+<screen>&prompt.user;<command>journalctl -u radvd -f</command></screen>
+        </step>
+        <step>
+          <para>
+            测试 <systemitem>radvd</systemitem> 配置语法：
+          </para>
+<screen>&prompt.sudo;<command>radvd -C /etc/radvd.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            检查指定接口是否存在：
+          </para>
+<screen>&prompt.user;<command>ip link show eno1</command></screen>
+        </step>
+        <step>
+          <para>
+            修复配置后重启服务：
+          </para>
+<screen>&prompt.sudo;<command>systemctl restart radvd</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-ipv6-troubleshoot-forwarding">
+      <title>IP 转发配置问题</title>
+      <para>
+        不正确的 IP 转发设置会导致路由器功能无法正常工作。
+      </para>
+      <procedure xml:id="proc-debug-ip-forwarding">
+        <title>诊断 IP 转发问题</title>
+        <step>
+          <para>
+            检查当前 IP 转发状态：
+          </para>
+<screen>&prompt.user;<command>sysctl net.ipv4.conf.all.forwarding</command></screen>
+        </step>
+        <step>
+          <para>
+            检查 IPv6 转发状态：
+          </para>
+<screen>&prompt.user;<command>sysctl net.ipv6.conf.all.forwarding</command></screen>
+        </step>
+        <step>
+          <para>
+            验证 sysctl 配置文件：
+          </para>
+<screen>&prompt.user;<command>cat /etc/sysctl.d/90-network.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            如果值不正确，则应用配置：
+          </para>
+<screen>&prompt.sudo;<command>sysctl -p /etc/sysctl.d/90-network.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            检查上行接口上的 <literal>accept_ra</literal> 设置（将 <replaceable>UPLINK</replaceable> 替换为其名称）：
+          </para>
+<screen>&prompt.user;<command>sysctl net.ipv6.conf.<replaceable>UPLINK</replaceable>.accept_ra</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-ipv6-troubleshoot-ra">
+      <title>路由器通告接收问题</title>
+      <para>
+        客户端可能无法正确接收或处理 IPv6 路由器通告。
+      </para>
+      <procedure xml:id="proc-debug-ra-reception">
+        <title>排查 RA 接收问题</title>
+        <step>
+          <para>
+            使用 <command>radvdump</command> 监控路由器通告：
+          </para>
+<screen>&prompt.user;<command>radvdump -d</command></screen>
+        </step>
+        <step>
+          <para>
+            检查客户端上的 IPv6 接口配置：
+          </para>
+<screen>&prompt.user;<command>ip -6 addr show</command></screen>
+        </step>
+        <step>
+          <para>
+            验证客户端上的 IPv6 路由表：
+          </para>
+<screen>&prompt.user;<command>ip -6 route show</command></screen>
+        </step>
+        <step>
+          <para>
+            测试与路由器的 IPv6 连接：
+          </para>
+<screen>&prompt.user;<command>ping6 2001:db8:0:1::1</command></screen>
+        </step>
+        <step>
+          <para>
+            检查防火墙的 ICMPv6 规则：
+          </para>
+<screen>&prompt.user;<command>firewall-cmd --list-protocols | grep ipv6-icmp</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+  <section xml:id="sles-pxe-server-ipv6-router-next-steps">
+    <title>后续步骤</title>
+    <para>
+      IPv6 路由器通告现已配置完成，可为 PXE 客户端提供在基于网络的安装过程中获取 DHCPv6 配置并建立 IPv6 连接所需的网络信息。
+    </para>
+  </section>
+</topic>

@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/rmt_install.xml -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="rmt-configuring-with-ansible"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>使用 &ansible; 配置 &rmt;</title>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <abstract>
+         <para>
+          按以下过程所述使用 &ansible; 配置 &rmt;。<package>ansible-rmt-server</package> 软件包提供了用于自动化 &rmt; 配置的预构建 playbook 和角色。
+        </para>
+        </abstract>
+  </info>
+
+ <procedure>
+  <step>
+<para>
+安装 <package>ansible-rmt-server</package> 软件包：
+</para>
+<stepalternatives>
+<step>
+<para>
+在可变系统上：
+</para>
+<screen>&prompt.root;<command>zypper in ansible-rmt-server</command></screen>
+</step>
+<step os="sles">
+<para>
+在不可变系统上，还要安装 playbook 所需的软件包，然后重启系统以切换到新的快照。如果您跳过这些软件包，playbook 会将它们安装到一个在下次重启前不会激活的新快照中，因此 playbook 要启动的服务将不可用。
+</para>
+<screen>&prompt.root;<command>transactional-update pkg install ansible-rmt-server mariadb nginx python3-PyMySQL</command>
+&prompt.root;<command>reboot</command></screen>
+</step>
+</stepalternatives>
+</step>
+    <step>
+      <para>
+        导航到 &ansible; 配置目录：
+      </para>
+<screen>&prompt.root;<command>cd /usr/share/ansible/rmt</command></screen>
+    </step>
+
+    <step>
+      <para>
+       基于提供的示例创建配置文件：
+      </para>
+<stepalternatives>
+<step>
+<para>
+在可变系统上，创建 <filename>group_vars/all.yml</filename>：
+</para>
+<screen>&prompt.root;<command>cp group_vars/all.yml.example group_vars/all.yml</command></screen>
+</step>
+<step os="sles">
+<para>
+在不可变系统上，<filename>/usr</filename> 是只读的。在可写位置（例如 <filename>/root/rmt-vars.yml</filename>）创建配置文件，并使其仅可由 &rootuser; 读取，因为它包含身份凭证：
+</para>
+<screen>&prompt.root;<command>install -m 600 group_vars/all.yml.example /root/rmt-vars.yml</command></screen>
+</step>
+</stepalternatives>
+</step>
+
+    <step>
+      <para>
+编辑配置文件并配置以下变量：
+      </para>
+      <variablelist>
+        <varlistentry>
+          <term><literal>rmt_db_username</literal></term>
+          <listitem>
+            <para>
+              &rmt; 的数据库用户名（默认：<literal>rmt</literal>）
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><literal>rmt_db_password</literal></term>
+          <listitem>
+            <para>
+              &rmt; 数据库用户的安全口令
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><literal>RMT_ORGANIZATION_USERNAME</literal></term>
+          <listitem>
+            <para>
+              您的 &scc; 组织身份凭证。要检索您的身份凭证，请登录 <link xlink:href="https://scc.suse.com/">Mirroring credentials</link>。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><literal>RMT_ORGANIZATION_PASSWORD</literal></term>
+          <listitem>
+            <para>
+              您的 &scc; 组织口令
+            </para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+
+      <para>
+        配置示例：
+      </para>
+<screen>---
+rmt_db_username: rmt
+rmt_db_password: "your_secure_password"
+
+rmt:
+  RMT_ORGANIZATION_USERNAME: "your_scc_username"
+  RMT_ORGANIZATION_PASSWORD: "your_scc_password"</screen>
+    </step>
+
+    <step>
+      <para>
+        运行 &ansible; playbook 以配置 &rmt;：
+      </para>
+<para os="sles">
+在不可变系统上，将您在 <filename>/root</filename> 中创建的配置文件作为额外变量传递：</para>
+<screen os="sles">&prompt.root;<command>ansible-playbook site.yml -e @/root/rmt-vars.yml</command></screen>
+      <para>
+        该 playbook 执行以下任务：
+      </para>
+      <itemizedlist>
+        <listitem>
+          <para>安装所需的依赖项（MariaDB、nginx、Python 模块）</para>
+        </listitem>
+        <listitem>
+          <para>配置并启动 MariaDB 数据库服务</para>
+        </listitem>
+        <listitem>
+          <para>创建 &rmt; 数据库和数据库用户</para>
+        </listitem>
+        <listitem>
+          <para>为 HTTPS 生成 SSL 证书</para>
+        </listitem>
+        <listitem>
+          <para>配置 nginx 虚拟主机</para>
+        </listitem>
+        <listitem>
+          <para>创建 <filename>/etc/rmt.conf</filename> 配置文件</para>
+        </listitem>
+        <listitem>
+          <para>运行数据库迁移</para>
+        </listitem>
+        <listitem>
+          <para>启动并启用 &rmt; 服务器服务</para>
+        </listitem>
+      </itemizedlist>
+    </step>
+
+    <step>
+      <para>
+        在 &selnx; 处于强制模式的系统上，允许 nginx 连接到 &rmt; 后端服务：
+      </para>
+<screen>&prompt.root;<command>setsebool -P httpd_can_network_connect 1</command></screen>
+    </step>
+
+    <step>
+      <para>
+        通过检查 API 健康状态来验证安装：
+      </para>
+<screen>&prompt.root;<command>curl -s http://localhost/api/health/status</command>
+{"state":"online"}</screen>
+    </step>
+  </procedure>
+
+  <tip>
+    <title>SSL 证书位置</title>
+    <para>
+      &ansible; playbook 在以下位置生成 SSL 证书：
+    </para>
+<variablelist>
+<varlistentry>
+<term>CA 证书</term>
+<listitem><para> <filename>/etc/rmt/ssl/rmt-ca.crt</filename></para></listitem>
+</varlistentry>
+<varlistentry>
+  <term>CA 私用密钥</term>
+  <listitem><para> <filename>/etc/rmt/ssl/rmt-ca.key</filename></para></listitem>
+  </varlistentry>
+  <varlistentry>
+    <term>服务器证书</term>
+    <listitem><para> <filename>/etc/rmt/ssl/rmt-server.crt</filename></para></listitem>
+    </varlistentry>
+    <varlistentry>
+      <term>服务器私钥</term>
+      <listitem><para> <filename>/etc/rmt/ssl/rmt-server.key</filename></para></listitem>
+      </varlistentry>
+</variablelist>
+</tip>
+</topic>

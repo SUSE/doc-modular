@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<!-- partially refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_storage_protection.xml -->
+
+<topic xml:id="ha-sbd-changing-timeout-settings"
+ role="task" xml:lang="pt-br"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Alterando as configurações de tempo limite do &sbd;</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        O &sbd; depende de várias configurações de tempo limite diferentes para gerenciar o fencing de nós. Ao configurar o &sbd; usando o &crmshell;, esses tempos limite são calculados e ajustados automaticamente. Os valores automáticos são suficientes para a maioria dos casos de uso, mas se você precisar alterá-los, poderá usar o comando <command>crm sbd configure</command>.
+    </para>
+    </abstract>
+  </info>
+
+  <xi:include href="../snippets/ha-cluster-restart-warning.xml"/>
+  <xi:include href="../snippets/ha-dlm-warning.xml"/>
+
+  <itemizedlist>
+    <title>Pré-requisitos</title>
+    <listitem>
+      <para>
+        &sbd; já está configurado e em execução.
+      </para>
+    </listitem>
+  </itemizedlist>
+  <para>
+    Execute este procedimento apenas em um nó no cluster:
+  </para>
+<procedure>
+    <step>
+      <para>
+        Faça login como usuário &rootuser; ou como usuário com privilégios de <command>sudo</command>.
+      </para>
+    </step>
+    <step>
+      <para>
+        Verifique se há recursos em execução:
+      </para>
+<screen>&prompt.user;<command>sudo crm status</command></screen>
+    </step>
+    <xi:include href="../snippets/ha-dlm-stop.xml"/>
+    <xi:include href="../snippets/ha-maintenance-mode-on.xml"/>
+    <step>
+      <para>
+        Verifique as configurações atuais de tempo limite:
+      </para>
+<screen>&prompt.user;<command>sudo crm sbd configure show</command></screen>
+    </step>
+    <step>
+      <para>
+        Altere um ou ambos os seguintes valores de tempo limite conforme necessário:
+      </para>
+<screen>&prompt.user;<command>sudo crm sbd configure \</command>
+  <command>watchdog-timeout=<replaceable>INTEGER_IN_SECONDS</replaceable> \</command><co xml:id="co-sbd-watchdog-timeout"/>
+  <command>msgwait-timeout=<replaceable>INTEGER_IN_SECONDS</replaceable> \</command><co xml:id="co-sbd-msgwait-timeout"/></screen>
+      <para>
+        Se você alterar um tempo limite, o outro tempo limite será ajustado automaticamente para que o <literal>msgwait-timeout</literal> seja o dobro do <literal>watchdog-timeout</literal>. Você só precisa alterar ambos os tempos limite manualmente se quiser que o <literal>msgwait-timeout</literal> seja <emphasis>mais</emphasis> que o dobro do <literal>watchdog-timeout</literal>. Se você tentar fazer com que o <literal>msgwait-timeout</literal> seja <emphasis>menor</emphasis> que o dobro do <literal>watchdog-timeout</literal>, o comando falhará com um aviso.
+      </para>
+      <calloutlist>
+        <callout arearefs="co-sbd-watchdog-timeout">
+          <para>
+            O <literal>watchdog-timeout</literal> define por quanto tempo o watchdog aguarda uma resposta do &sbd; antes de fazer o fencing do nó. O &sbd; sem disco lê esse tempo limite do <filename>/etc/sysconfig/sbd</filename>, mas o &sbd; baseado em disco o lê dos metadados do dispositivo, o que tem precedência sobre as configurações no <filename>/etc/sysconfig/sbd</filename>.
+          </para>
+          <para>
+            Para &sbd; baseado em disco em uma configuração de múltiplos caminhos, esse tempo limite deve ser maior que o <literal>max_polling_interval</literal> no <filename>/etc/multipath.conf</filename>, para permitir tempo suficiente para detectar uma falha de caminho e alternar para o próximo caminho.
+         </para>
+        </callout>
+        <callout arearefs="co-sbd-msgwait-timeout">
+          <para>
+            <emphasis>Usado apenas para &sbd; baseado em disco.</emphasis> Após o <literal>msgwait-timeout</literal> ser atingido, o &sbd; assume que uma mensagem gravada no slot do nó no dispositivo &sbd; foi entregue com sucesso. O tempo limite deve ser longo o suficiente para que o nó detecte que precisa realizar o próprio fencing.
+          </para>
+          <para>
+            Ao aumentar esse tempo limite, o script também ajusta automaticamente a configuração <literal>SBD_DELAY_START</literal>. Isso ajuda a evitar uma situação em que um nó reinicia muito rapidamente e volta a participar do cluster antes que a ação de fencing seja considerada concluída, o que pode causar um cenário de split-brain.
+          </para>
+        </callout>
+      </calloutlist>
+      <tip role="compact">
+        <para>
+          Você não deve precisar alterar o <literal>allocate-timeout</literal> nem o <literal>loop-timeout</literal>.
+        </para>
+      </tip>
+      <para>
+        O script ajusta automaticamente quaisquer outros tempos limite relacionados no cluster e, em seguida, reinicia os serviços do cluster.
+      </para>
+    </step>
+    <xi:include href="../snippets/ha-maintenance-mode-off.xml"/>
+    <xi:include href="../snippets/ha-dlm-start.xml"/>
+    <step>
+      <para>
+        Ao alterar um tempo limite com o <command>crm sbd configure</command>, os tempos limite globais de fencing também são ajustados automaticamente. Os valores automáticos são suficientes para a maioria dos casos de uso, mas se você precisar alterá-los, poderá usar o comando <command>crm configure property</command>:
+      </para>
+<screen>&prompt.user;<command>sudo crm configure property fencing-timeout=<replaceable>INTEGER_IN_SECONDS</replaceable></command><co xml:id="co-fencing-timeout"/>
+&prompt.user;<command>sudo crm configure property fencing-watchdog-timeout=<replaceable>INTEGER_IN_SECONDS</replaceable></command><co xml:id="co-fencing-watchdog-timeout"/></screen>
+      <para>
+        Este comando <emphasis>não</emphasis> ajusta automaticamente nenhum outro tempo limite, e essas configurações podem ser substituídas se você alterar a configuração &sbd; novamente.
+      </para>
+      <calloutlist>
+        <callout arearefs="co-fencing-timeout">
+          <para>
+            O <literal>fencing-timeout</literal> define quanto tempo aguardar para a ação de fencing ser concluída.
+          </para>
+       </callout>
+       <callout arearefs="co-fencing-watchdog-timeout">
+          <para>
+            <emphasis>Usado apenas para &sbd; sem disco.</emphasis> O <literal>fencing-watchdog-timeout</literal> define quanto tempo aguardar para o watchdog realizar o fencing do nó.
+          </para>
+        </callout>
+      </calloutlist>
+    </step>
+    <step>
+      <para>
+        Confirme se as configurações de tempo limite foram alteradas:
+      </para>
+<screen>&prompt.user;<command>sudo crm sbd configure show</command></screen>
+      <para>
+        Este comando também lista quaisquer problemas de configuração e informa como corrigi-los.
+      </para>
+    </step>
+  </procedure>
+
+  <para>
+    Se você precisar calcular manualmente quaisquer tempos limite, poderá usar estas fórmulas básicas para a maioria dos casos de uso:
+  </para>
+  <variablelist xml:id="ha-sbd-calculating-timeouts">
+    <varlistentry>
+      <term>&sbd; baseado em disco</term>
+      <listitem>
+        <para>
+          <literal>msgwait-timeout >= (watchdog-timeout * 2)</literal>
+        </para>
+        <para>
+          <literal>fencing-timeout >= msgwait-timeout + 20%</literal>
+        </para>
+      </listitem>
+    </varlistentry>
+    <varlistentry>
+      <term>&sbd; sem disco</term>
+      <listitem>
+        <para>
+          <literal>fencing-watchdog-timeout >= (watchdog-timeout * 2)</literal>
+        </para>
+        <para>
+          <literal>fencing-timeout >= fencing-watchdog-timeout + 20%</literal>
+        </para>
+      </listitem>
+    </varlistentry>
+  </variablelist>
+  <para>
+    Para obter mais informações, execute o comando <command>crm help TimeoutFormulas</command>.
+  </para>
+</topic>

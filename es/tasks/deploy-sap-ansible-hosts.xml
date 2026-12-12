@@ -1,0 +1,245 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="deploy-sap-ansible-hosts"
+ role="task" xml:lang="es-es"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Despliegue de un sistema &sap; ECC en un entorno aislado sobre un sistema &hana; en hosts existentes</title>
+    <!-- can be changed via merge in the assembly -->
+    <!--add author's email address-->
+    <meta name="maintainer" content="amrita.sakthivel" its:translate="no"/>
+    <abstract>
+  <para>Este es un procedimiento detallado paso a paso para desplegar un sistema &sap; ECC en un entorno aislado que no es de producción sobre un sistema &hana; en hosts existentes. El paquete <literal>ansible-sap-playbooks</literal> se utiliza para automatizar el aprovisionamiento de la infraestructura y la instalación del software SAP, lo que da como resultado un entorno compacto de un solo nodo adecuado para desarrollo, pruebas o formación.
+  </para>
+    </abstract>
+  </info>
+  <para>Este procedimiento está destinado a administradores de sistemas, ingenieros de DevOps y consultores de SAP Basis que tengan conocimientos prácticos de AWS, Ansible y principios de &sap;.
+  </para>
+  <para>Con este procedimiento, puede:</para>
+<itemizedlist>
+  <listitem><para>Preparar el nodo de control y los hosts existentes.</para></listitem>
+  <listitem><para>Configurar las variables de Ansible para el despliegue del entorno aislado.</para></listitem>
+  <listitem><para>Ejecutar un único playbook para aprovisionar y configurar todo el sistema &sap;.</para></listitem>
+  <listitem><para>Conseguir un sistema totalmente funcional listo para las actividades posteriores a la instalación.</para></listitem>
+   </itemizedlist>
+   <para> El sistema &sap; ECC resultante consta de un único servidor con los siguientes componentes:</para>
+  <itemizedlist>
+    <listitem><para>Una base de datos &hana;</para></listitem>
+    <listitem><para>Un &sap; ABAP SAP Central Services (ASCS)</para></listitem>
+    <listitem><para>Un servidor de aplicaciones principal (PAS)</para></listitem>
+       </itemizedlist>
+
+  <procedure>
+    <title>Despliegue en hosts existentes</title>
+        <para>Este procedimiento asume que dispone de un servidor existente o una máquina virtual en la que instalará el sistema &sap; ECC en un entorno aislado. Es imprescindible que proporcione este host y se asegure de que esté listo para la automatización con Ansible. Es un requisito establecer una conexión SSH segura y sin contraseña desde su nodo de control de Ansible al host de destino.</para>
+ <step><para>Crear un archivo de inventario de Ansible.</para>
+<substeps>
+<step><para>Ansible necesita saber a qué host o hosts dirigirse. Copie el inventario predefinido <literal>/usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_ecc_hana_sandbox/optional/ansible_inventory_noninteractive.yml</literal> a su directorio de trabajo <literal>/playbooks/E01/</literal>.
+</para>
+</step>
+<step><para>Actualice el archivo con los detalles de conexión de sus hosts. Por ejemplo:</para>
+<screen>
+  ---
+
+  hana_primary:
+    hosts:
+      sap-s4hana:
+        ansible_host: 192.168.1.100
+        ansible_port: 22
+        ansible_user: root
+        ansible_ssh_private_key_file: "/playbook/E01/hosts_rsa"
+</screen>
+<note><para>Este nombre de grupo se utiliza en el playbook de ejemplo y cambiarle el nombre requeriría personalizar el playbook para modificar todas las entradas <literal>hosts:</literal>.</para></note>
+</step>
+</substeps>
+</step>
+<step><para>Configurar la autenticación SSH sin contraseña.</para>
+<para>Para la automatización, el nodo de control de Ansible debe poder conectarse al host de destino como &rootuser; sin que se solicite una contraseña. Esto se consigue utilizando claves SSH.</para>
+<note><para>Por simplicidad, este procedimiento utiliza el inicio de sesión como &rootuser;, lo cual es aceptable para un entorno aislado temporal. Para los sistemas de producción, utilizar un usuario dedicado que no sea el usuario raíz es la práctica de seguridad recomendada.
+</para></note>
+<substeps>
+<step><para>Genere una clave SSH si no tiene ninguna. Pulse <keycap>Enter</keycap> para aceptar la ubicación predeterminada y deje la frase de contraseña vacía para el acceso sin contraseña. </para>
+<screen>&prompt.root; ssh-keygen -t rsa</screen>
+</step>
+<step><para>Copie la clave pública SSH en el host de destino. La forma más sencilla de copiar su clave pública en el archivo <literal>authorized_keys</literal> del host de destino es utilizar la utilidad <literal>ssh-copy-id</literal>. Este comando le solicita la contraseña de <literal>root</literal> del host de destino una última vez.</para>
+<screen>&prompt.root; ssh-copy-id root@192.168.1.100</screen>
+</step>
+</substeps>
+</step>
+<step><para>Verifique que Ansible pueda conectarse correctamente al host de destino y recopilar datos del mismo.</para>
+<screen>&prompt.sudo; ansible -i ansible_inventory_noninteractive.yml all -m ping</screen>
+<para>Una prueba de conexión correcta muestra una respuesta de ping-pong.</para>
+<screen>
+  192.168.1.100 | SUCCESS => {
+    "ansible_facts": {
+        "discovered_interpreter_python": "/usr/bin/python3.13"
+    },
+    "changed": false,
+    "ping": "pong"
+}
+</screen>
+</step>
+        <step><para>Prepare el nodo de control.</para>
+       <substeps>
+        <step>
+       <para>Instale el patrón <literal>sles_sap_automation</literal>, que contiene todos los paquetes recomendados para la automatización.</para>
+       <screen>&prompt.sudo; <command>zypper install --type pattern sles_sap_automation</command></screen>
+        </step>
+       <step>
+      <para>Verifique que el patrón y todos los paquetes estén instalados. </para>
+      <screen>&prompt.sudo; <command>zypper info --type pattern sles_sap_automation</command>
+
+        Refreshing service 'SUSE_Linux_Enterprise_Server_for_SAP_Applications_x86_64'.
+        Retrieving repository 'SLE-Product-SLES_SAP-16.0' metadata .........................................................................[done]
+        Building repository 'SLE-Product-SLES_SAP-16.0' cache ..............................................................................[done]
+        Loading repository data...
+        Reading installed packages...
+
+
+        Information for pattern sles_sap_automation:
+        --------------------------------------------
+        Repository      : SLE-Product-SLES_SAP-16.0
+        Name            : sles_sap_automation
+        Version         : 16.0-160000.2.2
+        Arch            : x86_64
+        Vendor          : SUSE LLC &lt;https://www.suse.com/>
+        Installed       : Yes
+        Visible to User : Yes
+        Summary         : automation deployment
+        Description     :
+            ansible playbooks and roles
+        Contents        :
+            S  | Name                         | Type    | Dependency
+            ---+------------------------------+---------+-----------
+            i  | ansible                      | package | Required
+            i  | ansible-linux-system-roles   | package | Required
+            i  | ansible-sap-infrastructure   | package | Required
+            i  | ansible-sap-install          | package | Required
+            i  | ansible-sap-operations       | package | Required
+            i  | ansible-sap-playbooks        | package | Required
+            i+ | patterns-sap-automation      | package | Required
+            i+ | patterns-sap-base_sap_server | package | Required</screen>
+      </step>
+    </substeps>
+  </step>
+         <step>
+    <para>Los playbooks de Ansible están instalados en <literal>/usr/share/ansible/playbooks</literal>. Para evitar que los cambios se sobrescriban con futuras actualizaciones de paquetes, estos archivos no deben modificarse directamente. Para este procedimiento:</para>
+     <substeps>
+     <step><para>Utilice el directorio de escenarios <literal> /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_ecc_hana_sandbox</literal>. </para></step>
+     <step><para>Por simplicidad, este procedimiento almacena todas las personalizaciones en el directorio <literal>/playbooks</literal>. Concretamente, utilizaremos <literal> /playbooks/E01</literal> como el directorio dedicado para nuestro sistema.</para></step>
+     <step><para>Defina las variables mínimas requeridas y deje las predefinidas en su lugar para una configuración simplificada. </para>
+      <important><para>Los playbooks de Ansible para &sap; están diseñados para omitir el aprovisionamiento cuando se utilizan hosts existentes, pero el resto de las tareas se conservan. Esto significa que habrá algunas variables que forman parte del aprovisionamiento, pero que pueden utilizarse incluso para hosts existentes. Por ejemplo, el diccionario <literal>sap_vm_provision_existing_hosts_host_specifications_dictionary</literal> no aprovisionará nueva infraestructura, pero se utilizará para configurar el almacenamiento si está definido.</para>
+    </important></step></substeps>
+    </step>
+    <step>
+      <para>Puede cifrar variables para los playbooks de diferentes maneras para garantizar el cumplimiento de los requisitos de seguridad.</para>
+       <substeps>
+       <step><para>Cifre todas las variables en el escenario. </para></step>
+       <step><para>Divida las variables para su reutilización y cifre solo lo que sea necesario. Por ejemplo:</para>
+      <itemizedlist>
+        <listitem><para>Credenciales de la nube e información cifradas en Ansible vault.</para></listitem>
+        <listitem><para>Contraseñas del escenario cifradas en Ansible vault.</para></listitem>
+        <listitem><para>Variables del escenario no sensibles sin utilizar Ansible vault.</para></listitem>
+      </itemizedlist>
+      <para>En este procedimiento, utilizamos una variante simplificada para cifrar archivos completos.</para>
+      </step>
+        </substeps>
+      </step>
+    <step><para>Copie los archivos de variables desde el origen. Dado que utilizamos hosts existentes, solo se requieren dos archivos de variables:</para>
+    <itemizedlist><listitem><para><literal>ansible_extravars.yml</literal> contiene variables específicas del escenario.</para></listitem>
+      <listitem><para><literal>optional/ansible_extravars_existing_hosts.yml</literal> contiene variables específicas de la plataforma.</para></listitem>
+    </itemizedlist>
+    <screen>cp /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_ecc_hana_sandbox/ansible_extravars.yml /playbooks/E01/
+    </screen>
+    <screen>cp /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_ecc_hana_sandbox/optional/ansible_extravars_existing_hosts.yml /playbooks/E01/</screen>
+    </step>
+    <step><para>Actualice el archivo de variables <literal>ansible_extravars.yml</literal>.</para>
+    <substeps>
+      <step><para>es el método de aprovisionamiento.</para>
+     <screen>sap_vm_provision_iac_type: "ansible"</screen>
+     </step>
+    <step><para>La siguiente variable selecciona la topología deseada del diccionario <literal>sap_vm_provision_existing_hosts_host_specifications_dictionary</literal>.</para>
+    <itemizedlist>
+     <listitem><para>Predefinido con las instancias mínimas recomendadas para alojar un sistema &sap;.</para></listitem>
+     <listitem><para>Personalizable, ya que puede editar una entrada existente o definir un plan nuevo.</para></listitem>
+    </itemizedlist>
+      <screen>sap_vm_provision_host_specification_plan: "xsmall_256gb"</screen>
+       </step>
+     <step><para>El valor de la variable <literal>sap_software_product</literal> es la clave predefinida en el diccionario <literal> sap_software_install_dictionary</literal>. Este diccionario sigue las mismas reglas que el anterior. Puede editar una entrada existente o crear una nueva.</para>
+    <screen>sap_software_product: "sap_ecc6_ehp8_hana_sandbox"</screen>
+    <screen>sap_install_media_detect_source_directory: "/software"</screen>
+    <important><para>La ejecución predeterminada ignora la lista de archivos de medios &sap; en el diccionario <literal>sap_software_install_dictionary</literal> porque el paquete opcional <literal>ansible-sap-launchpad</literal> no está presente. Este paquete está disponible en Package Hub y le permite descargar SAP Media Software si dispone de credenciales de S-User válidas con la autorización de descarga adecuada.</para>
+      <para>Si este paquete no está instalado, el playbook espera que tenga todos los archivos necesarios presentes en la ruta definida en el directorio <literal>sap_install_media_detect_source_directory</literal>. Las variables utilizadas por el rol <literal>sap_launchpad</literal> son <literal>sap_id_user</literal> y <literal>sap_id_user_password</literal>.</para></important>
+      </step>
+      </substeps>
+    </step>
+      <step>
+      <para>Las variables de contraseña se simplifican y utilizan la contraseña maestra. Este procedimiento no incluye contraseñas en texto plano, por lo que debe definirlas al actualizar los archivos de variables.</para>
+    <screen>sap_hana_install_use_master_password: "y"  # Use a master password for SAP HANA installation (y/n) (String).</screen>
+    <screen>sap_hana_install_master_password: ''  # The master password for SAP HANA (String).</screen>
+    <screen>sap_swpm_master_password: ''  # Master password for the SAP system (String).</screen>
+     <screen>sap_swpm_ddic_000_password: '' # Password for the DDIC user in client 000 (String).</screen>
+     <screen>sap_swpm_db_schema_abap_password: ''  # Password for the ABAP schema user (String).</screen>
+    <screen>sap_swpm_db_sidadm_password: ''  # Password for the "sid" adm user in the database (String).</screen>
+    <screen>sap_swpm_db_system_password: ''  # Password for the SYSTEM user in the SAP HANA database (String).</screen>
+    <screen>sap_swpm_db_systemdb_password: ''  # Password for the SYSTEM user in the SAP HANA system database (String).</screen>
+    </step>
+    <step><para>Actualice el archivo de variables <literal> ansible_extravars_existing_hosts.ym</literal>.</para>
+    <substeps>
+      <step>
+        <para>Las variables para conectar a hosts existentes.</para>
+<screen># Path to target host's SSH private key on the execution node (String).
+# This SSH key has to be added to authorized_keys on managed node.
+sap_vm_provision_ssh_host_private_key_file_path: "ENTER_STRING_VALUE_HERE"</screen>
+         <important><para>Los playbooks de Ansible para &sap; utilizan el dato de Ansible <literal>ansible_domain</literal>, que requiere una configuración <literal>/etc/hosts</literal> válida con un nombre de dominio completo en sus hosts existentes para obtener el nombre de dominio.</para></important>
+        </step>
+       </substeps>
+    </step>
+      <step><para>Cifre los archivos con Ansible vault. Los archivos pueden cifrarse mediante una solicitud interactiva o con un archivo de contraseña. Esto es más sencillo en entornos más grandes para su reutilización.</para>
+    <para>Cifrado mediante una solicitud interactiva:</para>
+    <screen>&prompt.sudo;<command>ansible-vault encrypt ansible_extravars.yml ansible_extravars_existing_hosts.yml</command></screen>
+    <para>Cifrado con un archivo de contraseña, lo que requiere los permisos y la protección adecuados para cumplir los requisitos de seguridad:</para>
+    <screen>&prompt.sudo;<command>ansible-vault encrypt --vault-password-file password.key ansible_extravars.yml ansible_extravars_existing_hosts.yml</command></screen>
+    </step>
+    <step><para>Utilice el playbook directamente desde <literal>usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_ecc_hana_sandbox</literal> sin editarlo. Si necesita ajustar el playbook, le recomendamos copiarlo fuera del directorio del paquete. Ejecute el playbook de Ansible con el archivo de clave de Ansible vault.</para>
+
+    <screen>&prompt.sudo;<command> ansible-playbook /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_ecc_hana_sandbox/ansible_playbook.yml \
+        --extra-vars "@./ansible_extravars.yml" \
+        --extra-vars "@./ansible_extravars_existing_hosts.yml" \
+        --vault-password-file password.key \
+        --inventory ansible_inventory_noninteractive.yml </command></screen>
+    </step>
+
+     </procedure>
+     <para><emphasis role="bold">Resultado</emphasis></para>
+     <para>Ahora tiene un sistema &sap; ECC no productivo y totalmente operativo, instalado en un sistema &hana; configurado como entorno aislado en su host existente.</para>
+     <para>Su nuevo entorno aislado incluye:</para>
+    <itemizedlist>
+     <listitem><para><emphasis role="bold">SAP ECC 6.0 EHP8:</emphasis> La aplicación principal está instalada y lista para su uso.</para></listitem>
+     <listitem><para><emphasis role="bold">Base de datos SAP HANA:</emphasis> El sistema se ejecuta en una base de datos &hana;.</para></listitem>
+     <listitem><para><emphasis role="bold">Arquitectura de nodo único</emphasis>: La base de datos HANA, las instancias ASCS y PAS se ejecutan en el host único proporcionado.</para></listitem>
+       </itemizedlist>
+    <para><emphasis role="bold">Pasos siguientes</emphasis></para>
+     <para>Ya puede proceder con las tareas posteriores a la instalación, tales como:</para>
+     <itemizedlist>
+     <listitem><para><emphasis role="bold">Validación del sistema:</emphasis> Inicie sesión en la GUI de &sap; y ejecute códigos de transacción básicos como <literal>SM50</literal> (Resumen de procesos) o <literal>ST22</literal> (Errores de tiempo de ejecución ABAP) para asegurarse de que el sistema esté operativo.</para></listitem>
+     <listitem><para><emphasis role="bold">Configuración inicial:</emphasis> Realice las configuraciones necesarias de SAP Basis, como configurar el Sistema de gestión de transportes de SAP (STMS) o aplicar parámetros de perfil personalizados mediante RZ10.</para></listitem>
+     <listitem><para><emphasis role="bold">Desarrollo y personalización:</emphasis> Comience el desarrollo ABAP o utilice el código de transacción <literal>SPRO</literal> para iniciar la personalización del sistema.</para></listitem>
+     <listitem><para><emphasis role="bold">Aprendizaje y exploración:</emphasis> Utilice el sistema para explorar los módulos y la funcionalidad estándar de SAP ECC en un entorno seguro y aislado.
+     </para></listitem>
+     </itemizedlist>
+     </topic>

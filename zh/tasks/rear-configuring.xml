@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_rear.xml -->
+
+<topic xml:id="rear-configuring"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>配置 &rear;</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        要配置 &rear;，请编辑 <filename>/etc/rear/local.conf</filename> 文件以定义您的具体要求，例如如何备份文件以及如何创建和存储灾难恢复系统。此配置足以满足大多数系统的需求。要重新创建非标准系统，您可能还需要通过编辑 <filename>/usr/share/rear/</filename> 中的 Bash 脚本来调整 &rear; 框架。
+      </para>
+    </abstract>
+  </info>
+
+  <warning>
+    <title>Btrfs 限制</title>
+    <para>
+      Btrfs 快照子卷无法使用基于文件的备份软件以其原始状态进行备份和恢复。
+    </para>
+    <para>
+      由于 Btrfs 的写时复制功能，Btrfs 文件系统上的快照子卷几乎不需要磁盘空间。但是，基于文件的备份软件会将快照作为完整文件进行备份，因此它们会以原始文件大小在备份中出现两次。因此，备份的快照无法恢复到其原始状态。
+    </para>
+  </warning>
+
+  <itemizedlist>
+    <title>先决条件</title>
+    <listitem>
+      <para>
+        &rear; 已安装在您要备份的系统上。
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        如果您的系统使用 UEFI 引导加载程序启动，请确保已安装 <package>xorriso</package> 软件包。
+      </para>
+    </listitem>
+  </itemizedlist>
+  <para>
+    在要备份的系统上执行此过程：
+  </para>
+  <procedure>
+    <step>
+      <para>
+        以 &rootuser; 用户身份登录。
+      </para>
+    </step>
+    <step>
+      <para>
+        从 <filename>/usr/share/rear/conf/examples/</filename> 目录中复制最匹配的 &suselinux; 示例，并将其粘贴到 <filename>/etc/rear/local.conf</filename> 中。使用此示例作为起点，并针对您的特定系统进行调整。
+      </para>
+      <important role="compact">
+        <para>
+          目前，最新的示例文件是 <filename>SLE12-SP2-btrfs-example.conf</filename>。
+        </para>
+      </important>
+      <para>
+        所有 &rear; 变量及其默认值都在 <filename>/usr/share/rear/conf/default.conf</filename> 中进行了说明。以下步骤列举了一些重要变量的示例：
+      </para>
+    </step>
+    <step>
+      <para>
+        使用 <literal>BACKUP</literal> 配置您的文件备份方法，并使用 <literal>BACKUP_URL</literal> 配置备份的存储位置。使用以下资源了解有关配置备份方法的更多信息：
+      </para>
+      <itemizedlist>
+        <listitem>
+          <para>
+            有关支持的 <literal>BACKUP</literal> 方法列表，请参阅 <command>man rear</command> 的 <citetitle>DESCRIPTION</citetitle> 章节。
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            有关 <literal>BACKUP_URL</literal> 的更多信息，请参阅 <command>man rear</command> 的 <citetitle>BACKUP SOFTWARE INTEGRATION</citetitle> 章节。
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            有关每种备份方法其他选项的更多信息，请参阅 <filename>/usr/share/rear/conf/default.conf</filename> 文件。
+          </para>
+        </listitem>
+      </itemizedlist>
+      <para>
+        以下示例显示了一些可能的选项：
+      </para>
+      <example xml:id="ex-rear-nfs-server-backup">
+        <title>使用 NFS 服务器存储文件备份</title>
+        <para>
+          确保 NFS 服务器上的备份目录具有正确的挂载选项。例如，您可能需要 <literal>no_root_squash</literal>，因为 <command>rear mkbackup</command> 命令以 &rootuser; 身份运行。有关详细信息，请参见 <command>man exports</command>。
+        </para>
+        <para>
+          配置 &rear; 以将文件备份发送到 NFS 服务器：
+        </para>
+<screen>BACKUP=NETFS
+BACKUP_URL=nfs://<replaceable>HOST.EXAMPLE.COM/PATH/TO/REAR/BACKUP</replaceable></screen>
+      </example>
+      <example xml:id="ex-rear-config-sles-btrfs">
+        <title>使用 <command>tar</command> 备份 Btrfs 子卷</title>
+        <para>
+          Btrfs 采用子卷架构，但 <command>tar</command> 使用 <option>--one-file-system</option> 选项创建备份时会排除子卷。因此，必须在 &rear; 配置中明确包含子卷的挂载点。例如：
+        </para>
+<screen>BACKUP=NETFS
+BACKUP_URL=nfs://<replaceable>HOST.EXAMPLE.COM/PATH/TO/REAR/BACKUP</replaceable>
+BACKUP_PROG_INCLUDE=( /boot/grub2/i386-pc /boot/grub2/x86_64-efi /home /opt /root /srv /usr/local /var )</screen>
+        <tip>
+          <title><literal>BACKUP_PROG_INCLUDE</literal> 的挂载点</title>
+          <para>
+            您可以通过运行以下命令确定特定系统上子卷的挂载点：
+          </para>
+<screen>&prompt.root;<command>findmnt -n -r -o TARGET -t btrfs | grep -v '^/$' | egrep -v 'snapshots|crash'</command></screen>
+        </tip>
+      </example>
+    </step>
+    <step>
+      <para>
+        使用 <literal>OUTPUT</literal> 配置恢复系统的引导方法，并在必要时使用 <literal>OUTPUT_URL</literal> 配置恢复系统的存储位置。如果您未指定 <literal>OUTPUT_URL</literal>，&rear; 会将恢复系统存储在由 <literal>BACKUP_URL</literal> 定义的位置。使用以下资源了解有关配置引导方法的更多信息：
+      </para>
+      <itemizedlist>
+        <listitem>
+          <para>
+            有关 <literal>OUTPUT</literal> 和 <literal>OUTPUT_URL</literal> 的更多信息，请参阅 <command>man rear</command> 中的 <citetitle>RESCUE IMAGE CONFIGURATION</citetitle> 章节。
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            有关每种引导方法其他选项的更多信息，请参阅 <filename>/usr/share/rear/conf/default.conf</filename> 文件。
+          </para>
+        </listitem>
+      </itemizedlist>
+      <para>
+        以下示例显示了一些可能的选项：
+      </para>
+      <example>
+        <title>将文件备份包含在 ISO 映像中</title>
+        <para>
+          要将恢复系统和文件备份同时保存到同一个 ISO 映像中，必须同时使用 <literal>BACKUP_URL</literal> 和 <literal>OUTPUT_URL</literal>：
+        </para>
+<screen>OUTPUT=ISO
+BACKUP_URL=iso:///backup/
+OUTPUT_URL=nfs://<replaceable>HOST.EXAMPLE.COM/PATH/TO/REAR/BACKUP</replaceable></screen>
+      </example>
+      <example>
+        <title>创建 UEFI 可引导 ISO 映像</title>
+        <para>
+          如果您的系统使用 UEFI 引导加载程序引导，则必须配置 &rear; 以使用 <package>xorriso</package> 来创建 UEFI 可引导 ISO 映像：
+        </para>
+<screen>OUTPUT=ISO
+ISO_MKISOFS_BIN="/usr/bin/xorrisofs"</screen>
+        <para>
+          如果您的系统使用 &uefisecboot; 引导，还必须添加以下行：
+        </para>
+<screen>SECURE_BOOT_BOOTLOADER="/boot/efi/EFI/sles/shim.efi"</screen>
+      </example>
+      <example>
+        <title>将恢复系统保存到 USB 设备</title>
+        <para>
+          要使用 USB 设备作为输出，请运行以下命令来格式化该设备并将其标记为 <filename>REAR-000</filename>：
+        </para>
+<screen>&prompt.root;<command>rear format <replaceable>/PATH/TO/DEVICE</replaceable></command></screen>
+        <para>
+          配置 &rear; 以将恢复系统保存到可引导 USB 设备：
+        </para>
+<screen>OUTPUT=USB
+BACKUP_URL=usb:///dev/disk/by-label/REAR-000</screen>
+      </example>
+    </step>
+    <step><!-- trichardson 2026-10-19: this step won't be needed in ReaR 3.0 -->
+      <para>
+        在 &suselinux; 16 中，<filename>/etc/snapper/config-templates</filename> 已移动到 <filename>/usr/share/snapper/config-templates</filename>。修改 <literal>COPY_AS_IS</literal> 行以使用新的文件路径：
+      </para>
+<screen>COPY_AS_IS+=( /usr/lib/snapper/installation-helper /usr/share/snapper/config-templates )</screen>
+    </step>
+    <step>
+      <para>
+        如果您在多路径设备上有文件系统，&rear; 默认会忽略它们，因为它假定它们位于远程存储设备上，不是本地系统的一部分。添加以下行以使 &rear; 包含这些文件系统：
+      </para>
+<screen>AUTOEXCLUDE_MULTIPATH=n</screen>
+    </step>
+    <step performance="optional">
+      <para>
+        如有必要，请根据您系统的要求调整 &rear; Bash 脚本。
+      </para>
+    </step>
+    <step>
+      <para>
+        检查 &rear; 配置：
+      </para>
+<screen>&prompt.root;<command>rear dump</command></screen>
+      <para>
+        此命令会打印您的 &rear; 配置，该配置取自 <filename>/usr/share/rear/conf/default.conf</filename> 中的默认设置以及您在 <filename>/etc/rear/local.conf</filename> 中的特定设置。
+      </para>
+    </step>
+  </procedure>
+</topic>

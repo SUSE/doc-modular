@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="deployment-reencryption"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>重新加密已加密系统</title><!-- can be changed via merge
+in the assembly -->
+    <!-- add author's e-mail -->
+    <meta name="maintainer" content="jsindelarova@suse.com" its:translate="no"/>
+    <abstract><!-- can be changed via merge in the assembly -->
+      <para>
+       本主题介绍了如何在部署加密映像后更改默认通行口令。
+      </para>
+    </abstract>
+  </info>
+  <warning>
+    <title>系统未受保护</title>
+    <para>
+      系统目前未受保护，因此，在完成磁盘重新加密之前，不要在其中存储任何敏感数据。
+    </para>
+  </warning>
+  <note>
+    <title>如果您是使用 &jeosfirstboot; 部署系统的，则不需要执行此步骤。</title>
+    <para>
+    &jeosfirstboot; 会在部署阶段提示输入新通行口令。您输入通行口令后，系统会自动重新加密，因此您无需执行其他操作。
+    </para>
+  </note>
+  <para>
+    &productname; 加密映像附带默认的 LUKS 通行口令。首次启动时，系统会尝试重新加密磁盘。如果未进行重新加密或重新加密失败，请在部署后重新加密磁盘并设置新通行口令，或使用 TPM 注册密钥。如果重新加密成功，只需设置新通行口令或使用 TPM 注册密钥即可。在这两种情况下，请按如下所述进行操作。请在同一外壳会话中执行这些步骤。 
+     
+  </para>
+  
+  <procedure>
+    <step>
+      <para>
+        删除文件：
+      </para>
+      <screen>&prompt.root;<command>rm /root/.root.keyfile /etc/dracut.conf.d/99-luks-boot.conf</command></screen>
+    </step>
+    <step>
+      <para>
+        将所需的函数导入外壳中：
+      </para>
+      <screen>&prompt.root;source /usr/share/fde/luks</screen>
+    </step>
+        <step>
+      <para>
+        识别底层 LUKS 设备并定义其他所使用的变量：
+      </para>
+      <screen>&prompt.root;luks_name=$(expr "`df --output=source / | grep /dev/`" :
+      ".*/\(.*\)")</screen>
+      <para>
+        和
+      </para>
+      <screen>&prompt.root;luks_dev=$(luks_get_underlying_device "$luks_name")</screen>
+    </step>    
+    <step>
+      <para>
+        检查映像是否已重新加密。
+      </para>
+      <substeps>
+        <step>
+      <para> 检查文件 <filename>root/.luks.header</filename> 是否位于 initramfs 中：</para>    
+      <screen>&prompt.root;<command>lsinitrd --file root/.luks.header</command></screen> 
+      <para>
+        如果该文件不存在，则磁盘未重新加密，您可以直接继续执行 <xref linkend="reencrypting-the-disk"/>。
+      </para>
+      </step>
+      <step>
+      <para>
+        如果该文件存在，请将其内容与以下命令的输出进行比较：
+      </para>
+      <screen>&prompt.root;<command>cryptsetup luksHeaderBackup "$luks_dev" --header-backup-file current_header
+sha256sum current_header | cut -f1 -d" "; rm -f current_header</command></screen>
+<para>
+  如果两个命令的输出不同，则磁盘已重新加密，您可以继续执行 <xref linkend="setting-new-passhprase"/>。如果输出相同，请根据 <xref linkend="reencrypting-the-disk"/> 进行操作。
+</para>
+    </step>
+    </substeps>
+    </step>
+  </procedure>
+  <para>
+    以下过程专门针对首次启动时重新加密未成功的情况。
+  </para>
+<procedure xml:id="reencrypting-the-disk">
+  <title>重新加密磁盘并设置新通行口令</title>
+  <step>
+      <para>
+        创建一个用来存储默认通行口令 <emphasis>1234</emphasis> 的密钥文件，以及一个包含新通行口令的密钥文件。请使用至少包含 10 个字符的强通行口令。
+      </para>
+    </step>
+    <step>
+      <para>
+        更改恢复密码。
+      </para>
+      <screen>&prompt.root;cryptsetup luksChangeKey --key-file
+      <replaceable>PATH_TO_DEFAULT</replaceable> --pbkdf pbkdf2 "${luks_dev}"
+      <replaceable>PATH_TO_NEW</replaceable></screen>
+   <para>
+    <replaceable>PATH_TO_DEFAULT</replaceable> 是包含默认通行口令 <emphasis>1234</emphasis> 的密钥文件的路径。<replaceable>PATH_TO_NEW</replaceable> 是包含您的新通行口令的密钥文件的路径。
+   </para>
+    </step>
+    <step>
+      <para>
+        重新加密 LUKS 设备：
+      </para>
+      <screen>&prompt.root;cryptsetup reencrypt --key-file <replaceable>PATH_TO_NEW</replaceable> ${luks_dev}</screen>
+    </step>
+    <step>
+      <para>
+        创建一个新的随机密钥并将其封装到 TPM 中：
+      </para>
+      <screen>&prompt.root;fdectl regenerate-key --passfile <replaceable>PATH_TO_NEW</replaceable></screen>
+    </step>    
+    <step>
+      <para>运行以下命令更新 <filename>grub.cfg</filename> 文件：</para>
+      <screen>&prompt.root;transactional-update grub.cfg</screen>
+    </step>  
+    <step>
+      <para>
+        删除包含默认通行口令的密钥文件。
+      </para>
+    </step>  
+    <step>
+      <para>
+        重新启动系统。
+      </para>
+    </step>
+</procedure>
+
+<para>
+  以下过程仅描述设置新通行口令并使用 TPM 注册密钥。
+</para>
+<procedure xml:id="setting-new-passhprase">
+  <title>设置新通行口令并使用 TPM 注册密钥</title>
+  <step>
+      <para>
+        创建包含新通行口令的密钥文件。请使用至少包含 10 个字符的强通行口令。
+      </para>
+    </step> 
+    <step>
+      <para>
+        更改恢复密码。
+      </para>
+      <screen>&prompt.root;cryptsetup luksChangeKey --key-file
+      <replaceable>PATH_TO_DEFAULT</replaceable> --pbkdf pbkdf2 "${luks_dev}"
+      <replaceable>PATH_TO_NEW</replaceable></screen>
+   <para>
+    <replaceable>PATH_TO_DEFAULT</replaceable> 是包含在磁盘重新加密期间生成的通行口令的 <filename>/run/.kiwi_reencrypt.keyfile</filename> 密钥文件的路径。<replaceable>PATH_TO_NEW</replaceable> 是包含您的新通行口令的密钥文件的路径。
+   </para>
+    </step>
+    <step>
+      <para>
+        创建一个新的随机密钥并将其封装到 TPM 中：
+      </para>
+      <screen>&prompt.root;fdectl regenerate-key --passfile <replaceable>PATH_TO_NEW</replaceable></screen>
+    </step>    
+    <step>
+      <para>运行以下命令更新 <filename>grub.cfg</filename> 文件：</para>
+      <screen>&prompt.root;transactional-update grub.cfg</screen>
+    </step>
+    <step>
+      <para>
+        删除 <filename>/run/.kiwi_reencrypt.keyfile</filename> 文件。
+      </para>
+    </step>
+    <step>
+      <para>
+        重新启动系统。
+      </para>
+    </step>
+</procedure>    
+</topic>

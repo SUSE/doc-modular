@@ -1,0 +1,278 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/rmt_install.xml -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="rmt-deploying-on-kubernetes"
+ role="task" xml:lang="fr-fr"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Déploiement de &rmt; sur le cluster &kube;</title>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+       Cette section décrit comment déployer &rmt; sur un cluster &kube;. Elle utilise <productname>Helm</productname> comme gestionnaire de paquets pour interagir avec le cluster &kube;. Pour plus d'informations sur l'utilisation de <productname>Helm</productname>, consultez la page <link xlink:href="https://helm.sh/docs/intro/using_helm/"></link>.
+      </para>
+    </abstract>
+  </info>
+
+  <section xml:id="rmt-deploying-on-kubernetes-prerequisites">
+    <title>Conditions préalables</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          Cluster &kube; en cours d’exécution
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Commande <command>helm</command> configurée pour interagir avec le cluster
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Une classe de stockage pour les volumes persistants de &rmt; et &mariadb;. L'exemple dans <xref linkend="rmt-deploying-on-kubernetes-values"/> utilise la classe de stockage <literal>local-path</literal>, qui n'est disponible que dans les charges de travail Rancher. Sur d'autres clusters, installez le provisionneur de stockage <literal>local-path</literal> :
+        </para>
+<screen>&prompt.user;kubectl apply -f \
+https://raw.githubusercontent.com/rancher/local-path-provisioner/\
+v0.0.26/deploy/local-path-storage.yaml</screen>
+       <para>
+          Sinon, définissez <literal>app.storage.class</literal> et <literal>db.storage.class</literal> sur une classe de stockage qui existe déjà dans votre cluster.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+
+  <section xml:id="rmt-deploying-on-kubernetes-components">
+    <title>Composants de l'application</title>
+    <para>
+      Chaque composant de l'application &rmt; est déployé dans son propre conteneur. &rmt; se compose des composants suivants :
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term>Serveur &rmt;</term>
+        <listitem>
+          <para>
+            Version conteneurisée du serveur d'application &rmt; avec la possibilité de transmettre sa configuration via des valeurs Helm. Le stockage est effectué sur un volume alloué au cluster &kube;. Ajustez la taille du stockage en fonction du nombre de dépôts que vous devez mettre en miroir.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>&mariadb;</term>
+        <listitem>
+          <para>
+            Le back-end de base de données pour &rmt;. Aucune tâche post-installation n'est nécessaire car &rmt; crée la base de données et les tables requises au démarrage. Si les mots de passe ne sont pas spécifiés dans le fichier <filename>values.yaml</filename>, ils sont générés automatiquement.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>nginx</term>
+        <listitem>
+          <para>
+            Un serveur Web configuré pour les routes &rmt;. Avoir un serveur Web correctement configuré vous permet de diriger votre trafic Ingress (pour &rmt;) directement vers ce service nginx. Vous n'avez pas besoin de configurer Ingress pour la gestion des chemins spécifiques à &rmt;, car nginx gère automatiquement le routage des chemins.
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+
+  <section xml:id="rmt-deploying-on-kubernetes-values">
+    <title>Fichier <filename>values.yaml</filename></title>
+    <para>
+      Le chart &rmt; inclut le fichier <filename>values.yaml</filename> où tous les paramètres sont documentés et leurs valeurs par défaut définies. Vous pouvez remplacer ces valeurs en fournissant votre propre fichier de valeurs, par exemple :
+    </para>
+<screen>&prompt.user;cat &lt;&lt; EOF &gt; rmt-config.yaml
+---
+app:
+  storage:
+    class: local-path<co xml:id="co-kubernetes-values-appstorage"/>
+  scc:
+    enabled: false
+    username: "UXXXXXXX"
+    password: "PASSXXXX"
+    products_enable:
+      - SLES/15.3/x86_64
+      - sle-module-python2/15.3/x86_64
+    products_disable:
+      - sle-module-legacy/15.3/x86_64
+      - sle-module-cap-tools/15.3/x86_64
+db:
+  storage:
+    class: local-path<co xml:id="co-kubernetes-values-dbstorage"/>
+ingress:
+  enabled: true
+  hosts:
+    - host: chart-example.local
+      paths:
+        - path: "/"
+          pathType: Prefix
+  tls:
+    - secretName: rmt-cert
+      hosts:
+        - chart-example.local
+EOF
+</screen>
+    <calloutlist>
+      <callout arearefs="co-kubernetes-values-appstorage co-kubernetes-values-dbstorage">
+        <para>
+          La classe de stockage pour les volumes persistants &rmt; et &mariadb;. La classe de stockage doit exister dans le cluster. Pour plus d'informations, reportez-vous au <xref linkend="rmt-deploying-on-kubernetes-prerequisites"/>.
+        </para>
+      </callout>
+    </calloutlist>
+    <para>
+      Et pour installer &rmt;, exécutez :
+    </para>
+<screen>&prompt.user;helm install rmtsle oci://registry.suse.com/suse/rmt-helm -f rmt-config.yaml</screen>
+   <variablelist xml:id="rmt-deploying-on-kubernetes-required-values">
+            <title>Valeurs requises</title>
+            <varlistentry>
+          <term><emphasis role="strong">Clé</emphasis> : app.scc.password</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">Type</emphasis> : string
+            </para>
+            <para>
+              <emphasis role="strong">Par défaut</emphasis> : <literal>nil</literal>
+            </para>
+            <para>
+              <emphasis role="strong">Description</emphasis> : mot de passe du proxy <link xlink:href="&sccurl;">&scc;</link>. La chaîne de caractères du mot de passe doit être placée entre guillemets. Si le caractère guillemet <literal>"</literal> fait partie de la chaîne, il doit être échappé avec <literal>\</literal>.
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Clé</emphasis> : app.scc.username</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">Type</emphasis> : string
+            </para>
+            <para>
+              <emphasis role="strong">Par défaut</emphasis> : <literal>nil</literal>
+            </para>
+            <para>
+              <emphasis role="strong">Description</emphasis> : nom d'utilisateur du proxy <link xlink:href="&sccurl;">&scc;</link>. La chaîne de caractères du nom d'utilisateur doit être placée entre guillemets. Si le caractère guillemet <literal>"</literal> fait partie de la chaîne, il doit être échappé avec <literal>\</literal>.
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Clé</emphasis> : app.scc.products_enable</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">Type</emphasis> : list
+            </para>
+            <para>
+              <emphasis role="strong">Par défaut</emphasis> : <literal>[]</literal>
+            </para>
+            <para>
+              <emphasis role="strong">Description</emphasis> : liste des produits à activer pour la mise en miroir
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Clé</emphasis> : app.scc.products_disable</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">Type</emphasis> : list
+            </para>
+            <para>
+              <emphasis role="strong">Par défaut</emphasis> : <literal>[]</literal>
+            </para>
+            <para>
+              <emphasis role="strong">Description</emphasis> : liste des produits à désactiver pour la mise en miroir
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Clé</emphasis> : app.storage.class</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">Type</emphasis> : string
+            </para>
+            <para>
+              <emphasis role="strong">Par défaut</emphasis> : <literal>""</literal>
+            </para>
+            <para>
+              <emphasis role="strong">Description</emphasis> : Kubernetes <literal>storageclass</literal>.
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Clé</emphasis> : db.storage.class</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">Type</emphasis> : string
+            </para>
+            <para>
+              <emphasis role="strong">Par défaut</emphasis> : <literal>""</literal>
+            </para>
+            <para>
+              <emphasis role="strong">Description</emphasis> : Kubernetes <literal>storageclass</literal>.
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Clé</emphasis> : ingress.enabled</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">Type</emphasis> : bool
+            </para>
+            <para>
+              <emphasis role="strong">Par défaut</emphasis> : <literal>false</literal>
+            </para>
+            <para>
+              <emphasis role="strong">Description</emphasis> : Ingress activé
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Clé</emphasis> : ingress.hosts[0]</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">Type</emphasis> : object
+            </para>
+            <para>
+              <emphasis role="strong">Par défaut</emphasis> : <literal>{"host":"chart-example.local","paths":[{"path":"/","pathType":"Prefix"}]}</literal>
+            </para>
+            <para>
+              <emphasis role="strong">Description</emphasis> : Nom DNS auquel le service &rmt; sera accessible depuis les clients
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Clé</emphasis> : ingress.tls[0].hosts[0]</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">Type</emphasis> : string
+            </para>
+            <para>
+              <emphasis role="strong">Par défaut</emphasis> : <literal>"chart-example.local"</literal>
+            </para>
+            <para>
+              <emphasis role="strong">Description</emphasis> : Nom DNS auquel le service &rmt; sera accessible depuis les clients
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Clé</emphasis> : ingress.tls[0].secretName</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">Type</emphasis> : string
+            </para>
+            <para>
+              <emphasis role="strong">Par défaut</emphasis> : <literal>"rmt-cert"</literal>
+            </para>
+            <para>
+              <emphasis role="strong">Description</emphasis> : Certificat Ingress TLS
+            </para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+   </section>
+</topic>

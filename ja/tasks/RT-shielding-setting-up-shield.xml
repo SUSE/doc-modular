@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="rt-shielding-resources-creating-shield"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>CPUシールドの設定</title><!-- can be changed via merge
+in the assembly -->
+    <!-- add author's e-mail -->
+    <meta name="maintainer" content="jsindelarova@suse.com" its:translate="no"/>
+    <abstract><!-- can be changed via merge in the assembly -->
+      <para>
+       一般的な考え方は、影響を受けやすい主要なワークロード用に1つのcpusetを、サポートタスク用に補完的なcpusetを用意することです。リソースはトップダウンで分配されるため、主要なワークロードに適切な割り当てを確保するには、システム上のすべてのトップレベルcgroupを考慮する必要があります。デフォルトでは、&systemd;は<filename>init.scope</filename>、<filename>system.slice</filename>、<filename>user.slice</filename>、および<filename>machine.slice</filename>というユニットを作成します。標準のスライスのドロップインファイル、またはsystemctlコマンドを使用した動的な設定によって、システム全体のCPUシールドを確立できます。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="rt-shielding-resources-creating-shield-dropin">
+  <title>ドロップインファイルを使用したsystemd CPUシールドの設定</title>
+   <para>
+    このアプローチでは、標準のシステムプロセスを非シールドCPUに分離し、リアルタイムアプリケーション専用のスライスを作成します。
+    </para>
+  <procedure xml:id="pro-setup-cpu-shield">
+        <step>
+      <para>
+        <filename>init.scope</filename>、<filename>system.slice</filename>、<filename>user.slice</filename>、および<filename>machine.slice</filename>（例：<filename>40-shielding.conf</filename>）のドロップイン設定ファイルを作成し、非シールドCPUコアを指定します。
+      </para>
+      <itemizedlist>
+      <listitem>
+      <para><filename>init.scope</filename>については、以下を実行します：</para>
+      <screen>&prompt.sudo;<command>cat /etc/systemd/system/init.scope.d/40-shielding.conf</command>
+[Scope]
+AllowedCPUs=0-1
+</screen>
+      </listitem>
+      <listitem>
+      <para><filename>system.slice</filename>については、以下を実行します：</para>
+      <screen>&prompt.sudo;<command>cat /etc/systemd/system/system.slice.d/40-shielding.conf</command>
+[Slice]
+AllowedCPUs=0-1
+</screen>
+      </listitem>
+      <listitem>
+      <para><filename>user.slice</filename>については、以下を実行します：</para>
+      <screen>&prompt.sudo;<command>cat /etc/systemd/system/user.slice.d/40-shielding.conf</command>
+[Slice]
+AllowedCPUs=0-1
+</screen>
+      </listitem>
+      <listitem>
+      <para><filename>machine.slice</filename>については、以下を実行します：</para>
+      <screen>&prompt.sudo;<command>cat /etc/systemd/system/machine.slice.d/40-shielding.conf</command>
+[Slice]
+AllowedCPUs=0-1
+</screen>
+      </listitem>
+      </itemizedlist> 
+    </step>
+    <step>
+      <para>
+        <filename>/etc/systemd/system/workload.slice</filename>にカスタムワークロードスライスファイルを作成し、分離されたコアをリアルタイムタスク専用に割り当てます。
+      </para>
+      <screen>&prompt.sudo;<command>cat /etc/systemd/system/workload.slice</command>
+[Slice]
+AllowedCPUs=2-15</screen>
+    </step>
+    <step>
+      <para>
+        systemdマネージャーの設定をリロードして、新しいユニットファイルを適用します。
+      </para>
+      <screen>&prompt.sudo;<command>systemctl daemon-reload</command></screen>
+      <para>
+      コマンドの出力により、スライスに割り当てられたシールド範囲（2-15）が確認できます。
+      </para>
+    </step>
+    <step>
+      <para>
+        cgroupファイルシステムの<filename>cpuset.cpus</filename>ファイルを確認して、CPUの割り当てを検証します。
+      </para>
+      <screen>&prompt.sudo;<command>cat /sys/fs/cgroup/workload.slice/cpuset.cpus</command>
+2-15</screen>
+    </step>
+  </procedure>
+  </section>
+  <section xml:id="rt-shielding-resources-creating-shield-systemctl">
+  <title><command>systemctl</command>を使用したsystemd CPUシールドの設定</title>
+  <para>
+  標準スライスも<command>systemctl set-property</command>を使用して動的に制限できます。例えば、オペレーティングシステムをコア0&dash;2に制限するには、次のようにします：
+  </para>
+  <itemizedlist>
+  <listitem>  
+  <para><filename>init.scope</filename>については、以下を実行します：</para>
+  <screen>&prompt.sudo;<command>systemctl set-property init.scope AllowedCPUs=0-2</command></screen>
+  </listitem>
+  <listitem>
+  <para><filename>system.slice</filename>については、以下を実行します：</para>
+  <screen>&prompt.sudo;<command>systemctl set-property system.slice AllowedCPUs=0-2</command></screen>
+  </listitem>
+  <listitem>
+  <para><filename>user.slice</filename>については、以下を実行します：</para>
+  <screen>&prompt.sudo;<command>systemctl set-property user.slice AllowedCPUs=0-2</command></screen>
+  </listitem>
+  </itemizedlist>
+  </section>
+</topic>

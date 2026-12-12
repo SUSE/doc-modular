@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="selinux-troubleshooting"
+ role="concept" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>&selnx; 查错</title>
+    <!-- can be changed via merge in the assembly -->
+    <!--add author's email address-->
+    <meta name="maintainer" content="jsindelarova@suse.com" its:translate="no"/>
+  </info>
+    <para>
+    当安全策略阻止了应用程序执行其功能所需的合法操作时，就会出现 &selnx; 问题。本主题提供了一个用于解决这些问题的系统化工作流程。该过程包括确认 &selnx; 是原因、从日志中收集证据、诊断根本问题并实施正确的解决方案。
+  </para>
+
+  <section xml:id="workflow-step1-triage">
+    <title>确认问题与 &selnx; 相关</title>
+    <para>
+      最初的诊断步骤是确定 &selnx; 是否是导致意外行为的原因。这可以通过将系统临时置于 <emphasis role="bold">宽松模式</emphasis> 来完成。在此模式下，拒绝事件会被记录，但操作不会被阻止。
+    </para>
+    <procedure>
+      <step>
+        <para>切换到宽松模式：</para>
+        <screen>&prompt.root;<command>setenforce 0</command></screen>
+      </step>
+      <step>
+        <para>重试之前失败的操作。</para>
+      </step>
+      <step>
+        <para>分析结果：</para>
+        <itemizedlist>
+          <listitem>
+            <para>如果应用程序 <emphasis role="bold">成功</emphasis>，则确认该问题与 &selnx; 策略有关。转至下一步。</para>
+          </listitem>
+          <listitem>
+            <para>如果应用程序 <emphasis role="bold">仍然失败</emphasis>，则根本原因可能与 &selnx; 无关，并可能涉及其他因素，例如标准文件权限、防火墙规则或应用程序配置。</para>
+          </listitem>
+        </itemizedlist>
+      </step>
+    </procedure>
+    <important>
+      <para>测试完成后，务必将系统恢复为强制模式：</para>
+      <screen>&prompt.root;<command>setenforce 1</command></screen>
+    </important>
+  </section>
+
+  <section xml:id="workflow-step2-evidence">
+    <title>收集证据以查找拒绝记录</title>
+    <para>
+        一旦确认 &selnx; 是原因，下一步就是在审计日志中查找具体的拒绝消息。主要日志文件位于 <filename>/var/log/audit/audit.log</filename>。使用 <command>ausearch</command> 实用程序查询这些日志中最近的访问向量缓存（AVC）拒绝记录。
+    </para>
+<screen>&prompt.root;<command>ausearch -m avc -ts recent</command>
+ type=AVC msg=audit(1753703741.779:1779): avc:  denied  { getattr } for  pid=22212 comm="httpd-prefork" path="/srv/wwwcustom/vhosts/example.com/index.html" dev="vda3" ino=278 scontext=system_u:system_r:httpd_t:s0 tcontext=system_u:object_r:var_t:s0 tclass=file permissive=0
+</screen>
+    <para>
+        此日志条目包含基本详细信息：源进程上下文（<literal>scontext</literal>）、目标对象的上下文（<literal>tcontext</literal>）以及被拒绝的权限。有关解读日志文件的更多信息，请参阅 <xref linkend="selinux-logs"/>。
+    </para>
+  </section>
+
+  <section xml:id="workflow-step3-diagnosis">
+    <title>了解拒绝原因</title>
+    <para>查看日志后，拒绝访问很可能是由以下常见问题之一引起的：</para>
+    <variablelist>
+      <varlistentry>
+        <term>不正确的文件标签</term>
+        <listitem>
+         <para>此拒绝访问通常发生在以下两种情况之一：文件的标签与其当前位置不符，或者文件位于非标准位置，需要在策略中为其分配正确的标签。</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>服务使用非标准端口</term>
+        <listitem>
+          <para>如果服务尝试绑定到未在 &selnx; 策略中分配正确端口类型的网络端口，则会发生拒绝访问。</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>缺少策略规则</term>
+        <listitem>
+          <para>系统的 &selnx; 策略可能缺少应用程序运行所需的特定规则。当应用程序不是随发行版默认提供时，就会发生这种情况。在这种情况下，产生的 AVC 拒绝访问是合理的，表明需要扩展策略。</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+
+  <section xml:id="workflow-step4-solution">
+    <title>实施正确的修复措施</title>
+    <para>根据诊断结果，应用相应的解决方案。</para>
+    <variablelist>
+        <varlistentry>
+            <term>对于不正确的文件标签</term>
+            <listitem>
+              <para>解决方案取决于标签错误的原因：</para>
+              <itemizedlist>
+                <listitem>
+                 <para>
+                   <emphasis role="bold">情况 1：文件系统中标签错误的文件。</emphasis>如果标准位置中的文件标签错误（例如，在使用 <command>mv</command> 或 <command>cp</command> 而未带 <command>-Z</command> 标志之后），请使用 <command>restorecon</command> 命令将其重置为策略默认值。例如，要恢复 <filename>/srv/www/vhosts/example.com</filename> 的上下文，请使用：
+                </para>
+                  <screen>&prompt.root;<command>restorecon -Rv /srv/www/vhosts/example.com</command></screen>
+                </listitem>
+                <listitem>
+                 <para><emphasis role="bold">情况 2：向 &selnx; 指定自定义路径。</emphasis>如果您有意为文件选择了非标准位置（例如，从 <filename>/srv/wwwcustom</filename> 提供 Web 内容），则必须使用 <command>semanage fcontext</command> 命令向 &selnx; 策略添加新规则。然后，使用 <command>restorecon</command> 命令应用新规则。</para>
+<screen>
+&prompt.root;<command>semanage fcontext -a -t httpd_sys_content_t "/srv/wwwcustom(/.*)?"</command>
+&prompt.root;<command>restorecon -Rv /srv/wwwcustom</command>
+</screen>
+                  <para>有关添加自定义文件路径的更多信息，请参阅 <xref linkend="modify-context-type"/>。</para>
+                </listitem>
+              </itemizedlist>
+            </listitem>
+        </varlistentry>
+        <varlistentry>
+            <term>对于非标准端口</term>
+            <listitem>
+              <para>
+                使用 <command>semanage port</command> 命令将自定义端口以正确的类型添加到策略中。例如：
+              </para>
+              <screen>&prompt.root;<command>semanage port -a -t ssh_port_t -p tcp 2222</command></screen>
+              <para>有关添加自定义文件路径的更多信息，请参阅 <xref linkend="selinux-modify-port"/>。</para>
+            </listitem>
+        </varlistentry>
+        <varlistentry>
+            <term>对于缺少的策略规则</term>
+            <listitem>
+              <para>
+                如果问题是缺少策略规则，请检查相应的模块是否已加载并启用：
+              </para>
+              <screen>&prompt.root;<command>semanage module -l | less</command></screen>
+              <para>
+                如果是这种情况，或者由于工作负载高度定制化而没有相应的模块，您可以考虑编写并包含一个带有您自己规则的自定义策略模块，如 <xref linkend="selinux-creating-custom-module"/> 中所述。
+              </para>
+              <para>
+                为了在处理自定义模块时解除对工作负载的阻止，您可以将阻止访问的域设置为 <literal>permissive</literal> 模式，如 <xref linkend="selinux-permissive-domains"/> 中所述。
+              </para>
+            </listitem>
+        </varlistentry>
+    </variablelist>
+  </section>
+
+  <section xml:id="workflow-advanced">
+    <title>高级场景与恢复</title>
+    <section xml:id="ts-dontaudit">
+        <title>处理缺失的日志条目</title>
+        <para>如果应用程序运行失败，但没有记录拒绝事件，则 <literal>dontaudit</literal> 规则可能在不记录日志的情况下抑制了该拒绝事件。您可以暂时禁用这些规则，以使所有拒绝信息可见。</para>
+        <procedure>
+          <step><para>禁用所有 <literal>dontaudit</literal> 规则：</para>
+            <screen>&prompt.root;<command>semodule -DB</command></screen>
+          </step>
+          <step><para>重试失败的操作以生成拒绝记录。</para></step>
+          <step><para>重新启用这些规则以恢复正常的日志记录行为：</para>
+            <screen>&prompt.root;<command>semanage -B</command></screen>
+          </step>
+        </procedure>
+    </section>
+    <section xml:id="ts-boot-recovery">
+        <title>从 &selnx; 相关的引导故障中恢复</title>
+        <para>如果 &selnx; 策略或标记问题导致系统无法引导，主要目标是重新获得对 shell 的访问权限以诊断并修复该问题。这可以通过以 <literal>permissive</literal> 模式引导系统来实现。</para>
+        <orderedlist>
+          <listitem><para>重启机器并中断引导序列以访问 GRUB 菜单。</para></listitem>
+          <listitem><para>选择所需的内核并按 <keycap>e</keycap> 编辑其引导参数。</para></listitem>
+          <listitem><para>找到以关键字 <literal>linux</literal> 开头的行。</para></listitem>
+          <listitem><para>将参数 <literal>enforcing=0</literal> 追加到此行的末尾。这指示内核仅在此次会话中以 <literal>permissive</literal> 模式启动。</para></listitem>
+          <listitem><para>按 <keycombo><keycap>Ctrl</keycap><keycap>X</keycap></keycombo> 或 <keycap>F10</keycap> 继续启动。</para></listitem>
+          <listitem><para>系统成功启动后，请登录并使用本章中描述的标准故障排除工具来查找拒绝原因，并采取相应的修复措施。</para></listitem>
+        </orderedlist>
+        <note>
+            <title>修复引导时广泛存在的标签问题</title>
+            <para>在引导失败是由整个系统范围内的错误文件标签引起的特定情况下，最有效的解决方案是安排一次完整的文件系统重新标记。按照上述步骤以 <literal>permissive</literal> 模式启动后，在重启之前执行以下命令：</para>
+            <screen>&prompt.root;<command>touch /etc/selinux/.autorelabel</command>
+&prompt.root;<command>reboot</command></screen>
+            <para>系统现在重启并开始对文件系统进行全面的重新标记。</para>
+        </note>
+    </section>
+  </section>
+</topic>

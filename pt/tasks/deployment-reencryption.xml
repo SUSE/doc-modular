@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="deployment-reencryption"
+ role="task" xml:lang="pt-br"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Criptografando novamente o sistema criptografado</title><!-- can be changed via merge
+in the assembly -->
+    <!-- add author's e-mail -->
+    <meta name="maintainer" content="jsindelarova@suse.com" its:translate="no"/>
+    <abstract><!-- can be changed via merge in the assembly -->
+      <para>
+       O tópico fornece instruções sobre como alterar a frase secreta padrão após a implantação da imagem criptografada.
+      </para>
+    </abstract>
+  </info>
+  <warning>
+    <title>O sistema não está protegido</title>
+    <para>
+      O sistema não está protegido. Portanto, não armazene dados confidenciais nele até que a nova criptografia de disco esteja concluída.
+    </para>
+  </warning>
+  <note>
+    <title>A etapa não é necessária se você implantou o sistema usando &jeosfirstboot;</title>
+    <para>
+    &jeosfirstboot; solicita uma nova frase secreta durante a fase de implantação. Depois que você inseri-la, o sistema será recriptografado automaticamente e, portanto, nenhuma outra ação será necessária.
+    </para>
+  </note>
+  <para>
+    As imagens criptografadas do &productname; são fornecidas com uma frase secreta LUKS padrão. Na primeira inicialização, o sistema tenta recriptografar o disco. Se a recriptografia não ocorrer ou falhar, recriptografe o disco e defina uma nova frase secreta ou registre uma chave com o TPM após a implantação. Se a recriptografia for bem-sucedida, apenas defina uma nova frase secreta ou registre uma chave com o TPM. Em ambos os casos, prossiga conforme descrito abaixo. Execute as etapas na mesma sessão de shell.  
+     
+  </para>
+  
+  <procedure>
+    <step>
+      <para>
+        Remova os arquivos:
+      </para>
+      <screen>&prompt.root;<command>rm /root/.root.keyfile /etc/dracut.conf.d/99-luks-boot.conf</command></screen>
+    </step>
+    <step>
+      <para>
+        Importe as funções necessárias para o shell:
+      </para>
+      <screen>&prompt.root;source /usr/share/fde/luks</screen>
+    </step>
+        <step>
+      <para>
+        Identifique o dispositivo LUKS subjacente e defina outras variáveis usadas:
+      </para>
+      <screen>&prompt.root;luks_name=$(expr "`df --output=source / | grep /dev/`" :
+      ".*/\(.*\)")</screen>
+      <para>
+        E:
+      </para>
+      <screen>&prompt.root;luks_dev=$(luks_get_underlying_device "$luks_name")</screen>
+    </step>    
+    <step>
+      <para>
+        Verifique se a imagem já foi recriptografada.
+      </para>
+      <substeps>
+        <step>
+      <para> Verifique se o arquivo <filename>root/.luks.header</filename> está no initramfs:</para>    
+      <screen>&prompt.root;<command>lsinitrd --file root/.luks.header</command></screen> 
+      <para>
+        Se o arquivo não existir, o disco não foi recriptografado e você pode prosseguir diretamente para <xref linkend="reencrypting-the-disk"/>.
+      </para>
+      </step>
+      <step>
+      <para>
+        Se o arquivo existir, compare seu conteúdo com a saída do seguinte comando:
+      </para>
+      <screen>&prompt.root;<command>cryptsetup luksHeaderBackup "$luks_dev" --header-backup-file current_header
+sha256sum current_header | cut -f1 -d" "; rm -f current_header</command></screen>
+<para>
+  Se a saída dos dois comandos for diferente, o disco foi recriptografado e você pode prosseguir para <xref linkend="setting-new-passhprase"/>. Se a saída for a mesma, prossiga de acordo com <xref linkend="reencrypting-the-disk"/>.
+</para>
+    </step>
+    </substeps>
+    </step>
+  </procedure>
+  <para>
+    O procedimento a seguir é específico para casos em que a recriptografia na primeira inicialização não foi bem-sucedida.
+  </para>
+<procedure xml:id="reencrypting-the-disk">
+  <title>Recriptografando o disco e definindo uma nova frase secreta</title>
+  <step>
+      <para>
+        Crie um arquivo de chave que armazene a frase secreta padrão <emphasis>1234</emphasis> e um arquivo de chave com a nova frase secreta. Use uma frase secreta forte com pelo menos 10 caracteres.
+      </para>
+    </step>
+    <step>
+      <para>
+        Mude a senha de recuperação.
+      </para>
+      <screen>&prompt.root;cryptsetup luksChangeKey --key-file
+      <replaceable>PATH_TO_DEFAULT</replaceable> --pbkdf pbkdf2 "${luks_dev}"
+      <replaceable>PATH_TO_NEW</replaceable></screen>
+   <para>
+    <replaceable>PATH_TO_DEFAULT</replaceable> é o caminho para o arquivo de chave com a frase secreta padrão <emphasis>1234</emphasis>. <replaceable>PATH_TO_NEW</replaceable> é o caminho para o arquivo de chave com sua nova frase secreta.
+   </para>
+    </step>
+    <step>
+      <para>
+        Criptografe novamente o dispositivo LUKS:
+      </para>
+      <screen>&prompt.root;cryptsetup reencrypt --key-file <replaceable>PATH_TO_NEW</replaceable> ${luks_dev}</screen>
+    </step>
+    <step>
+      <para>
+        Crie uma nova chave aleatória e criptografe-a com o TPM:
+      </para>
+      <screen>&prompt.root;fdectl regenerate-key --passfile <replaceable>PATH_TO_NEW</replaceable></screen>
+    </step>    
+    <step>
+      <para>Atualize o arquivo <filename>grub.cfg</filename> executando:</para>
+      <screen>&prompt.root;transactional-update grub.cfg</screen>
+    </step>  
+    <step>
+      <para>
+        Remova o arquivo de chave com a frase secreta padrão.
+      </para>
+    </step>  
+    <step>
+      <para>
+        Reinicialize o sistema.
+      </para>
+    </step>
+</procedure>
+
+<para>
+  O procedimento a seguir descreve apenas a definição de uma nova frase secreta e o registro de uma chave com o TPM.
+</para>
+<procedure xml:id="setting-new-passhprase">
+  <title>Definindo uma nova frase secreta e registrando uma chave com o TPM</title>
+  <step>
+      <para>
+        Crie um arquivo de chave com uma nova frase secreta. Use uma frase secreta forte com pelo menos 10 caracteres.
+      </para>
+    </step> 
+    <step>
+      <para>
+        Mude a senha de recuperação.
+      </para>
+      <screen>&prompt.root;cryptsetup luksChangeKey --key-file
+      <replaceable>PATH_TO_DEFAULT</replaceable> --pbkdf pbkdf2 "${luks_dev}"
+      <replaceable>PATH_TO_NEW</replaceable></screen>
+   <para>
+    <replaceable>PATH_TO_DEFAULT</replaceable> é o caminho para o arquivo de chave <filename>/run/.kiwi_reencrypt.keyfile</filename> com a frase secreta gerada durante a recriptografia do disco. <replaceable>PATH_TO_NEW</replaceable> é o caminho para o arquivo de chave com sua nova frase secreta.
+   </para>
+    </step>
+    <step>
+      <para>
+        Crie uma nova chave aleatória e criptografe-a com o TPM:
+      </para>
+      <screen>&prompt.root;fdectl regenerate-key --passfile <replaceable>PATH_TO_NEW</replaceable></screen>
+    </step>    
+    <step>
+      <para>Atualize o arquivo <filename>grub.cfg</filename> executando:</para>
+      <screen>&prompt.root;transactional-update grub.cfg</screen>
+    </step>
+    <step>
+      <para>
+        Remova o arquivo <filename>/run/.kiwi_reencrypt.keyfile</filename>.
+      </para>
+    </step>
+    <step>
+      <para>
+        Reinicialize o sistema.
+      </para>
+    </step>
+</procedure>    
+</topic>

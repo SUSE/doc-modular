@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="cgroups-setting-tasksmax"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title><literal>TasksMax</literal> を使用してフォーク爆弾を防止する</title><!-- can be changed via merge
+in the assembly -->
+    <!-- add author's e-mail -->
+    <meta name="maintainer" content="shalaka.harne@suse.com" its:translate="no"/>
+    <abstract><!-- can be changed via merge in the assembly -->
+      <para>
+    &systemd; は、ユニットまたはスライス内のタスク（プロセスおよびスレッド）数を制限するための <literal>TasksMax</literal> パラメータを提供します。これは、<quote>フォーク爆弾</quote> や、システムのプロセスID（PID）プールを枯渇させる可能性のある暴走プロセスに対する重要な防御として機能します。
+      </para>
+    </abstract>    
+  </info>
+   <para>
+    アップストリームの &systemd; はデフォルトでカーネルのグローバル制限の 15% に設定されていますが（<command>sysctl kernel.pid_max</command> で確認可能）、&productnameshort; はこの動作をオーバーライドし、ハイパフォーマンスなワークロードに対して最大限の互換性を提供します。
+  </para>
+ <section xml:id="sec-tasksmax-identifying-defaults">
+    <title>デフォルトの <literal>TasksMax</literal> 値の特定</title>
+    <para>
+      &productnameshort; では、システムユニットとユーザースライスの両方に対するデフォルトの <literal>TasksMax</literal> 値は <literal>infinity</literal> に設定されています。これは、デフォルトでは制限が適用されないことを意味します。これらのオーバーライドは、以下のベンダー設定ファイルに記述されています:
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          システムユニット: <filename>/usr/lib/systemd/system.conf.d/25-defaults-SLE.conf</filename>
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          ユーザースライス: <filename>/usr/lib/systemd/system/user-.slice.d/25-defaults-SLE.conf</filename>
+        </para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      システム上の有効な <literal>DefaultTasksMax</literal> を確認するには、以下を実行します:
+    </para>
+<screen><command>systemctl show --property DefaultTasksMax</command></screen>
+    <important>
+      <para>
+        <literal>infinity</literal> はタスク制限への到達によるサービスの中断を防ぎますが、システムはリソースの枯渇に対して脆弱なままです。悪用されるおそれのあるサービスに対しては、明示的な制限を設定することを推奨します。
+      </para>
+    </important>
+    <para>
+      詳細については、<link xlink:href="https://support.scc.suse.com/s/kb/Configuring-and-tuning-process-and-threads-limits?language=en_US">プロセスおよびスレッド制限の設定と調整</link> も参照してください。
+    </para>
+  </section>
+
+  <section xml:id="sec-tasksmax-overriding">
+    <title><literal>DefaultTasksMax</literal> 値のオーバーライド</title>
+    <para>
+      すべてのシステムユニットに対してグローバルなデフォルト制限を設定するには、<filename>/etc/systemd/system.conf.d/90-system-tasksmax.conf</filename> にドロップインファイルを作成します。例えば、各ユニットを 256 タスクに制限するには、以下のようにします:
+    </para>
+<screen>[Manager]
+DefaultTasksMax=256</screen>
+    <para>
+      設定を適用し、変更を確認します:
+    </para>
+<screen><command>sudo systemctl daemon-reload</command>
+<command>systemctl show --property DefaultTasksMax</command></screen>
+
+    <section xml:id="tasksmax-per-service-limits">
+      <title>サービスごとの制限の設定</title>
+      <para>
+        大規模なデータベースなどの特定のアプリケーションでは、多くの場合、グローバルなデフォルトよりも多くのタスクが必要となります。<command>systemctl set-property</command> を使用して、特定のサービス（MariaDB など）の制限をオーバーライドできます。
+      </para>
+<screen><command>sudo systemctl set-property mariadb.service TasksMax=8192</command></screen>
+      <para>
+        このコマンドは、<filename>/etc/systemd/system/mariadb.service.d/50-TasksMax.conf</filename> に永続的なドロップインファイルを作成します。サービスのステータスにある <literal>Tasks:</literal> の行で、新しい制限を確認してください。
+      </para>
+<screen>Tasks: 30 (limit: 8192)</screen>
+    </section>
+  </section>
+
+  <section xml:id="tasksmax-user-sessions">
+    <title>ユーザーセッションのタスク制限の設定</title>
+    <para>
+      ユーザーセッションでは、システムサービスよりも高い制限が必要になることがよくあります。すべてのユーザーに適用するカスタムのデフォルト値を設定するには、<filename>/etc/systemd/system/user-.slice.d/40-user-taskmax.conf</filename>を作成します。
+    </para>
+<screen>[Slice]
+TasksMax=16284</screen>
+    <tip>
+      <para>
+        <literal>TasksMax</literal>の制限が厳しすぎる場合、システムログに<literal>Failed to fork (Resource temporarily 
+        unavailable)</literal>のようなエラーが記録されます。ワークロードが安定するまで、制限を段階的に増やしてください。
+      </para>
+    </tip>
+  </section>
+</topic>

@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_concepts.xml -->
+
+<topic xml:id="ha-architecture"
+ role="concept" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>体系结构概述</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+         本节介绍了 &sleha; 群集的体系结构以及不同组件如何协同工作。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="ha-architecture-layers">
+    <title>体系结构层级</title>
+    <para>
+      &sleha; 具有分层的体系结构。下图展示了不同层级及其关联组件。
+    </para>
+    <figure xml:id="fig-ha-architecture-layers">
+      <title>&sleha; 群集的体系结构</title>
+      <mediaobject>
+      <imageobject role="fo">
+        <imagedata fileref="ha-cluster-stack-arch.svg" width="100%"/>
+      </imageobject>
+      <imageobject role="html">
+        <imagedata fileref="ha-cluster-stack-arch.svg" width="100%"/>
+      </imageobject>
+      <textobject role="description">
+        <phrase>
+          该图显示了两个群集节点上的组件层。有些组件为节点本地组件，而有些组件则跨节点通信，如 &corosync; 和 CIB。
+        </phrase>
+      </textobject>
+      </mediaobject>
+    </figure>
+    <variablelist>
+      <varlistentry>
+        <term>成员信息和消息传递（&corosync;）</term>
+        <listitem>
+          <para>
+            &cce; 是一个组通信系统，可提供有关群集的消息传递、成员信息及仲裁信息。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>群集资源管理器（&pace;）</term>
+        <listitem>
+          <para>
+            &pace; 是群集资源管理器，负责响应群集中发生的事件。（例如，节点加入或退出群集、资源故障、维护等计划性活动）。<systemitem>pacemakerd</systemitem> 守护程序可启动并监控其他所有相关守护程序。
+          </para>
+          <para>
+            &pace; 层还包含以下组件：
+          </para>
+          <itemizedlist>
+            <listitem>
+              <para>
+                <emphasis role="bold">群集信息数据库 (CIB)</emphasis>
+              </para>
+              <para>
+                在每个节点上，&pace; 都会维护群集信息数据库（CIB）。它以 XML 格式呈现群集配置（包括群集选项、节点、资源、约束及彼此间的关联关系）。CIB 也反映当前群集状态。CIB 管理器 (<systemitem>pacemaker-based</systemitem>) 负责在群集内保持 CIB 同步，并处理群集配置和状态的读写操作。
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                <emphasis role="bold">指定协调器 (DC)</emphasis>
+              </para>
+              <para>
+                <systemitem>pacemaker-controld</systemitem> 守护程序是群集控制器，负责协调所有操作。每个群集节点上都会运行该守护程序的一个实例，但仅会选举一个实例作为 DC。DC 会在群集服务启动时选举产生，如果当前 DC 发生故障或退出群集，也会重新选举 DC。DC 负责判断是否必须执行群集级别的更改（如屏蔽某个节点、迁移资源）。
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                <emphasis role="bold">日程安排程序</emphasis>
+              </para>
+              <para>
+                调度程序以 <systemitem>pacemaker-schedulerd</systemitem> 守护程序的形式在每个节点上运行，但仅在 DC 上处于主动状态。当群集需要进行状态转换时，调度程序会计算群集的预期下一状态，并确定需调度哪些操作以实现该状态。
+              </para>
+            </listitem>
+          </itemizedlist>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>本地执行器</term>
+        <listitem>
+          <para>
+            本地执行器位于每个节点上的 &pace; 层与资源层之间。通过 <systemitem>pacemaker-execd</systemitem> 守护程序，&pace; 可启动、停止并监控资源。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>资源和资源代理</term>
+        <listitem>
+          <para>
+            在 &ha; 群集中，需要具备高可用性的服务称为<emphasis>资源</emphasis>。资源代理 (RA) 是用于启动、停止和监视群集资源的脚本。
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+
+  <section xml:id="ha-architecture-process">
+    <title>处理流程</title>
+    <para>
+      群集中执行的许多操作都会导致群集级别的变更，例如添加或去除群集资源、更改资源约束等。以下示例将说明执行此类操作时群集内发生的情况：
+    </para>
+    <example>
+      <title>添加新资源时的群集流程</title>
+    <procedure>
+      <step>
+        <para>
+          您可以使用 &crmshell; 或 &hawk; 来添加新的群集资源。可从群集中的任意节点执行此操作。添加资源时会修改 CIB。
+        </para>
+      </step>
+      <step>
+        <para>
+          CIB 的变更会复制到所有群集节点。
+        </para>
+      </step>
+      <step>
+        <para>
+          <systemitem>pacemaker-schedulerd</systemitem> 会根据 CIB 中的信息，计算群集的理想状态及实现该状态的方式。它会将指令列表传递给 DC。
+        </para>
+      </step>
+      <step>
+        <para>
+          DC 通过 &corosync; 发送命令，其他节点上的 <systemitem>pacemaker-controld</systemitem> 实例会接收这些命令。
+        </para>
+      </step>
+      <step>
+        <para>
+          每个节点通过其本地执行器 (<systemitem>pacemaker-execd</systemitem>) 执行资源修改操作。<systemitem>pacemaker-execd</systemitem> 守护程序不具备群集感知能力，会直接与资源代理交互。
+        </para>
+      </step>
+      <step>
+        <para>
+          所有节点将操作结果反馈给 DC。
+        </para>
+      </step>
+      <step>
+        <para>
+          如果需要执行屏蔽操作，<systemitem>pacemaker-fenced</systemitem> 会调用屏蔽代理来屏蔽相应节点。
+        </para>
+      </step>
+      <step>
+        <para>
+          当 DC 确认所有必要操作已成功执行后，群集恢复为空闲状态，等待后续事件。
+        </para>
+      </step>
+      <step>
+        <para>
+          如有任何操作未按计划执行，系统会根据 CIB 中记录的新信息，再次调用 <systemitem>pacemaker-schedulerd</systemitem>。
+        </para>
+      </step>
+    </procedure>
+  </example>
+  </section>
+</topic>

@@ -1,0 +1,278 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/rmt_install.xml -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="rmt-deploying-on-kubernetes"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>&kube;クラスタ上への&rmt;のデプロイ</title>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+       このセクションでは、&kube;クラスタ上に&rmt;をデプロイする方法について説明します。これは、&kube;クラスタと対話するためのパッケージマネージャとして<productname>Helm</productname>を使用します。<productname>Helm</productname>を使用する方法の詳細については、<link xlink:href="https://helm.sh/docs/intro/using_helm/"></link>を参照してください。
+      </para>
+    </abstract>
+  </info>
+
+  <section xml:id="rmt-deploying-on-kubernetes-prerequisites">
+    <title>前提条件</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          &kube;クラスタの実行
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          クラスタと対話するように設定された<command>helm</command>コマンド
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          &rmt;および&mariadb;の永続ボリューム用のストレージクラス。<xref linkend="rmt-deploying-on-kubernetes-values"/>の例では<literal>local-path</literal>ストレージクラスを使用していますが、これはRancherワークロードでのみ使用可能です。他のクラスタでは、<literal>local-path</literal>ストレージプロビジョナーをインストールしてください：
+        </para>
+<screen>&prompt.user;kubectl apply -f \
+https://raw.githubusercontent.com/rancher/local-path-provisioner/\
+v0.0.26/deploy/local-path-storage.yaml</screen>
+       <para>
+          または、<literal>app.storage.class</literal>および<literal>db.storage.class</literal>をクラスタ内に既に存在するストレージクラスに設定します。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+
+  <section xml:id="rmt-deploying-on-kubernetes-components">
+    <title>アプリケーションのコンポーネント</title>
+    <para>
+      &rmt;アプリケーションの各コンポーネントは、それぞれ別のコンテナにデプロイされます。&rmt;は以下のコンポーネントで構成されています。
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term>&rmt;サーバ</term>
+        <listitem>
+          <para>
+            Helm値を使用して設定を渡すことができる、&rmt;アプリケーションサーバのコンテナ化バージョン。データは、&kube;クラスタに割り当てられたボリュームに保存されます。ミラーリングが必要なリポジトリの数に応じて、ストレージのサイズを調整してください。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>&mariadb;</term>
+        <listitem>
+          <para>
+            &rmt;のデータベースバックエンド。&rmt;が起動時に必要なデータベースとテーブルを作成するため、インストール後のタスクは不要です。<filename>values.yaml</filename>ファイルでパスワードが指定されていない場合、それらは自動的に生成されます。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>nginx</term>
+        <listitem>
+          <para>
+            &rmt;ルート用に設定されたWebサーバ。Webサーバが適切に設定されていれば、Ingressトラフィック（&rmt;用）をこのnginxサービスに直接送ることができます。nginxがパスルーティングを自動的に処理するため、&rmt;固有のパス処理用にIngressを構成する必要はありません。
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+
+  <section xml:id="rmt-deploying-on-kubernetes-values">
+    <title><filename>values.yaml</filename>ファイル</title>
+    <para>
+      &rmt;チャートには、すべてのパラメーターが文書化され、そのデフォルト値が定義されている<filename>values.yaml</filename>ファイルが含まれています。独自のvaluesファイルを提供することで、これらの値をオーバーライドできます。例：
+    </para>
+<screen>&prompt.user;cat &lt;&lt; EOF &gt; rmt-config.yaml
+---
+app:
+  storage:
+    class: local-path<co xml:id="co-kubernetes-values-appstorage"/>
+  scc:
+    enabled: false
+    username: "UXXXXXXX"
+    password: "PASSXXXX"
+    products_enable:
+      - SLES/15.3/x86_64
+      - sle-module-python2/15.3/x86_64
+    products_disable:
+      - sle-module-legacy/15.3/x86_64
+      - sle-module-cap-tools/15.3/x86_64
+db:
+  storage:
+    class: local-path<co xml:id="co-kubernetes-values-dbstorage"/>
+ingress:
+  enabled: true
+  hosts:
+    - host: chart-example.local
+      paths:
+        - path: "/"
+          pathType: Prefix
+  tls:
+    - secretName: rmt-cert
+      hosts:
+        - chart-example.local
+EOF
+</screen>
+    <calloutlist>
+      <callout arearefs="co-kubernetes-values-appstorage co-kubernetes-values-dbstorage">
+        <para>
+          &rmt;および&mariadb;永続ボリュームのストレージクラス。ストレージクラスはクラスタ内に存在する必要があります。詳細については、<xref linkend="rmt-deploying-on-kubernetes-prerequisites"/>を参照してください。
+        </para>
+      </callout>
+    </calloutlist>
+    <para>
+      また、&rmt;をインストールするには、次を実行します。
+    </para>
+<screen>&prompt.user;helm install rmtsle oci://registry.suse.com/suse/rmt-helm -f rmt-config.yaml</screen>
+   <variablelist xml:id="rmt-deploying-on-kubernetes-required-values">
+            <title>必要な値</title>
+            <varlistentry>
+          <term><emphasis role="strong">Key</emphasis>: app.scc.password</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">タイプ</emphasis>: 文字列
+            </para>
+            <para>
+              <emphasis role="strong">デフォルト</emphasis>: <literal>nil</literal>
+            </para>
+            <para>
+              <emphasis role="strong">説明</emphasis>: <link xlink:href="&sccurl;">&scc;</link>のプロキシパスワード。パスワード文字列は引用符で囲む必要があります。引用符文字<literal>"</literal>が文字列に含まれている場合は、<literal>\</literal>でエスケープする必要があります。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">キー</emphasis>: app.scc.username</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">タイプ</emphasis>: 文字列
+            </para>
+            <para>
+              <emphasis role="strong">デフォルト</emphasis>: <literal>nil</literal>
+            </para>
+            <para>
+              <emphasis role="strong">説明</emphasis>: <link xlink:href="&sccurl;">&scc;</link>のプロキシユーザー名。ユーザー名文字列は引用符で囲む必要があります。引用符文字<literal>"</literal>が文字列に含まれている場合は、<literal>\</literal>でエスケープする必要があります。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Key</emphasis>: app.scc.products_enable</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">タイプ</emphasis>: リスト
+            </para>
+            <para>
+              <emphasis role="strong">デフォルト</emphasis>: <literal>[]</literal>
+            </para>
+            <para>
+              <emphasis role="strong">説明</emphasis>: ミラーリングを有効にする製品のリスト
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Key</emphasis>: app.scc.products_disable</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">タイプ</emphasis>: リスト
+            </para>
+            <para>
+              <emphasis role="strong">デフォルト</emphasis>: <literal>[]</literal>
+            </para>
+            <para>
+              <emphasis role="strong">説明</emphasis>: ミラーリングを無効にする製品のリスト
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">キー</emphasis>: app.storage.class</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">タイプ</emphasis>: 文字列
+            </para>
+            <para>
+              <emphasis role="strong">デフォルト</emphasis>: <literal>""</literal>
+            </para>
+            <para>
+              <emphasis role="strong">説明</emphasis>:Kubernetes <literal>storageclass</literal>。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Key</emphasis>: db.storage.class</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">タイプ</emphasis>: 文字列
+            </para>
+            <para>
+              <emphasis role="strong">デフォルト</emphasis>: <literal>""</literal>
+            </para>
+            <para>
+              <emphasis role="strong">説明</emphasis>:Kubernetes <literal>storageclass</literal>。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">キー</emphasis>: ingress.enabled</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">タイプ</emphasis>: 真偽値
+            </para>
+            <para>
+              <emphasis role="strong">デフォルト</emphasis>: <literal>false</literal>
+            </para>
+            <para>
+              <emphasis role="strong">説明</emphasis>:Ingressの有効化
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Key</emphasis>: ingress.hosts[0]</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">タイプ</emphasis>: オブジェクト
+            </para>
+            <para>
+              <emphasis role="strong">デフォルト</emphasis>: <literal>{"host":"chart-example.local","paths":[{"path":"/","pathType":"Prefix"}]}</literal>
+            </para>
+            <para>
+              <emphasis role="strong">説明</emphasis>:&rmt;サービスにクライアントからアクセスするためのDNS名
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Key</emphasis>: ingress.tls[0].hosts[0]</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">タイプ</emphasis>: 文字列
+            </para>
+            <para>
+              <emphasis role="strong">デフォルト</emphasis>: <literal>"chart-example.local"</literal>
+            </para>
+            <para>
+              <emphasis role="strong">説明</emphasis>:&rmt;サービスにクライアントからアクセスするためのDNS名
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Key</emphasis>: ingress.tls[0].secretName</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">タイプ</emphasis>: 文字列
+            </para>
+            <para>
+              <emphasis role="strong">デフォルト</emphasis>: <literal>"rmt-cert"</literal>
+            </para>
+            <para>
+              <emphasis role="strong">説明</emphasis>:TLS Ingress証明書
+            </para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+   </section>
+</topic>

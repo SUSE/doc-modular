@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<?xml-stylesheet href="urn:x-suse:xslt:profiling:docbook51-profile.xsl"
+ type="text/xml"
+ title="Profiling step"?>
+<!DOCTYPE article
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="yama-troubleshooting" xml:lang="fr-fr"
+ role="task"
+ xmlns="http://docbook.org/ns/docbook" version="5.1"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink">
+  <info>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <title>Dépannage de Yama</title>
+</info>
+<para>
+  Le dépannage de Yama est essentiel car un <literal>ptrace_scope</literal> trop restrictif peut interrompre silencieusement des opérations système critiques, telles que le débogage avec GDB ou la génération de rapports de plantage, ce qui compromet directement la capacité d'un développeur à diagnostiquer les échecs logiciels.
+  </para>
+<para> Les scénarios de dépannage courants incluent :</para>
+  <variablelist>
+    <varlistentry>
+      <term><emphasis>Les débogueurs (GDB) ne peuvent pas s'attacher aux processus</emphasis></term>
+      <listitem> <para>Il s'agit du problème le plus courant. Vous essayez de déboguer un processus en cours d'exécution avec GDB ou strace, et vous obtenez une erreur <literal>Operation not permitted</literal>, même si vous êtes propriétaire du processus. Pour résoudre les problèmes où un <literal>ptrace_scope</literal> Yama restrictif (généralement de niveau 1 ou 2) empêche un débogueur de s'attacher à un processus, assouplissez les restrictions de sécurité du noyau Linux.</para>
+        <para> Tout d'abord, vérifiez la valeur actuelle du paramètre de portée : </para>
+        <screen>cat /proc/sys/kernel/yama/ptrace_scope</screen>
+        <para> Ensuite, mettez à jour la valeur en la faisant passer à <literal>0</literal> pour accorder temporairement à un utilisateur les permissions de déboguer ses propres processus non privilégiés : </para>
+        <screen>&prompt.sudo; echo 0 | sudo tee /proc/sys/kernel/yama/ptrace_scope</screen>
+  <para> Ce réglage assouplit efficacement les restrictions <literal>ptrace</literal> du système, permettant aux outils de débogage standard de fonctionner sans être bloqués par le module de sécurité Linux.
+   </para>
+</listitem>
+ </varlistentry>
+ <varlistentry>
+  <term><emphasis>Réinitialisation des permissions après redémarrage</emphasis></term>
+  <listitem> <para>Vous avez défini manuellement <literal>ptrace_scope</literal> sur 0 pour permettre le travail de développement, mais à chaque redémarrage de la machine, la valeur repasse à 1, ce qui interrompt votre flux de travail. Comme le système de fichiers <literal>/proc</literal> est volatil, toute modification manuelle du <literal>ptrace_scope</literal> YAMA est perdue au redémarrage, car les distributions axées sur la sécurité réinitialisent cette valeur via des fichiers de configuration par défaut. </para>
+ <para>Pour effectuer un réglage permanent, modifiez la configuration persistante située à l'emplacement <literal>/etc/sysctl.d/10-ptrace.conf</literal> ou à un emplacement similaire en faisant passer la valeur de <literal>kernel.yama.ptrace_scope </literal> de 1 à 0. </para>
+ <para> Enregistrez le fichier et appliquez les modifications avec <command>sudo sysctl -p</command>. Cela garantit que les permissions de débogage assouplies restent actives après les redémarrages du système.
+  </para>
+</listitem>
+</varlistentry>
+<varlistentry>
+  <term><emphasis>Débogage réservé à l'administrateur (portée 2)</emphasis></term>
+  <listitem> <para>Vous êtes un développeur avec un accès &sudo;, mais vous ne parvenez toujours pas à vous attacher à un processus que vous avez lancé, même après avoir essayé d'utiliser <command>sudo gdb</command>. Lorsque le <literal>ptrace_scope</literal> YAMA est réglé sur le niveau 2 (attachement réservé à l'administrateur), le système applique une stratégie de sécurité stricte qui empêche les utilisateurs, et parfois même les utilisateurs root, de s'attacher à un processus déjà en cours d'exécution, à moins qu'ils ne possèdent des capacités spécifiques comme <literal>CAP_SYS_PTRACE</literal>. Pour contourner cette restriction sans abaisser le niveau de sécurité global du système, lancez le processus directement via le débogueur plutôt que d'essayer de vous rattacher à un processus existant à l'aide de son PID.
+</para>
+<screen>&prompt.sudo; gdb --args ./my_program</screen>
+<para>Avec cette méthode, le débogueur agit comme le processus parent, établissant une relation légitime qui permet un contrôle total du débogage même lorsque les paramètres de Yama sont restrictifs.</para>
+</listitem>
+</varlistentry>
+   </variablelist>
+</topic>

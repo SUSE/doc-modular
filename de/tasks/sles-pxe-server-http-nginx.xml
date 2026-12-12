@@ -1,0 +1,308 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-configure-nginx"
+ role="task" xml:lang="de-de"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Konfigurieren von nginx für die HTTP-Bereitstellung</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        In diesem Abschnitt wird erklärt, wie nginx so konfiguriert wird, dass PXE-Startinhalte per HTTP bereitgestellt werden, sodass Clients Installationsprogrammdateien wie Kernel-, initrd- und squashfs-Images von einem zentralen Ort aus laden können. Die HTTP-Bereitstellung bietet eine bessere Leistung als TFTP für große Dateien und ist für &productname; &productnumber; &agama;-Installationen erforderlich.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-configure-nginx-intro">
+    <title>Die Rolle von nginx bei der HTTP-Bereitstellung für den PXE-Start</title>
+    <para>
+      nginx fungiert als HTTP-Server für PXE-Startumgebungen und bietet über eine webbasierte Bereitstellung Zugriff auf Installationsprogrammdateien. Der HTTP-Server macht das TFTP-Startverzeichnis und die Installations-Repositorys verfügbar, sodass PXE-Clients Kernel-Images, initrd-Dateien und die Komponenten des &agama;-Installationsprogramms über HTTP herunterladen können anstatt über das langsamere TFTP-Protokoll.
+    </para>
+  </section>
+  <section xml:id="sles-pxe-server-configure-nginx-reqs">
+    <title>Anforderungen für die Konfiguration von nginx für den PXE-Start</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          Das installierte <package>nginx</package>-Paket.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Unter <filename>/srv/tftpboot/boot</filename> organisierte PXE-Startdateien.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Unter <filename>/srv/www/htdocs/install</filename> verfügbare Installations-Repositorys.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Administratorrechte zum Ändern der nginx-Konfiguration.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-configure-nginx-setup">
+    <title>Konfigurieren von nginx für den PXE-Start</title>
+    <para>
+      Die nginx-Konfiguration macht das TFTP-Startverzeichnis über einen Alias in einem eigenen location-Block verfügbar und stellt Installations-Repositorys direkt aus dem Dokumentenstammverzeichnis bereit.
+    </para>
+    <procedure xml:id="proc-configure-nginx">
+      <title>Einrichten des nginx-HTTP-Servers</title>
+      <step>
+        <para>
+          Bearbeiten Sie die Konfigurationsdatei:
+        </para>
+<screen>&prompt.sudo;<command>vim /etc/nginx/nginx.conf</command></screen>
+      </step>
+      <step>
+        <para>
+          Konfigurieren Sie den HTTP-Serverblock in Abschnitt <literal>http</literal>:
+        </para>
+<screen>&prompt.sudo;<command>cat > /etc/nginx/nginx.conf &lt;&lt; 'EOF'</command>
+http {
+
+    include             mime.types;
+    default_type        application/octet-stream;
+
+    charset             utf-8;
+    sendfile            on;
+    keepalive_timeout   65;
+
+    server {
+        listen          80  default_server;
+        listen     [::]:80  default_server;
+
+        location / {
+            root   /srv/www/htdocs/;
+            index  index.html index.htm;
+        }
+
+        error_page   500 502 503 504  /50x.html;
+        location = /50x.html {
+            root   /srv/www/htdocs/;
+        }
+
+        # Expose TFTP boot directory for HTTP boot
+        location /boot {
+            alias      /srv/tftpboot/boot;
+            autoindex  on;
+        }
+    }
+}
+
+events {
+    worker_connections  1024;
+}
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          Testen Sie die Syntax der nginx-Konfiguration:
+        </para>
+<screen>&prompt.sudo;<command>nginx -t</command></screen>
+      </step>
+      <step>
+       <para>
+        Erlauben Sie nginx, Dateien aus dem folgenden Verzeichnis bereitzustellen:
+       </para>
+<screen>&prompt.sudo;<command>setsebool -P httpd_serve_cobbler_files=1</command></screen>
+      </step>
+      <step>
+        <para>
+          Aktivieren und starten Sie den nginx-Dienst:
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable --now nginx.service</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-configure-nginx-verify">
+    <title>Überprüfung des nginx-HTTP-Zugriffs</title>
+    <para>
+      Testen Sie die Funktionalität des HTTP-Servers, um sicherzustellen, dass er PXE-Startdateien und Installationsinhalte für Clients bereitstellen kann.
+    </para>
+    <procedure xml:id="proc-verify-nginx">
+      <title>Testen des nginx-HTTP-Servers</title>
+      <step>
+        <para>
+          Testen Sie den HTTP-Zugriff auf Startdateien:
+        </para>
+<screen>&prompt.user;<command>curl -I http://localhost/boot/</command></screen>
+      </step>
+      <step>
+        <para>
+          Testen Sie den Zugriff auf das Installationsverzeichnis:
+        </para>
+<screen>&prompt.user;<command>curl -I http://localhost/install/</command></screen>
+      </step>
+      <step>
+        <para>
+          Überprüfen Sie, ob auf eine bestimmte Installationsprogrammdatei zugegriffen werden kann:
+        </para>
+        <stepalternatives>
+          <step>
+            <para>
+              Für &x86-64;:
+            </para>
+<screen>&prompt.user;<command>curl -I http://localhost/boot/images/SLES-16.0/x86_64/squashfs.img</command></screen>
+          </step>
+          <step os="sles">
+            <para>
+              Für &aarch64;:
+            </para>
+<screen>&prompt.user;<command>curl -I http://localhost/boot/images/SLES-16.0/aarch64/squashfs.img</command></screen>
+          </step>
+          <step>
+            <para>
+              Für &ppc64le;:
+            </para>
+<screen>&prompt.user;<command>curl -I http://localhost/boot/images/SLES-16.0/ppc64le/squashfs.img</command></screen>
+          </step>
+        </stepalternatives>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-configure-nginx-troubleshooting">
+    <title>Fehlerbehebung bei Problemen mit der nginx-HTTP-Bereitstellung für den PXE-Start</title>
+    <para>
+      Dieser Abschnitt beschreibt häufige Probleme beim Konfigurieren von nginx für die HTTP-Bereitstellung beim PXE-Start.
+    </para>
+    <section xml:id="sles-pxe-server-nginx-troubleshoot-config">
+      <title>Fehler bei der Konfigurationssyntax</title>
+      <para>
+        Eine falsche nginx-Konfigurationssyntax verhindert, dass der Dienst ordnungsgemäß gestartet oder neu geladen wird.
+      </para>
+      <procedure xml:id="proc-debug-nginx-config">
+        <title>Beheben von Problemen bei der nginx-Konfiguration</title>
+        <step>
+          <para>
+            Testen Sie die Konfigurationssyntax:
+          </para>
+<screen>&prompt.sudo;<command>nginx -t</command></screen>
+        </step>
+        <step>
+          <para>
+            Überprüfen Sie den nginx-Dienststatus, ob beim Start ein Fehler auftritt:
+          </para>
+<screen>&prompt.user;<command>systemctl status nginx.service</command></screen>
+        </step>
+        <step>
+          <para>
+            Zeigen Sie detaillierte Fehlerprotokolle an:
+          </para>
+<screen>&prompt.user;<command>journalctl -u nginx.service -f</command></screen>
+        </step>
+        <step>
+          <para>
+            Überprüfen Sie die nginx-Fehlerprotokolldatei:
+          </para>
+<screen>&prompt.user;<command>tail -f /var/log/nginx/error.log</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-nginx-troubleshoot-permissions">
+      <title>Probleme beim Dateizugriff und bei Berechtigungen</title>
+      <para>
+        nginx kann aufgrund falscher Berechtigungen oder fehlender Verzeichnisse möglicherweise keine Dateien bereitstellen.
+      </para>
+      <procedure xml:id="proc-debug-nginx-permissions">
+        <title>Beheben von Problemen beim Dateizugriff</title>
+        <step>
+          <para>
+            Überprüfen Sie, ob das Startverzeichnis vorhanden und aufrufbar ist:
+          </para>
+<screen>&prompt.user;<command>ls -la /srv/tftpboot/boot/</command></screen>
+        </step>
+        <step>
+          <para>
+            Überprüfen Sie, ob das Installationsverzeichnis vorhanden ist:
+          </para>
+<screen>&prompt.user;<command>ls -la /srv/www/htdocs/install/</command></screen>
+        </step>
+        <step>
+          <para>
+            Überprüfen Sie, ob nginx die Verzeichnisse lesen kann:
+          </para>
+<screen>&prompt.user;<command>sudo -u nginx ls /srv/tftpboot/boot/</command></screen>
+        </step>
+        <step>
+          <para>
+            Erstellen Sie bei Bedarf fehlende Verzeichnisse:
+          </para>
+<screen>&prompt.sudo;<command>mkdir -p /srv/www/htdocs/install</command></screen>
+        </step>
+        <step>
+          <para>
+            Legen Sie entsprechenden Berechtigungen fest:
+          </para>
+<screen>&prompt.sudo;<command>chmod -R 755 /srv/tftpboot/boot /srv/www/htdocs/install</command></screen>
+        </step>
+        <step>
+         <para>
+          Wenn nginx weiterhin keine Dateien aus <filename>/srv/tftpboot/boot</filename> bereitstellen kann, stellen Sie den Dateikontext &selnx; wieder her, nachdem Sie Dateien in diesen Verzeichnissen abgelegt oder dorthin verschoben haben:
+         </para>
+<screen>&prompt.sudo;<command>restorecon -Rv /srv/www/htdocs/install</command></screen>
+<screen>&prompt.sudo;<command>restorecon -Rv /srv/tftpboot/boot</command></screen>
+         <note>
+          <title>Überprüfung des &selnx;-Zugriffs</title>
+          <para>
+           Dieser Schritt ist zusätzlich zu <command>setsebool -P httpd_serve_cobbler_files=1</command> erforderlich. Führen Sie <command>ausearch -m avc -ts recent</command> aus, um nach &selnx;-Verweigerungen zu suchen; der Befehl sollte keine Ausgabe erzeugen, sobald der Zugriff korrekt eingerichtet ist. Umgehen Sie verbleibende Verweigerungen nicht mit <command>audit2allow</command>. Überprüfen Sie stattdessen den Dateikontext mit <command>ls -lZ</command> oder <command>matchpathcon</command> und stellen Sie sicher, dass die erforderlichen booleschen Einstellungen aktiviert sind.
+          </para>
+         </note>
+       </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-nginx-troubleshoot-port">
+      <title>Konflikte bei der Portbindung</title>
+      <para>
+        nginx kann möglicherweise nicht gestartet werden, wenn ein anderer Dienst Port 80 verwendet.
+      </para>
+      <procedure xml:id="proc-debug-nginx-port">
+        <title>Lösen von Anschlusskonflikten</title>
+        <step>
+          <para>
+            Überprüfen Sie, wovon Port 80 verwendet wird:
+          </para>
+<screen>&prompt.user;<command>ss -tlnp | grep :80</command></screen>
+        </step>
+        <step>
+          <para>
+            Halten Sie in Konflikt stehende Dienste bei Bedarf an:
+          </para>
+<screen>&prompt.sudo;<command>systemctl stop apache2</command></screen>
+        </step>
+        <step>
+          <para>
+            Starten Sie den nginx-Dienst:
+          </para>
+<screen>&prompt.sudo;<command>systemctl start nginx.service</command></screen>
+        </step>
+        <step>
+          <para>
+            Überprüfen Sie, ob nginx Port 80 überwacht:
+          </para>
+<screen>&prompt.user;<command>ss -tlnp | grep :80</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+  <section xml:id="sles-pxe-server-configure-nginx-next-steps">
+    <title>Nächste Schritte</title>
+    <para>
+      nginx ist nun bereit, Boot-Dateien und Inhalte des Installationsprogramms über HTTP bereitzustellen. Konfigurieren Sie als Nächstes die DHCP-Dienste, um PXE-Clients an die entsprechenden Bootloader und HTTP-Ressourcen weiterzuleiten.
+    </para>
+  </section>
+</topic>

@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="pcp-recording-metrics"
+ role="task" xml:lang="de-de"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Aufzeichnen von Kennzahlen von entfernten Systemen</title>
+    <meta name="maintainer" content="jsindelarova@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Das Thema behandelt das Sammeln von PCP-Metriken von anderen Systemen auf einem zentralen Überwachungshost.
+      </para>
+    </abstract>
+  </info>
+  <para>
+    Sie können Metriken von mehreren entfernten Systemen (Clients) auf einem zentralen Überwachungssystem sammeln. Auf jedem Client muss lediglich <command>pmcd</command> laufen und erreichbar sein. <command>pmlogger</command> auf dem Überwachungssystem ruft dann die Metriken von jedem Client ab und protokolliert sie lokal.
+  </para>
+  <procedure xml:id="pcp-recording-metrics-procedure">
+    <title>Aufzeichnen von Metriken eines entfernten Clients</title>
+    <step>
+      <para>
+        Installieren Sie auf jedem Client PCP wie in <xref linkend="pcp-installing"/> beschrieben, erlauben Sie dann entfernte Verbindungen und aktivieren Sie <command>pmcd</command>:
+      </para>
+<screen>&prompt.sudo;<command>sed -i 's/^PMCD_LOCAL=1/PMCD_LOCAL=0/' /etc/sysconfig/pmcd</command>
+&prompt.sudo;<command>systemctl enable --now pmcd</command></screen>
+    </step>
+    <step>
+      <para>
+        Öffnen Sie auf jedem Client den <command>pmcd</command>-Port in &firewalld;:
+      </para>
+<screen>&prompt.sudo;<command>firewall-cmd --add-port=44321/tcp --permanent</command>
+&prompt.sudo;<command>firewall-cmd --reload</command></screen>
+    </step>
+    <step xml:id="pmlogger-config">
+      <para>
+        Erstellen Sie auf dem Überwachungssystem eine <command>pmlogger</command>-Steuerdatei für jeden Client unter <filename>/etc/pcp/pmlogger/control.d/</filename>, zum Beispiel <filename>/etc/pcp/pmlogger/control.d/<replaceable>CLIENT</replaceable></filename>, mit folgendem Inhalt:
+      </para>
+<screen>$version=1.1
+
+<replaceable>CLIENT_HOSTNAME</replaceable> n n PCP_ARCHIVE_DIR/<replaceable>CLIENT</replaceable> -N -r -T24h10m -c config.default -v 100Mb</screen>
+      <para>
+        <replaceable>CLIENT_HOSTNAME</replaceable> muss im DNS auflösbar sein; Sie können stattdessen eine IP-Adresse oder einen vollqualifizierten Domänennamen (FQDN) verwenden. Einzelheiten zum Format der Steuerdatei finden Sie unter <xref linkend="sec-control-local"/>.
+      </para>
+      <warning>
+        <title>Unbemerkter Fehler bei der Protokollierung durch ein vorab erstelltes Archivverzeichnis</title>
+        <para>
+          Lassen Sie <command>pmlogger</command> <filename>PCP_ARCHIVE_DIR/<replaceable>CLIENT</replaceable></filename> (standardmäßig <filename>/var/log/pcp/pmlogger/<replaceable>CLIENT</replaceable></filename>) selbst mit den richtigen Eigentumsrechten erstellen. Wenn es bereits existiert und <systemitem class="username">root</systemitem> gehört, kann <command>pmlogger</command>&mdash;das als <systemitem class="username">pcp</systemitem>-Benutzer ausgeführt wird&mdash; seine Sperrdatei dort nicht schreiben, und die Protokollierung schlägt ohne offensichtlichen Fehler fehl.
+        </para>
+      </warning>
+    </step>
+    <step>
+      <para>
+        Lösen Sie eine Überprüfung aus, damit <command>pmlogger</command> die neue Steuerdatei sofort anwendet, anstatt auf den nächsten geplanten Durchlauf von <systemitem>pmlogger_check.timer</systemitem> zu warten:
+      </para>
+<screen>&prompt.sudo;<command>systemctl start pmlogger_check.service</command></screen>
+    </step>
+    <step>
+      <para>
+        Überprüfen Sie, ob Metriken vom Client gesammelt werden:
+      </para>
+<screen>&prompt.user;<command>ls</command> -l /var/log/pcp/pmlogger/<replaceable>CLIENT</replaceable>/
+
+total 288
+-rw-r--r--. 1 pcp pcp  35032 Sep  3 16:07 20260903.16.07.0
+-rw-r--r--. 1 pcp pcp    904 Sep  3 16:07 20260903.16.07.index
+-rw-r--r--. 1 pcp pcp 219161 Sep  3 16:07 20260903.16.07.meta
+-rw-r--r--. 1 pcp pcp    276 Sep  3 16:07 Latest
+-rw-r--r--. 1 pcp pcp  27174 Sep  3 16:07 pmlogger.log</screen>
+    </step>
+  </procedure>
+</topic>

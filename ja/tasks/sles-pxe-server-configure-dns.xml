@@ -1,0 +1,281 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-configure-dns"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>dnsmasqを使用したDNSサーバの設定</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        このセクションでは、&productname; &productnumber;インストールリソースにアクセスするPXEクライアントにホスト名解決を提供するために、dnsmasqを使用してDNSサービスを設定する方法を説明します。DNS設定により、クライアントはブートURLやDHCP設定でIPアドレスの代わりにホスト名を使用できるようになります。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-configure-dns-intro">
+    <title>PXEブート環境におけるDNSの役割</title>
+    <para>
+      DNSサービスにより、PXEクライアントはブートURLやインストールソース内のホスト名を解決できます。DNSサーバの完全な設定はこのドキュメントの範囲外ですが、このセクションでは、クライアントがPXEサーバのホスト名（pxe.example.net）をIPアドレスに解決できるようにする、dnsmasqを使用した基本的なDNS設定について説明します。
+    </para>
+    <para>
+      DNS設定がない場合、ブートURLは<literal>http://192.168.1.200/</literal>や<literal>http://[2001:db8:0:1::200]/</literal>のようなIPアドレスを直接使用する必要があります。BIOS/UEFIファームウェアの実装によっては、DHCP TFTP URLのホスト名をサポートしておらず、<literal>tftp://[2001:db8:0:1::200]/</literal>のようなIPアドレスを必要とするものもあります。
+    </para>
+  </section>
+  <section xml:id="sles-pxe-server-configure-dns-requirements">
+    <title>dnsmasqのDNSサービスを設定するための要件</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          インストール済みの<package>dnsmasq</package>パッケージ。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          PXEサーバ用に設定された静的IPアドレス。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          DNSサービスを設定するための管理者特権。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-configure-dns-setup">
+    <title>PXEクライアントのホスト名解決のためのdnsmasqの設定</title>
+    <para>
+      dnsmasq DNS設定はローカルホストの名前解決を提供し、外部クエリにはアップストリームネームサーバを使用します。
+    </para>
+    <procedure xml:id="proc-configure-dnsmasq-dns">
+      <title>dnsmasq DNSサーバの設定</title>
+      <step>
+        <para>
+          dnsmasq用のDNS設定ファイルを作成します。
+        </para>
+<screen>&prompt.sudo;<command>cat > /etc/dnsmasq.d/dns.conf &lt;&lt; 'EOF'</command>
+# DNS configuration file for dnsmasq
+
+# Log DNS queries
+log-queries
+
+# DNS cache behavior
+cache-size=10000
+local-ttl=60
+neg-ttl=10
+
+# Never forward A or AAAA queries for plain names to upstream name servers
+domain-needed
+
+# Add local domain to simple names in /etc/hosts and DHCP
+expand-hosts
+
+# Specifies DNS domain and networks including local forward and reverse declarations
+domain=example.net,192.168.1.0/24,local
+domain=example.net,2001:db8:0:1::/64,local
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          システムのhostsファイルにホスト名のエントリを追加します。
+        </para>
+<screen>&prompt.sudo;<command>cat >> /etc/hosts &lt;&lt; 'EOF'</command>
+192.168.1.200 pxe.example.net
+2001:db8:0:1::200 pxe.example.net
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          dnsmasqの設定をテストします。
+        </para>
+<screen>&prompt.sudo;<command>dnsmasq --test</command></screen>
+      </step>
+      <step>
+        <para>
+          dnsmasqサービスを有効にして開始します。
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable --now dnsmasq</command></screen>
+      </step>
+    </procedure>
+    <note>
+      <title>DNS転送の動作</title>
+      <para>
+        デフォルトでは、dnsmasqは<filename>/etc/resolv.conf</filename>のネームサーバをフォワーダとして使用し、<filename>/etc/hosts</filename>からレコードを提供します。これにより、PXEサーバは、外部ホスト名を解決しながら、PXE関連サービスにローカル解決を提供できます。
+      </para>
+    </note>
+  </section>
+  <section xml:id="sles-pxe-server-configure-dns-verify">
+    <title>DNS設定の検証</title>
+    <para>
+      DNSサーバの機能をテストし、PXEクライアントのホスト名解決が機能することを確認します。
+    </para>
+    <procedure xml:id="proc-verify-dns">
+      <title>DNSサーバ機能のテスト</title>
+      <step>
+        <para>
+          IPv4ホスト名解決をテストします。
+        </para>
+<screen>&prompt.user;<command>nslookup pxe.example.net localhost</command></screen>
+      </step>
+      <step>
+        <para>
+          IPv6ホスト名解決をテストします。
+        </para>
+<screen>&prompt.user;<command>nslookup pxe.example.net localhost | grep 2001:db8</command></screen>
+      </step>
+      <step>
+        <para>
+          IPv4のDNS逆引きをテストします。
+        </para>
+<screen>&prompt.user;<command>nslookup 192.168.1.200 localhost</command></screen>
+      </step>
+      <step>
+        <para>
+          外部DNS転送がまだ機能していることを確認します。
+        </para>
+<screen>&prompt.user;<command>nslookup google.com localhost</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-configure-dns-troubleshooting">
+    <title>dnsmasqのDNSに関する問題のトラブルシューティング</title>
+    <para>
+      このセクションでは、PXE環境でDNSサービス用にdnsmasqを設定する際によくある問題について説明します。
+    </para>
+    <section xml:id="sles-pxe-server-dns-troubleshoot-config">
+      <title>dnsmasqの設定とサービスの問題</title>
+      <para>
+        dnsmasqは、設定エラーやポートの競合が原因で起動に失敗することがあります。
+      </para>
+      <procedure xml:id="proc-debug-dns-config">
+        <title>DNS設定の問題の解決</title>
+        <step>
+          <para>
+            dnsmasq設定構文をテストします。
+          </para>
+<screen>&prompt.sudo;<command>dnsmasq --test</command></screen>
+        </step>
+        <step>
+          <para>
+            dnsmasqサービスの状態を確認します。
+          </para>
+<screen>&prompt.user;<command>systemctl status dnsmasq</command></screen>
+        </step>
+        <step>
+          <para>
+            DNSポート53を使用しているサービスを確認します。
+          </para>
+<screen>&prompt.user;<command>ss -ulnp | grep :53</command></screen>
+        </step>
+        <step>
+          <para>
+            dnsmasqのログでエラーを確認します。
+          </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq -f</command></screen>
+        </step>
+        <step>
+          <para>
+            必要であれば、競合するDNSサービスを停止します。
+          </para>
+<screen>&prompt.sudo;<command>systemctl stop systemd-resolved</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-dns-troubleshoot-resolution">
+      <title>PXEクライアントのホスト名解決エラー</title>
+      <para>
+        DNSクエリは、誤った設定やホスト名エントリの欠落が原因で失敗することがあります。
+      </para>
+      <procedure xml:id="proc-debug-dns-resolution">
+        <title>DNS解決の問題の診断</title>
+        <step>
+          <para>
+            hostsファイルにホスト名のエントリが存在するかどうかを確認します。
+          </para>
+<screen>&prompt.user;<command>grep pxe.example.net /etc/hosts</command></screen>
+        </step>
+        <step>
+          <para>
+            dnsmasqでドメイン設定を確認します。
+          </para>
+<screen>&prompt.user;<command>grep domain= /etc/dnsmasq.d/dns.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            詳細出力でDNSクエリをテストします。
+          </para>
+<screen>&prompt.user;<command>dig @localhost pxe.example.net</command></screen>
+        </step>
+        <step>
+          <para>
+            dnsmasqのクエリログを監視します。
+          </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq | grep "query"</command></screen>
+        </step>
+        <step>
+          <para>
+            dnsmasqを再起動して設定を再ロードします。
+          </para>
+<screen>&prompt.sudo;<command>systemctl restart dnsmasq</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-dns-troubleshoot-forwarding">
+      <title>dnsmasqのDNS転送の問題</title>
+      <para>
+        アップストリームネームサーバの設定が正しくない場合、外部DNSクエリが失敗することがあります。
+      </para>
+      <procedure xml:id="proc-debug-dns-forwarding">
+        <title>DNS転送に関する問題のトラブルシューティング</title>
+        <step>
+          <para>
+            アップストリームネームサーバの設定を確認します。
+          </para>
+<screen>&prompt.user;<command>cat /etc/resolv.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            アップストリームネームサーバへの直接クエリをテストします。
+          </para>
+<screen>&prompt.user;<command>nslookup google.com 8.8.8.8</command></screen>
+        </step>
+        <step>
+          <para>
+            dnsmasqの転送設定を確認します。
+          </para>
+<screen>&prompt.user;<command>grep -E "server=|no-resolv" /etc/dnsmasq.d/dns.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            必要に応じて、特定のアップストリームネームサーバを追加します。
+          </para>
+<screen>&prompt.sudo;<command>echo "server=8.8.8.8" >> /etc/dnsmasq.d/dns.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            dnsmasqサービスを再起動します。
+          </para>
+<screen>&prompt.sudo;<command>systemctl restart dnsmasq</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+  <section xml:id="sles-pxe-server-configure-dns-next-steps">
+    <title>次のステップ</title>
+    <para>
+      DNSが設定されたので、PXEクライアントはブートURLやインストールソース内のホスト名を解決できるようになりました。次に、クライアント設定のためにこのDNSサーバを参照するDHCPサービスを設定します。
+    </para>
+  </section>
+</topic>

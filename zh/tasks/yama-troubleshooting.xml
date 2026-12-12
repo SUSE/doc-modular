@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<?xml-stylesheet href="urn:x-suse:xslt:profiling:docbook51-profile.xsl"
+ type="text/xml"
+ title="Profiling step"?>
+<!DOCTYPE article
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="yama-troubleshooting" xml:lang="zh-cn"
+ role="task"
+ xmlns="http://docbook.org/ns/docbook" version="5.1"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink">
+  <info>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <title>Yama 故障排查</title>
+</info>
+<para>
+  排查 Yama 故障至关重要，因为过于严格的 <literal>ptrace_scope</literal> 可能会悄无声息地破坏关键的系统操作，例如使用 GDB 进行调试或生成崩溃报告，直接影响开发人员诊断软件故障的能力。
+  </para>
+<para> 常见的故障排查场景包括：</para>
+  <variablelist>
+    <varlistentry>
+      <term><emphasis>调试器（GDB）无法附加到进程</emphasis></term>
+      <listitem> <para>这是最常见的问题。您尝试使用 GDB 或 strace 调试正在运行的进程，但即使您拥有该进程，也会收到 <literal>Operation not permitted</literal> 错误。要解决限制性的 Yama <literal>ptrace_scope</literal>（通常为级别 1 或 2）阻止调试器附加到进程的问题，请降低内核的安全约束。</para>
+        <para> 首先，检查范围的当前状态：</para>
+        <screen>cat /proc/sys/kernel/yama/ptrace_scope</screen>
+        <para> 随后，将值更新为 <literal>0</literal>，以暂时授予用户调试其自身非特权进程的权限：</para>
+        <screen>&prompt.sudo; echo 0 | sudo tee /proc/sys/kernel/yama/ptrace_scope</screen>
+  <para> 此调整有效地放宽了系统的 <literal>ptrace</literal> 限制，使标准调试工具能够在不被 Linux 安全模块阻止的情况下运行。
+   </para>
+</listitem>
+ </varlistentry>
+ <varlistentry>
+  <term><emphasis>重启后权限恢复原状</emphasis></term>
+  <listitem> <para>您手动将 <literal>ptrace_scope</literal> 设置为 0 以进行开发工作，但每次机器重启时，它都会切回 1，从而中断您的工作流程。由于 <literal>/proc</literal> 文件系统是易失性的，对 YAMA <literal>ptrace_scope</literal> 的任何手动更改在重启后都会丢失，因为以安全为导向的发行版会通过默认配置文件重置此值。</para>
+ <para>要进行永久性调整，请修改位于 <literal>/etc/sysctl.d/10-ptrace.conf</literal> 或类似路径下的持久配置文件，将 <literal>kernel.yama.ptrace_scope </literal> 的值从 1 更改为 0。</para>
+ <para> 保存文件并使用 <command>sudo sysctl -p</command> 应用更改。这确保了放宽的调试权限在系统重启后依然有效。
+  </para>
+</listitem>
+</varlistentry>
+<varlistentry>
+  <term><emphasis>仅限管理员调试（范围 2）</emphasis></term>
+  <listitem> <para>您是一位拥有 &sudo; 权限的开发人员，但即使尝试使用 <command>sudo gdb</command>，您仍然无法附加到您启动的进程。当 YAMA <literal>ptrace_scope</literal> 设置为级别 2（仅限管理员附加）时，系统会执行严格的安全策略，阻止用户（有时甚至是 root 用户）附加到正在运行的进程，除非他们拥有特定的能力，例如 <literal>CAP_SYS_PTRACE</literal>。要绕过此限制而不降低系统的全局安全级别，请直接通过调试器启动进程，而不是尝试附加到现有 PID。
+</para>
+<screen>&prompt.sudo; gdb --args ./my_program</screen>
+<para>通过此方法，调试器充当父进程，建立起合法的关系，从而即使在限制性的 Yama 设置下也能实现完全的调试控制。</para>
+</listitem>
+</varlistentry>
+   </variablelist>
+</topic>

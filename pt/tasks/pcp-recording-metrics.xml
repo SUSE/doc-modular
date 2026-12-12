@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="pcp-recording-metrics"
+ role="task" xml:lang="pt-br"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Gravando métricas de sistemas remotos</title>
+    <meta name="maintainer" content="jsindelarova@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        O tópico aborda a coleta de métricas PCP de outros sistemas em um host de monitoramento central.
+      </para>
+    </abstract>
+  </info>
+  <para>
+    Você pode coletar métricas de vários sistemas remotos (clientes) em um sistema de monitoramento central. Cada cliente precisa apenas de <command>pmcd</command> em execução e acessível. No sistema de monitoramento, <command>pmlogger</command> coleta as métricas de cada cliente e as registra localmente.
+  </para>
+  <procedure xml:id="pcp-recording-metrics-procedure">
+    <title>Gravando métricas de um cliente remoto</title>
+    <step>
+      <para>
+        Em cada cliente, instale o PCP conforme descrito em <xref linkend="pcp-installing"/>, depois permita conexões remotas e habilite <command>pmcd</command>:
+      </para>
+<screen>&prompt.sudo;<command>sed -i 's/^PMCD_LOCAL=1/PMCD_LOCAL=0/' /etc/sysconfig/pmcd</command>
+&prompt.sudo;<command>systemctl enable --now pmcd</command></screen>
+    </step>
+    <step>
+      <para>
+        Em cada cliente, abra a porta <command>pmcd</command> no &firewalld;:
+      </para>
+<screen>&prompt.sudo;<command>firewall-cmd --add-port=44321/tcp --permanent</command>
+&prompt.sudo;<command>firewall-cmd --reload</command></screen>
+    </step>
+    <step xml:id="pmlogger-config">
+      <para>
+        No sistema de monitoramento, crie um perfil <command>pmlogger</command> para cada cliente em <filename>/etc/pcp/pmlogger/control.d/</filename>, por exemplo <filename>/etc/pcp/pmlogger/control.d/<replaceable>CLIENT</replaceable></filename>, com o seguinte conteúdo:
+      </para>
+<screen>$version=1.1
+
+<replaceable>CLIENT_HOSTNAME</replaceable> n n PCP_ARCHIVE_DIR/<replaceable>CLIENT</replaceable> -N -r -T24h10m -c config.default -v 100Mb</screen>
+      <para>
+        <replaceable>CLIENT_HOSTNAME</replaceable> deve ser resolvable no DNS; você pode usar um endereço IP ou um nome de domínio completo e qualificado (FQDN) em vez disso. Para detalhes sobre o formato do perfil, consulte <xref linkend="sec-control-local"/>.
+      </para>
+      <warning>
+        <title>Falha silenciosa no registro de logs devido a um diretório de arquivamento pré-criado</title>
+        <para>
+          Deixe que <command>pmlogger</command> crie <filename>PCP_ARCHIVE_DIR/<replaceable>CLIENT</replaceable></filename> (por padrão, <filename>/var/log/pcp/pmlogger/<replaceable>CLIENT</replaceable></filename>) por conta própria, com o proprietário correto. Se ele já existir e for de propriedade de <systemitem class="username">root</systemitem>, <command>pmlogger</command>&mdash;que é executado como o usuário <systemitem class="username">pcp</systemitem>&mdash;não consegue gravar seu arquivo de bloqueio lá, e o registro de log falha sem um erro óbvio.
+        </para>
+      </warning>
+    </step>
+    <step>
+      <para>
+        Acione uma verificação para que <command>pmlogger</command> aplique o novo perfil imediatamente, em vez de esperar pela próxima execução agendada de <systemitem>pmlogger_check.timer</systemitem>:
+      </para>
+<screen>&prompt.sudo;<command>systemctl start pmlogger_check.service</command></screen>
+    </step>
+    <step>
+      <para>
+        Confirme se as métricas estão sendo coletadas do cliente:
+      </para>
+<screen>&prompt.user;<command>ls</command> -l /var/log/pcp/pmlogger/<replaceable>CLIENT</replaceable>/
+
+total 288
+-rw-r--r--. 1 pcp pcp  35032 Sep  3 16:07 20260903.16.07.0
+-rw-r--r--. 1 pcp pcp    904 Sep  3 16:07 20260903.16.07.index
+-rw-r--r--. 1 pcp pcp 219161 Sep  3 16:07 20260903.16.07.meta
+-rw-r--r--. 1 pcp pcp    276 Sep  3 16:07 Latest
+-rw-r--r--. 1 pcp pcp  27174 Sep  3 16:07 pmlogger.log</screen>
+    </step>
+  </procedure>
+</topic>

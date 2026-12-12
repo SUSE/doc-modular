@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="deployment-reencryption"
+ role="task" xml:lang="de-de"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Erneutes Verschlüsseln des verschlüsselten Systems</title><!-- can be changed via merge
+in the assembly -->
+    <!-- add author's e-mail -->
+    <meta name="maintainer" content="jsindelarova@suse.com" its:translate="no"/>
+    <abstract><!-- can be changed via merge in the assembly -->
+      <para>
+       Dieses Thema enthält Anweisungen zum Ändern des standardmäßigen Passwortsatzes nach der Bereitstellung des verschlüsselten Images.
+      </para>
+    </abstract>
+  </info>
+  <warning>
+    <title>Das System ist nicht gesichert</title>
+    <para>
+      Das System ist nicht gesichert. Speichern Sie also keine sensiblen Daten darin, solange die Neuverschlüsselung des Datenträgers nicht abgeschlossen ist.
+    </para>
+  </warning>
+  <note>
+    <title>Dieser Schritt ist nicht erforderlich, wenn Sie Ihr System mit &jeosfirstboot; bereitgestellt haben.</title>
+    <para>
+    &jeosfirstboot; fordert Sie während der Implementierungsphase zur Eingabe eines neuen Passwortsatzes auf. Nachdem Sie ihn eingegeben haben, wird das System automatisch wieder verschlüsselt, so dass keine weiteren Maßnahmen erforderlich sind.
+    </para>
+  </note>
+  <para>
+    Die verschlüsselten &productname;-Images werden mit einem standardmäßigen LUKS-Passwortsatz ausgeliefert. Beim ersten Systemstart versucht das System, die Festplatte neu zu verschlüsseln. Wenn die Neuverschlüsselung nicht stattfindet oder fehlschlägt, verschlüsseln Sie die Festplatte neu und legen Sie nach der Implementierung einen neuen Passwortsatz fest oder registrieren Sie einen Schlüssel mit TPM. Wenn die Neuverschlüsselung erfolgreich ist, legen Sie einfach einen neuen Passwortsatz fest oder registrieren Sie einen Schlüssel mit TPM. Gehen Sie in beiden Fällen wie unten beschrieben vor. Führen Sie die Schritte in der gleichen Shell-Sitzung aus.  
+     
+  </para>
+  
+  <procedure>
+    <step>
+      <para>
+        Entfernen Sie die Dateien:
+      </para>
+      <screen>&prompt.root;<command>rm /root/.root.keyfile /etc/dracut.conf.d/99-luks-boot.conf</command></screen>
+    </step>
+    <step>
+      <para>
+        Importieren Sie die benötigten Funktionen in Ihre Shell:
+      </para>
+      <screen>&prompt.root;source /usr/share/fde/luks</screen>
+    </step>
+        <step>
+      <para>
+        Identifizieren Sie das zugrunde liegende LUKS-Gerät und definieren Sie weitere verwendete Variablen:
+      </para>
+      <screen>&prompt.root;luks_name=$(expr "`df --output=source / | grep /dev/`" :
+      ".*/\(.*\)")</screen>
+      <para>
+        und:
+      </para>
+      <screen>&prompt.root;luks_dev=$(luks_get_underlying_device "$luks_name")</screen>
+    </step>    
+    <step>
+      <para>
+        Überprüfen Sie, ob das Image bereits neu verschlüsselt wurde.
+      </para>
+      <substeps>
+        <step>
+      <para> Überprüfen Sie, ob sich die Datei <filename>root/.luks.header</filename> im initramfs befindet:</para>    
+      <screen>&prompt.root;<command>lsinitrd --file root/.luks.header</command></screen> 
+      <para>
+        Wenn die Datei nicht existiert, wurde die Festplatte nicht neu verschlüsselt und Sie können direkt mit <xref linkend="reencrypting-the-disk"/> fortfahren.
+      </para>
+      </step>
+      <step>
+      <para>
+        Wenn die Datei existiert, vergleichen Sie ihren Inhalt mit der Ausgabe des folgenden Befehls:
+      </para>
+      <screen>&prompt.root;<command>cryptsetup luksHeaderBackup "$luks_dev" --header-backup-file current_header
+sha256sum current_header | cut -f1 -d" "; rm -f current_header</command></screen>
+<para>
+  Wenn die Ausgabe der beiden Befehle unterschiedlich ist, wurde die Festplatte neu verschlüsselt und Sie können mit <xref linkend="setting-new-passhprase"/> fortfahren. Wenn die Ausgabe identisch ist, fahren Sie gemäß <xref linkend="reencrypting-the-disk"/> fort.
+</para>
+    </step>
+    </substeps>
+    </step>
+  </procedure>
+  <para>
+    Das folgende Verfahren ist spezifisch für Fälle, in denen die Neuverschlüsselung beim ersten Systemstart nicht erfolgreich war.
+  </para>
+<procedure xml:id="reencrypting-the-disk">
+  <title>Neuverschlüsselung der Festplatte und Festlegen eines neuen Passwortsatzes</title>
+  <step>
+      <para>
+        Erstellen Sie eine Schlüsseldatei, in der der Standard-Passwortsatz <emphasis>1234</emphasis> gespeichert ist, sowie eine weitere Schlüsseldatei mit dem neuen Passwortsatz. Verwenden Sie einen starken Passwortsatz mit mindestens 10 Zeichen.
+      </para>
+    </step>
+    <step>
+      <para>
+        Ändern Sie das Passwort für die Wiederherstellung.
+      </para>
+      <screen>&prompt.root;cryptsetup luksChangeKey --key-file
+      <replaceable>PATH_TO_DEFAULT</replaceable> --pbkdf pbkdf2 "${luks_dev}"
+      <replaceable>PATH_TO_NEW</replaceable></screen>
+   <para>
+    <replaceable>PATH_TO_DEFAULT</replaceable> ist ein Pfad zur Schlüsseldatei mit dem Standard-Passwortsatz <emphasis>1234</emphasis>. <replaceable>PATH_TO_NEW</replaceable> ist ein Pfad zur Schlüsseldatei mit Ihrem neuen Passwortsatz.
+   </para>
+    </step>
+    <step>
+      <para>
+        Verschlüsseln Sie das LUKS-Gerät erneut:
+      </para>
+      <screen>&prompt.root;cryptsetup reencrypt --key-file <replaceable>PATH_TO_NEW</replaceable> ${luks_dev}</screen>
+    </step>
+    <step>
+      <para>
+        Erstellen Sie einen neuen Zufallsschlüssel und versiegeln Sie ihn mit dem TPM:
+      </para>
+      <screen>&prompt.root;fdectl regenerate-key --passfile <replaceable>PATH_TO_NEW</replaceable></screen>
+    </step>    
+    <step>
+      <para>Aktualisieren Sie die Datei <filename>grub.cfg</filename> mit folgendem Kommando:</para>
+      <screen>&prompt.root;transactional-update grub.cfg</screen>
+    </step>  
+    <step>
+      <para>
+        Entfernen Sie die Schlüsseldatei mit dem Standard-Passwortsatz.
+      </para>
+    </step>  
+    <step>
+      <para>
+        Booten Sie das System neu.
+      </para>
+    </step>
+</procedure>
+
+<para>
+  Das folgende Verfahren beschreibt nur das Festlegen eines neuen Passwortsatzes und das Registrieren eines Schlüssels mit TPM.
+</para>
+<procedure xml:id="setting-new-passhprase">
+  <title>Festlegen eines neuen Passwortsatzes und Registrieren eines Schlüssels mit TPM</title>
+  <step>
+      <para>
+        Erstellen Sie eine Schlüsseldatei mit einem neuen Passwortsatz. Verwenden Sie einen starken Passwortsatz mit mindestens 10 Zeichen.
+      </para>
+    </step> 
+    <step>
+      <para>
+        Ändern Sie das Passwort für die Wiederherstellung.
+      </para>
+      <screen>&prompt.root;cryptsetup luksChangeKey --key-file
+      <replaceable>PATH_TO_DEFAULT</replaceable> --pbkdf pbkdf2 "${luks_dev}"
+      <replaceable>PATH_TO_NEW</replaceable></screen>
+   <para>
+    <replaceable>PATH_TO_DEFAULT</replaceable> ist ein Pfad zur <filename>/run/.kiwi_reencrypt.keyfile</filename>-Schlüsseldatei mit dem während der Festplatten-Neuverschlüsselung generierten Passwortsatz. <replaceable>PATH_TO_NEW</replaceable> ist ein Pfad zur Schlüsseldatei mit Ihrem neuen Passwortsatz.
+   </para>
+    </step>
+    <step>
+      <para>
+        Erstellen Sie einen neuen Zufallsschlüssel und versiegeln Sie ihn mit dem TPM:
+      </para>
+      <screen>&prompt.root;fdectl regenerate-key --passfile <replaceable>PATH_TO_NEW</replaceable></screen>
+    </step>    
+    <step>
+      <para>Aktualisieren Sie die Datei <filename>grub.cfg</filename> mit folgendem Kommando:</para>
+      <screen>&prompt.root;transactional-update grub.cfg</screen>
+    </step>
+    <step>
+      <para>
+        Entfernen Sie die <filename>/run/.kiwi_reencrypt.keyfile</filename>-Datei.
+      </para>
+    </step>
+    <step>
+      <para>
+        Booten Sie das System neu.
+      </para>
+    </step>
+</procedure>    
+</topic>

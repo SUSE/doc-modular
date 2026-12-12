@@ -1,0 +1,245 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="deploy-sap-ansible-hosts"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>在现有主机上部署运行于 &hana; 系统上的沙盒 &sap; ECC</title>
+    <!-- can be changed via merge in the assembly -->
+    <!--add author's email address-->
+    <meta name="maintainer" content="amrita.sakthivel" its:translate="no"/>
+    <abstract>
+  <para>这是一个在现有主机上部署运行于 &hana; 系统上的非生产沙盒 &sap; ECC 的详细分步过程。<literal>ansible-sap-playbooks</literal> 软件包用于自动化基础设施预置和 SAP 软件安装，从而构建出一个适用于开发、测试或培训的紧凑型单节点环境。
+  </para>
+    </abstract>
+  </info>
+  <para>此过程面向熟悉 AWS、Ansible 和 &sap; 原则的系统管理员、DevOps 工程师和 SAP Basis 顾问。
+  </para>
+  <para>通过此过程，您可以：</para>
+<itemizedlist>
+  <listitem><para>准备控制节点和现有主机。</para></listitem>
+  <listitem><para>为沙盒部署配置 Ansible 变量。</para></listitem>
+  <listitem><para>执行单个 playbook 以预置和配置整个 &sap; 系统。</para></listitem>
+  <listitem><para>建成一个功能齐全、可供开展安装后续工作的系统。</para></listitem>
+   </itemizedlist>
+   <para> 生成的 &sap; ECC 系统由包含以下组件的单个服务器组成：</para>
+  <itemizedlist>
+    <listitem><para>一个 &hana; 数据库</para></listitem>
+    <listitem><para>一个 &sap; ABAP SAP 中央服务（ASCS）</para></listitem>
+    <listitem><para>一个主应用服务器（PAS）</para></listitem>
+       </itemizedlist>
+
+  <procedure>
+    <title>在现有主机上部署</title>
+        <para>此过程假定您已有一台服务器或一台虚拟机，您将在其上安装 &sap; ECC 沙盒系统。您必须提供此主机并确保其已为 Ansible 自动化做好准备。必须建立从您的 Ansible 控制节点到目标主机的安全且无密码的 SSH 连接。</para>
+ <step><para>创建 Ansible 清单文件。</para>
+<substeps>
+<step><para>Ansible 需要知道要针对哪些主机。将预定义的清单 <literal>/usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_ecc_hana_sandbox/optional/ansible_inventory_noninteractive.yml</literal> 复制到您的工作目录 <literal>/playbooks/E01/</literal>。
+</para>
+</step>
+<step><para>使用主机的连接详细信息更新该文件。例如：</para>
+<screen>
+  ---
+
+  hana_primary:
+    hosts:
+      sap-s4hana:
+        ansible_host: 192.168.1.100
+        ansible_port: 22
+        ansible_user: root
+        ansible_ssh_private_key_file: "/playbook/E01/hosts_rsa"
+</screen>
+<note><para>此组名称用于示例 playbook 中，重命名它将需要自定义 playbook 以更改所有 <literal>hosts:</literal> 条目。</para></note>
+</step>
+</substeps>
+</step>
+<step><para>配置无密码 SSH 身份验证。</para>
+<para>为了实现自动化，Ansible 控制节点必须能够以 &rootuser; 身份连接到目标主机，且无需密码提示。这是通过 SSH 密钥实现的。</para>
+<note><para>为简单起见，本过程使用 &rootuser; 登录，这对于临时沙盒环境是可以接受的。对于生产系统，建议的安全做法是使用专用的非 root 用户。
+</para></note>
+<substeps>
+<step><para>如果您没有 SSH 密钥，请生成一个。按 <keycap>Enter</keycap> 接受默认位置，并将密码短语留空以实现无密码访问。</para>
+<screen>&prompt.root; ssh-keygen -t rsa</screen>
+</step>
+<step><para>将 SSH 公钥复制到目标主机。将公钥复制到目标主机 <literal>authorized_keys</literal> 文件的最简单方法是使用 <literal>ssh-copy-id</literal> 实用程序。此命令会最后一次提示您输入目标主机的 <literal>root</literal> 密码。</para>
+<screen>&prompt.root; ssh-copy-id root@192.168.1.100</screen>
+</step>
+</substeps>
+</step>
+<step><para>验证 Ansible 是否可以成功连接到您的目标主机并从中收集事实。</para>
+<screen>&prompt.sudo; ansible -i ansible_inventory_noninteractive.yml all -m ping</screen>
+<para>成功的连接测试会显示 ping-pong 响应。</para>
+<screen>
+  192.168.1.100 | SUCCESS => {
+    "ansible_facts": {
+        "discovered_interpreter_python": "/usr/bin/python3.13"
+    },
+    "changed": false,
+    "ping": "pong"
+}
+</screen>
+</step>
+        <step><para>准备控制节点。</para>
+       <substeps>
+        <step>
+       <para>安装 <literal>sles_sap_automation</literal> 模式，其中包含所有推荐的自动化软件包。</para>
+       <screen>&prompt.sudo; <command>zypper install --type pattern sles_sap_automation</command></screen>
+        </step>
+       <step>
+      <para>验证该模式及所有软件包是否已安装。</para>
+      <screen>&prompt.sudo; <command>zypper info --type pattern sles_sap_automation</command>
+
+        Refreshing service 'SUSE_Linux_Enterprise_Server_for_SAP_Applications_x86_64'.
+        Retrieving repository 'SLE-Product-SLES_SAP-16.0' metadata .........................................................................[done]
+        Building repository 'SLE-Product-SLES_SAP-16.0' cache ..............................................................................[done]
+        Loading repository data...
+        Reading installed packages...
+
+
+        Information for pattern sles_sap_automation:
+        --------------------------------------------
+        Repository      : SLE-Product-SLES_SAP-16.0
+        Name            : sles_sap_automation
+        Version         : 16.0-160000.2.2
+        Arch            : x86_64
+        Vendor          : SUSE LLC &lt;https://www.suse.com/>
+        Installed       : Yes
+        Visible to User : Yes
+        Summary         : automation deployment
+        Description     :
+            ansible playbooks and roles
+        Contents        :
+            S  | Name                         | Type    | Dependency
+            ---+------------------------------+---------+-----------
+            i  | ansible                      | package | Required
+            i  | ansible-linux-system-roles   | package | Required
+            i  | ansible-sap-infrastructure   | package | Required
+            i  | ansible-sap-install          | package | Required
+            i  | ansible-sap-operations       | package | Required
+            i  | ansible-sap-playbooks        | package | Required
+            i+ | patterns-sap-automation      | package | Required
+            i+ | patterns-sap-base_sap_server | package | Required</screen>
+      </step>
+    </substeps>
+  </step>
+         <step>
+    <para>Ansible playbook 安装在 <literal>/usr/share/ansible/playbooks</literal> 中。为防止更改被以后的软件包更新覆盖，不应直接修改这些文件。对于此过程：</para>
+     <substeps>
+     <step><para>使用场景目录 <literal> /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_ecc_hana_sandbox</literal>。</para></step>
+     <step><para>为简单起见，此过程将所有自定义项存储在 <literal>/playbooks</literal> 目录中。具体而言，我们将使用 <literal> /playbooks/E01</literal> 作为我们系统的专用目录。</para></step>
+     <step><para>定义所需的最少变量，并保留预定义的变量以简化配置。</para>
+      <important><para>&sap; 的 Ansible playbook 设计为在使用现有主机时跳过预配，但其余任务均会保留。这意味着将会有一些属于预配部分的变量，但它们甚至可以用于现有主机。例如，<literal>sap_vm_provision_existing_hosts_host_specifications_dictionary</literal> 字典不会预配新基础设施，但如果定义了，它将用于配置存储。</para>
+    </important></step></substeps>
+    </step>
+    <step>
+      <para>您可以以不同方式加密 playbook 的变量，以确保符合安全规范。</para>
+       <substeps>
+       <step><para>加密场景中的所有变量。</para></step>
+       <step><para>拆分变量以实现可重用性，并仅加密所需内容。例如：</para>
+      <itemizedlist>
+        <listitem><para>云凭据和信息已在 Ansible vault 中加密。</para></listitem>
+        <listitem><para>场景密码已在 Ansible vault 中加密。</para></listitem>
+        <listitem><para>不使用 Ansible vault 的场景非敏感变量。</para></listitem>
+      </itemizedlist>
+      <para>在此过程中，我们使用一种简化方案来加密整个文件。</para>
+      </step>
+        </substeps>
+      </step>
+    <step><para>从源复制变量文件。由于我们使用的是现有主机，因此只需要两个变量文件：</para>
+    <itemizedlist><listitem><para><literal>ansible_extravars.yml</literal> 包含特定于场景的变量。</para></listitem>
+      <listitem><para><literal>optional/ansible_extravars_existing_hosts.yml</literal> 包含特定于平台的变量。</para></listitem>
+    </itemizedlist>
+    <screen>cp /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_ecc_hana_sandbox/ansible_extravars.yml /playbooks/E01/
+    </screen>
+    <screen>cp /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_ecc_hana_sandbox/optional/ansible_extravars_existing_hosts.yml /playbooks/E01/</screen>
+    </step>
+    <step><para>更新变量文件 <literal>ansible_extravars.yml</literal>。</para>
+    <substeps>
+      <step><para>预配方法。</para>
+     <screen>sap_vm_provision_iac_type: "ansible"</screen>
+     </step>
+    <step><para>以下变量从 <literal>sap_vm_provision_existing_hosts_host_specifications_dictionary</literal> 字典中选择所需的拓扑。</para>
+    <itemizedlist>
+     <listitem><para>预定义了托管 &sap; 系统所需的最低建议实例数。</para></listitem>
+     <listitem><para>您可以通过编辑现有条目或定义新计划进行自定义。</para></listitem>
+    </itemizedlist>
+      <screen>sap_vm_provision_host_specification_plan: "xsmall_256gb"</screen>
+       </step>
+     <step><para>变量 <literal>sap_software_product</literal> 的值是 <literal> sap_software_install_dictionary</literal> 字典中预定义的键。此字典遵循与上述字典相同的规则。您可以编辑现有条目或创建新条目。</para>
+    <screen>sap_software_product: "sap_ecc6_ehp8_hana_sandbox"</screen>
+    <screen>sap_install_media_detect_source_directory: "/software"</screen>
+    <important><para>默认执行会忽略 <literal>sap_software_install_dictionary</literal> 字典中的 &sap; 媒体文件列表，因为可选软件包 <literal>ansible-sap-launchpad</literal> 不存在。此软件包可从 Package Hub 获取；提供具有相应下载权限的有效 S-User 凭据后，便可使用它下载 SAP 软件介质。</para>
+      <para>如果未安装此软件包，playbook 会要求您将所有必需文件放在 <literal>sap_install_media_detect_source_directory</literal> 目录定义的路径中。<literal>sap_launchpad</literal> 角色使用的变量是 <literal>sap_id_user</literal> 和 <literal>sap_id_user_password</literal>。</para></important>
+      </step>
+      </substeps>
+    </step>
+      <step>
+      <para>密码变量已简化，并使用主密码。此过程不包含明文密码，因此您必须在更新变量文件时定义它们。</para>
+    <screen>sap_hana_install_use_master_password: "y"  # Use a master password for SAP HANA installation (y/n) (String).</screen>
+    <screen>sap_hana_install_master_password: ''  # The master password for SAP HANA (String).</screen>
+    <screen>sap_swpm_master_password: ''  # Master password for the SAP system (String).</screen>
+     <screen>sap_swpm_ddic_000_password: '' # Password for the DDIC user in client 000 (String).</screen>
+     <screen>sap_swpm_db_schema_abap_password: ''  # Password for the ABAP schema user (String).</screen>
+    <screen>sap_swpm_db_sidadm_password: ''  # Password for the "sid" adm user in the database (String).</screen>
+    <screen>sap_swpm_db_system_password: ''  # Password for the SYSTEM user in the SAP HANA database (String).</screen>
+    <screen>sap_swpm_db_systemdb_password: ''  # Password for the SYSTEM user in the SAP HANA system database (String).</screen>
+    </step>
+    <step><para>更新变量文件 <literal> ansible_extravars_existing_hosts.ym</literal>。</para>
+    <substeps>
+      <step>
+        <para>用于连接到现有主机的变量。</para>
+<screen># Path to target host's SSH private key on the execution node (String).
+# This SSH key has to be added to authorized_keys on managed node.
+sap_vm_provision_ssh_host_private_key_file_path: "ENTER_STRING_VALUE_HERE"</screen>
+         <important><para>&sap; 的 Ansible playbook 使用 Ansible 事实信息 <literal>ansible_domain</literal>；要获取域名，现有主机上的 <literal>/etc/hosts</literal> 必须正确配置 FQDN。</para></important>
+        </step>
+       </substeps>
+    </step>
+      <step><para>使用 Ansible vault 加密文件。文件可以通过交互式提示或使用密码文件进行加密。这在大型环境中更易于重用。</para>
+    <para>通过交互式提示加密：</para>
+    <screen>&prompt.sudo;<command>ansible-vault encrypt ansible_extravars.yml ansible_extravars_existing_hosts.yml</command></screen>
+    <para>使用密码文件进行加密，这要求设置适当的权限并采取保护措施，以满足安全合规要求：</para>
+    <screen>&prompt.sudo;<command>ansible-vault encrypt --vault-password-file password.key ansible_extravars.yml ansible_extravars_existing_hosts.yml</command></screen>
+    </step>
+    <step><para>直接使用 <literal>usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_ecc_hana_sandbox</literal> 中的 playbook，无需对其进行编辑。如果您需要调整 playbook，我们建议将其复制到软件包目录之外。使用 Ansible vault 密钥文件执行 Ansible playbook。</para>
+
+    <screen>&prompt.sudo;<command> ansible-playbook /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_ecc_hana_sandbox/ansible_playbook.yml \
+        --extra-vars "@./ansible_extravars.yml" \
+        --extra-vars "@./ansible_extravars_existing_hosts.yml" \
+        --vault-password-file password.key \
+        --inventory ansible_inventory_noninteractive.yml </command></screen>
+    </step>
+
+     </procedure>
+     <para><emphasis role="bold">结果</emphasis></para>
+     <para>您现在已经在现有主机上安装了一个功能齐全、非生产环境的 &sap; ECC（基于 &hana; 沙盒系统）。</para>
+     <para>您的新沙盒环境包括：</para>
+    <itemizedlist>
+     <listitem><para><emphasis role="bold">SAP ECC 6.0 EHP8:</emphasis>核心应用程序已安装并准备就绪。</para></listitem>
+     <listitem><para><emphasis role="bold">SAP HANA 数据库：</emphasis>系统正在 &hana; 数据库上运行。</para></listitem>
+     <listitem><para><emphasis role="bold">单节点架构</emphasis>：HANA 数据库、ASCS 和 PAS 实例均在提供的单台主机上运行。</para></listitem>
+       </itemizedlist>
+    <para><emphasis role="bold">后续步骤</emphasis></para>
+     <para>您现在可以继续执行安装后任务，例如：</para>
+     <itemizedlist>
+     <listitem><para><emphasis role="bold">系统验证：</emphasis>登录 &sap; GUI，运行诸如 <literal>SM50</literal>（进程概览）或 <literal>ST22</literal>（ABAP 运行时错误）之类的基本事务代码，以确保系统正常运行。</para></listitem>
+     <listitem><para><emphasis role="bold">初步配置：</emphasis>执行任何所需的基础配置，例如设置 SAP 传输管理系统（STMS）或通过 RZ10 应用自定义控制文件参数。</para></listitem>
+     <listitem><para><emphasis role="bold">开发与定制：</emphasis>开始 ABAP 开发，或使用事务代码 <literal>SPRO</literal> 启动系统定制。</para></listitem>
+     <listitem><para><emphasis role="bold">学习与探索：</emphasis>使用该系统在安全、隔离的环境中探索标准的 SAP ECC 模块和功能。
+     </para></listitem>
+     </itemizedlist>
+     </topic>

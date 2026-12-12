@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/tuning_kexec.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="kdump-analyze-vmcore"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>正在分析捕获的 <filename>vmcore</filename> 文件</title>
+    <meta name="maintainer" content="ssarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        一旦 &kdump; 捕获了 <filename>vmcore</filename> 文件，请使用 <command>crash</command> 实用程序对其进行检查，以查明内核在发生恐慌时正在执行的操作。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="kdump-analyze-vmcore-prepare">
+    <title>安装分析工具</title>
+    <procedure>
+      <step>
+        <para>
+          启用产品的 <literal>Debug</literal> 储存库。默认情况下处于禁用状态。列出您的储存库以找到其确切别名，然后启用它：
+        </para>
+        <screen>&prompt.sudo; zypper lr | grep -i debug
+&prompt.sudo; zypper modifyrepo --enable <replaceable>DEBUG_REPO_ALIAS</replaceable></screen>
+      </step>
+      <step>
+        <para>
+          安装 <command>crash</command> 和正在运行的内核的 debuginfo 软件包。软件包名称包含内核变体，即 <command>uname -r</command> 输出的最后一部分。对于 <literal>default</literal> 变体，这是 <literal>kernel-default-debuginfo</literal>。以下命令会自动插入变体：
+        </para>
+        <screen>&prompt.sudo; zypper install crash kernel-$(uname -r | sed 's/.*-//')-debuginfo</screen>
+        <note>
+          <title>debuginfo 软件包版本必须与正在运行的内核完全匹配</title>
+          <para>
+            如果 debuginfo 软件包安装的版本比发生崩溃的内核版本更新（例如，因为更新在崩溃后、重启前发布），<command>crash</command> 将因版本不匹配而拒绝加载它。请先重启进入最新安装的内核，并在继续之前确认 <command>uname -r</command> 与崩溃目录中 <filename>README.txt</filename> 的 <literal>Kernel version</literal> 行匹配。
+          </para>
+        </note>
+      </step>
+      <step>
+        <para>
+          仅有 debuginfo 软件包是不够的：在 &productnameshort; 上，其 <filename>vmlinux.debug</filename> 文件仅包含调试符号，而不包含 <command>crash</command> 需要与这些符号配合使用的实际内核代码和数据。将来自匹配内核软件包的真实内核映像放置在 <filename>vmlinux.debug</filename> 旁边。<phrase os="sles;sles4sap">在 <phrase os="sles">&x86-64;、&aarch64; 和 &zseries;</phrase><phrase os="sles4sap">&x86-64;</phrase> 上，内核软件包中包含的是压缩格式，因此请解压它：</phrase><phrase os="sles4nvidia">内核软件包中包含的是压缩格式，因此请解压它：</phrase>
+        </para>
+        <screen>&prompt.user; xz -dc /usr/lib/modules/$(uname -r)/vmlinux.xz | \
+    sudo tee /usr/lib/debug/usr/lib/modules/$(uname -r)/vmlinux &gt; /dev/null</screen>
+        <para os="sles;sles4sap">
+          在 &power; 上，内核软件包中包含的是未压缩的 <filename>vmlinux</filename>。请改为复制它：
+        </para>
+        <screen os="sles;sles4sap">&prompt.sudo; cp /usr/lib/modules/$(uname -r)/vmlinux \
+    /usr/lib/debug/usr/lib/modules/$(uname -r)/vmlinux</screen>
+        <remark>ssarkar: the per-architecture layout is from the kernel-default and
+        kernel-default-debuginfo package file lists (6.12.0-160000.26.1) and the SL-16.1
+        kernel spec: vmlinux.xz on x86-64, AArch64 and IBM Z, uncompressed vmlinux and no
+        vmlinux.xz on POWER, vmlinux.debug in /usr/lib/debug/usr/lib/modules/VERSION/ on all
+        of them. The cp variant was not run on POWER. The kernel built for the NVIDIA product
+        (SL-16.1-NV branch) has the flavor nvidia64kb, hence the flavor-independent debuginfo
+        package name.</remark>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="kdump-analyze-vmcore-run">
+    <title>在 <command>crash</command> 中打开 <filename>vmcore</filename> 文件</title>
+    <para>
+      启动 <command>crash</command>，并为其提供您刚刚放置的内核映像和捕获的 <filename>vmcore</filename> 文件：
+    </para>
+    <screen>&prompt.sudo; crash /usr/lib/debug/usr/lib/modules/$(uname -r)/vmlinux \
+    "/var/crash/<replaceable>DUMP_DIRECTORY</replaceable>/vmcore"</screen>
+    <para>示例输出，来自如 <xref linkend="kdump-verify-capture"/> 中所述故意触发的崩溃：</para>
+    <screen>      KERNEL: /usr/lib/debug/usr/lib/modules/6.12.0-160100.7-default/vmlinux
+   DEBUGINFO: /usr/lib/debug/usr/lib/modules/6.12.0-160100.7-default//vmlinux.debug
+    DUMPFILE: /var/crash/2026-10-27-10-13/vmcore  [PARTIAL DUMP]
+        CPUS: 2
+        DATE: Tue Oct 27 10:13:42 CET 2026
+      UPTIME: 00:00:21
+LOAD AVERAGE: 0.59, 0.14, 0.05
+       TASKS: 180
+    NODENAME: sles16
+     RELEASE: 6.12.0-160100.7-default
+     VERSION: #1 SMP PREEMPT_DYNAMIC Wed Sep 23 08:40:15 UTC 2026 (3a3c8e4)
+     MACHINE: x86_64  (2304 Mhz)
+      MEMORY: 4 GB
+       PANIC: "Kernel panic - not syncing: sysrq triggered crash"
+         PID: 1290
+     COMMAND: "tee" <co xml:id="co-kdump-analyze-command"/>
+        TASK: ffff8d67dd620000  [THREAD_INFO: ffff8d67dd620000]
+         CPU: 1
+       STATE: TASK_RUNNING (PANIC)
+crash&gt; bt
+PID: 1290     TASK: ffff8d67dd620000  CPU: 1    COMMAND: "tee"
+ #0 [ffffce83c0d8f8e0] machine_kexec at ffffffffb26916a2
+ #1 [ffffce83c0d8f940] __crash_kexec at ffffffffb27d2cab
+ #2 [ffffce83c0d8fa00] panic at ffffffffb3360b1d
+ #3 [ffffce83c0d8fa80] sysrq_handle_crash at ffffffffb2ec2dba
+ #4 [ffffce83c0d8fa88] __handle_sysrq.cold at ffffffffb339e7a8
+ #5 [ffffce83c0d8fab8] write_sysrq_trigger at ffffffffb2ec3959
+ #6 [ffffce83c0d8fae0] proc_reg_write at ffffffffb2b1be67
+ #7 [ffffce83c0d8faf8] vfs_write at ffffffffb2a6a45b
+ #8 [ffffce83c0d8fb90] ksys_write at ffffffffb2a6aac7
+ #9 [ffffce83c0d8fbc8] do_syscall_64 at ffffffffb33bea1f
+#10 [ffffce83c0d8ff40] entry_SYSCALL_64_after_hwframe at ffffffffb340012f
+    RIP: 00007faad43c8f04  RSP: 00007ffeba327138  RFLAGS: 00000202
+    RAX: ffffffffffffffda  RBX: 0000000000000002  RCX: 00007faad43c8f04
+    RDX: 0000000000000002  RSI: 00007ffeba3272b0  RDI: 0000000000000003
+    RBP: 00007ffeba3272b0   R8: 0000000000000004   R9: 0000000000000001
+    R10: 00000000000001b6  R11: 0000000000000202  R12: 0000000000000002
+    R13: 0000555607ac12c0  R14: 00007faad44aaea0  R15: 0000000000000001
+    ORIG_RAX: 0000000000000001  CS: 0033  SS: 002b
+crash&gt; quit</screen>
+    <calloutlist>
+      <callout arearefs="co-kdump-analyze-command">
+        <para>
+          崩溃触发时恰好正在运行的进程，并不一定表明该进程存在问题。此处为 <literal>tee</literal>，因为本示例中的崩溃是使用 <literal>echo c | sudo tee /proc/sysrq-trigger</literal> 故意触发的。在真实的、非计划的崩溃中，这将显示当时正在运行的任何命令。
+        </para>
+      </callout>
+    </calloutlist>
+    <para>
+      横幅显示了内核恐慌的原因、正在运行的进程以及基本的系统信息。不带参数的 <command>bt</command> 显示了崩溃时刻活动进程的调用栈，此处显示了从写入 <literal>sysrq-trigger</literal> 一直到 <literal>machine_kexec</literal> 的调用路径，其中 &kexec; 将控制权移交给捕获内核。
+    </para>
+  </section>
+  <section xml:id="kdump-analyze-vmcore-more-commands">
+    <title>有用的后续命令</title>
+    <variablelist>
+      <varlistentry>
+        <term><command>ps</command></term>
+        <listitem><para>列出崩溃时刻正在运行的进程。</para></listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><command>sym</command> <replaceable>SYMBOL_OR_ADDRESS</replaceable></term>
+        <listitem><para>将内核符号解析为其地址，或将地址解析回符号。</para></listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><command>files</command></term>
+        <listitem><para>列出当前进程打开的文件描述符。</para></listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><command>kmem</command></term>
+        <listitem><para>显示内核内存使用详情。</para></listitem>
+      </varlistentry>
+    </variablelist>
+    <para>
+      <command>crash</command> 具有丰富的内置帮助：在会话中运行 <command>help</command> <replaceable>COMMAND</replaceable> 以获取其中任何命令的详细信息。
+    </para>
+  </section>
+</topic>

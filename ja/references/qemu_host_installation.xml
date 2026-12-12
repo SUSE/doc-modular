@@ -1,0 +1,533 @@
+<?xml version="1.0"?><!DOCTYPE topic [
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+  %entities;
+]>
+
+<topic xml:id="qemu-host-installation" role="reference" xml:lang="ja-jp" xmlns="http://docbook.org/ns/docbook" version="5.2" xmlns:its="http://www.w3.org/2005/11/its" xmlns:xi="http://www.w3.org/2001/XInclude" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:trans="http://docbook.org/ns/transclusion">
+  <title>&kvm; &vmhost;の設定</title>
+  <info xmlns:d="http://docbook.org/ns/docbook">
+    <dm:docmanager xmlns:dm="urn:x-suse:ns:docmanager">
+      <dm:bugtracker/>
+      <dm:translation>yes</dm:translation>
+    </dm:docmanager>
+</info>
+  <para>
+    このセクションでは、&productname; &productnumber;を&qemu;-&kvm;ベースの仮想マシンホストとして設定および使用する方法について説明します。
+  </para>
+  <tip>
+    <title>リソース</title>
+    <para>
+      仮想ゲストシステムには、物理マシンにインストールする場合と同じハードウェアリソースが必要です。ホストシステム上で実行するゲストの数が多いほど、&vmhost;に追加する必要があるハードウェアリソース&mdash;CPU、ディスク、メモリ、ネットワーク&mdash;が増えます。
+    </para>
+  </tip>
+  <section xml:id="kvm-host-cpu">
+    <title>仮想化のためのCPUサポート</title>
+
+    <para>
+      &kvm;を実行するには、CPUが仮想化をサポートしている必要があり、BIOSで仮想化が有効になっている必要があります。ファイル<filename>/proc/cpuinfo</filename>には、CPU機能に関する情報が含まれています。
+    </para>
+
+    <para os="sles;sles4sap">
+	    システムが仮想化をサポートしているかどうかを確認するには、<link os="sles" xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SLES-virtualization-support/">Virtualization Limits and Support</link><link os="sles4sap" xlink:href="https://documentation.suse.com/sles-sap/&productnumber;/html/SAP-virtualization-support/">Virtualization Limits and Support</link>という記事の<emphasis>Architecture Support</emphasis>セクションを参照してください。
+    </para>
+  </section>
+  <section xml:id="kvm-host-soft">
+    <title>必要なソフトウェア</title>
+
+    <para>
+      &kvm;ホストには、いくつかのパッケージをインストールする必要があります。必要なパッケージをすべてインストールするには、次のようにします。
+    </para>
+
+    <procedure>
+      <step>
+        <para>
+          <package>patterns-server-kvm_server</package>および<package>patterns-server-kvm_tools</package>をインストールします。利用可能な仮想化パターンの全リストについては、<link os="sles" xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SLES-virtualization/index.html#virt-components-installation-patterns">Installation of virtualization components</link><link os="sles4sap" xlink:href="https://documentation.suse.com/sles-sap/&productnumber;/html/SAP-virtualization/index.html#virt-components-installation-patterns">Installation of virtualization components</link><link os="sles4nvidia" xlink:href="https://documentation.suse.com/sles-nvidia/&productnumber;/html/NVIDIA-virtualization/index.html#virt-components-installation-patterns">Installation of virtualization components</link>を参照してください。
+        </para>
+      </step>
+      <step>
+        <para>
+          <guimenu>Network Bridge</guimenu>を作成します。仮想ゲスト専用の物理ネットワークカードを追加する予定がない場合、ネットワークブリッジはゲストマシンをネットワークに接続するための標準的な方法です。<phrase os="sles;sles4sap">ネットワークブリッジの作成に関する詳細については、<link os="sles" xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SLES-virtualization-libvirt/index.html#libvirt-networks-bridged">Network bridge</link><link os="sles4sap" xlink:href="https://documentation.suse.com/sles-sap/&productnumber;/html/SAP-virtualization-libvirt/index.html#libvirt-networks-bridged">Network bridge</link>を参照してください。</phrase>
+        </para>
+      </step>
+      <step>
+        <para>
+          必要なパッケージをすべてインストールした後（新しいネットワーク設定も有効にした後）、CPUの種類に対応する&kvm;カーネルモジュール&mdash;<systemitem>kvm_intel</systemitem>または<systemitem>kvm_amd</systemitem>をロードしてみてください。
+        </para>
+<screen>&prompt.root;modprobe kvm_amd</screen>
+        <para>
+          モジュールがメモリにロードされているかどうかを確認します。
+        </para>
+        <screen>&prompt.user;lsmod | grep kvm
+kvm_amd               237568  20
+kvm                  1376256  17 kvm_amd</screen>
+        <para>
+          これで、&kvm;ホストは&kvm; &vmguest;を提供する準備が整いました。仮想マシンの実行および管理に関する情報については、<xref linkend="qemu-running-vms-qemukvm"/>を参照してください。
+        </para>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="kvm-host-virtio">
+    <title>&kvm;ホスト固有の機能</title>
+
+    <para>
+      &kvm;ベースの&vmguest;が&vmhost;のハードウェア機能（<emphasis>並行仮想化</emphasis>）を最大限に活用できるようにすることで、パフォーマンスを向上させることができます。このセクションでは、エミュレーションレイヤーをバイパスして最適なパフォーマンスを実現し、ゲストが物理ホストのハードウェアに直接アクセスできるようにする手法を紹介します。
+    </para>
+
+    <tip>
+      <para>
+        このセクションに含まれる例は、<command>qemu-system-<replaceable>ARCH</replaceable></command>コマンドラインオプションの基本的な知識を前提としています。詳細については、<xref linkend="qemu-running-vms-qemukvm"/>を参照してください。
+      </para>
+    </tip>
+
+    <section xml:id="kvm-virtio-scsi">
+      <title><systemitem>virtio-scsi</systemitem>を使用したホストストレージの利用</title>
+      <para>
+        <systemitem>virtio-scsi</systemitem>は、&kvm;向けの高度なストレージスタックです。これは、SCSIデバイスパススルー用の以前の<systemitem>virtio-blk</systemitem>スタックに代わるものです。これには<systemitem>virtio-blk</systemitem>に比べていくつかの利点があります：
+      </para>
+      <variablelist>
+        <varlistentry>
+          <term>スケーラビリティの向上</term>
+          <listitem>
+            <para>
+              &kvm;ゲストはPCIコントローラーの数が限られているため、接続できるデバイスの数も制限されます。<systemitem>virtio-scsi</systemitem>は、単一のコントローラー上に複数のストレージデバイスをグループ化することで、この制限を解決します。<systemitem>virtio-scsi</systemitem>コントローラー上の各デバイスは、論理ユニット、つまり<emphasis>LUN</emphasis>として表現されます。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>標準コマンドセット</term>
+          <listitem>
+            <para>
+              <systemitem>virtio-blk</systemitem>は、<systemitem>virtio-blk</systemitem>ドライバーと仮想マシンモニターの両方が認識する必要がある少数のコマンドを使用するため、新しいコマンドを導入するにはドライバーとモニターの両方を更新する必要があります。
+            </para>
+            <para>
+              比較として、<systemitem>virtio-scsi</systemitem>はコマンドを定義するのではなく、業界標準のSCSI仕様に従ったこれらのコマンドのトランスポートプロトコルを定義します。このアプローチは、ファイバーチャネル、ATAPI、USBデバイスなどの他のテクノロジーと共通しています。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>デバイスの命名</term>
+          <listitem>
+            <para>
+              <systemitem>virtio-blk</systemitem>デバイスはゲスト内部で<filename>/dev/vd<replaceable>X</replaceable></filename>として提示されますが、これは物理システムのデバイス名とは異なるため、移行時に問題が発生する可能性があります。
+            </para>
+            <para>
+              <systemitem>virtio-scsi</systemitem>はデバイス名を物理システム上のものと同一に保つため、仮想マシンを容易に移行できます。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>SCSIデバイスパススルー</term>
+          <listitem>
+            <para>
+              ホスト上のLUN全体を基盤とする仮想ディスクの場合、ゲストがSCSIコマンドをLUNに直接送信する（パススルー）ことが望ましいです。<systemitem>virtio-blk</systemitem>では、ゲストがSCSIコマンドパススルーの代わりにvirtio-blkプロトコルを使用する必要があり、さらにWindowsゲストでは利用できないため、これには制限があります。<systemitem>virtio-scsi</systemitem>は、これらの制限をネイティブに解消します。
+            </para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+      <section>
+        <title><systemitem>virtio-scsi</systemitem>の使用法</title>
+        <para>
+          &kvm;は、<systemitem>virtio-scsi-pci</systemitem>デバイスでのSCSIパススルー機能をサポートしています：
+        </para>
+<screen>&prompt.root;qemu-system-x86_64 [...] \
+-device virtio-scsi-pci,id=scsi</screen>
+      </section>
+    </section>
+
+    <section xml:id="kvm-qemu-vnet">
+      <title><systemitem>vhost-net</systemitem>による高速ネットワーク通信</title>
+      <para>
+        <systemitem>vhost-net</systemitem>モジュールは、&kvm;の並行仮想化ネットワークドライバーを高速化するために使用されます。これにより、レイテンシが改善され、ネットワークスループットが向上します。以下のコマンドライン例を使用してゲストを起動し、<literal>vhost-net</literal>ドライバーを使用します：
+      </para>
+<screen>&prompt.root;qemu-system-x86_64 [...] \
+-netdev tap,id=guest0,vhost=on,script=no \
+-net nic,model=virtio,netdev=guest0,macaddr=00:16:35:AF:94:4B</screen>
+      <para>
+        <literal>guest0</literal>は、vhost駆動デバイスの識別文字列です。
+      </para>
+    </section>
+
+    <section xml:id="kvm-qemu-multiqueue">
+      <title>マルチキューvirtio-netによるネットワークパフォーマンスの向上</title>
+      <para>
+        &vmguest;で仮想CPUの数が増加するにつれて、&qemu;は<emphasis>マルチキュー</emphasis>を使用してネットワークパフォーマンスを向上させる方法を提供します。マルチキューvirtio-netは、&vmguest;の仮想CPUが並列でパケットを転送できるようにすることで、ネットワークパフォーマンスを向上させます。マルチキューのサポートは、&vmhost;側と&vmguest;側の両方で必要です。
+      </para>
+      <tip>
+        <title>パフォーマンスの利点</title>
+        <para>
+          マルチキューvirtio-netソリューションは、以下の場合に最も効果的です：
+        </para>
+        <itemizedlist mark="bullet" spacing="normal">
+          <listitem>
+            <para>
+              ネットワークトラフィックのパケットが大きい場合。
+            </para>
+          </listitem>
+          <listitem>
+            <para>
+              &vmguest;で、主にゲストシステム間、ゲストとホスト間、またはゲストと外部システム間で、同時にアクティブな接続が多数ある場合。
+            </para>
+          </listitem>
+          <listitem>
+            <para>
+              アクティブなキューの数は、&vmguest;内の仮想CPUの数と同じです。
+            </para>
+          </listitem>
+        </itemizedlist>
+      </tip>
+      <note>
+        <para>
+          マルチキューvirtio-netはネットワークの総スループットを向上させますが、仮想CPUの能力を使用するため、CPU消費量も増加します。
+        </para>
+      </note>
+      <procedure xml:id="kvm-qemu-mq-enable">
+        <title>マルチキューvirtio-netを有効にする方法</title>
+        <para>
+          以下の手順は、<command>qemu-system-ARCH</command>でマルチキュー機能を有効にするための重要なステップを記載しています。この手順は、マルチキュー機能（カーネルバージョン3.8以降でサポート）を持つtapネットワークデバイスが&vmhost;上に設定されていることを前提としています。
+        </para>
+        <step>
+          <para>
+            <command>qemu-system-ARCH</command>で、tapデバイスのマルチキューを有効にします：
+          </para>
+<screen>-netdev tap,vhost=on,queues=<replaceable>2*N</replaceable></screen>
+          <para>
+            ここで<literal>N</literal>はキューペアの数を表します。
+          </para>
+        </step>
+        <step>
+          <para>
+            <command>qemu-system-ARCH</command>でマルチキューを有効にし、virtio-net-pciデバイスのMSI-X（Message Signaled Interrupt）ベクターを指定します：
+          </para>
+<screen>-device virtio-net-pci,mq=on,vectors=<replaceable>2*N+2</replaceable></screen>
+          <para>
+            MSI-Xベクター数の計算式は以下の通りです：TX（送信）キュー用にN個、RX（受信）キュー用にN個、設定用に1個、そしてVQ（ベクトル量子化）制御用に1個のベクターが必要です。
+          </para>
+        </step>
+        <step>
+          <para>
+            &vmguest; で、関連するネットワークインタフェース（この例では <literal>eth0</literal>）のマルチキューを有効にします。
+          </para>
+<screen>&prompt.sudo;ethtool -L eth0 combined 2*N</screen>
+        </step>
+      </procedure>
+      <para>
+        結果として得られる <command>qemu-system-ARCH</command> コマンドラインは、以下の例のようになります。
+      </para>
+<screen>qemu-system-x86_64 [...] -netdev tap,id=guest0,queues=8,vhost=on \
+-device virtio-net-pci,netdev=guest0,mq=on,vectors=10</screen>
+      <para>
+        ネットワークデバイス（<literal>guest0</literal>）の <literal>id</literal> は、両方のオプションで同一である必要があります。
+      </para>
+      <para>
+        実行中の &vmguest; 内で、&rootuser; 権限を使用して以下のコマンドを指定します。
+      </para>
+<screen>&prompt.sudo;ethtool -L eth0 combined 8</screen>
+      <para>
+        これで、ゲストシステムのネットワークは <command>qemu-system-ARCH</command> ハイパーバイザーのマルチキューサポートを使用するようになります。
+      </para>
+    </section>
+
+    <section xml:id="kvm-vfio">
+      <title>VFIO: デバイスへのセキュアな直接アクセス</title>
+      <para>
+        PCI デバイスを &vmguest; に直接割り当てる（PCI パススルー）ことで、パフォーマンスが重要なパスでのエミュレーションを回避し、パフォーマンスの問題を防ぐことができます。VFIO は、従来の &kvm; &pciback; デバイス割り当てに代わるものです。この機能の前提条件は、<xref linkend="ann-vt-io-require"/>で説明されている&vmhost;設定です。
+      </para>
+      <para>
+        VFIO を介して PCI デバイスを &vmguest; に割り当てるには、そのデバイスがどの IOMMU グループに属しているかを確認する必要があります。<xref linkend="gloss-vt-acronym-iommu"/>（ダイレクトメモリアクセスが可能な I/O バスをメインメモリに接続する入出力メモリ管理ユニット）API は、グループの概念をサポートしています。グループとは、システム内の他のすべてのデバイスから分離可能なデバイスの集合です。したがって、グループは <xref linkend="vt-io-vfio"/> が使用する所有権の単位となります。
+      </para>
+      <procedure>
+        <title>VFIO を介した PCI デバイスの &vmguest; への割り当て</title>
+        <step>
+          <para>
+            ゲストに割り当てるホスト PCI デバイスを特定します。
+          </para>
+<screen>&prompt.sudo;lspci -nn
+[...]
+00:10.0 Ethernet controller [0200]: Intel Corporation 82576 \
+Virtual Function [8086:10ca] (rev 01)
+[...]</screen>
+          <para>
+            デバイス ID（この例では <literal>00:10.0</literal>）とベンダー ID（<literal>8086:10ca</literal>）を書き留めます。
+          </para>
+        </step>
+        <step>
+          <para>
+            このデバイスの IOMMU グループを検索します。
+          </para>
+<screen>&prompt.sudo;readlink /sys/bus/pci/devices/0000\:00\:10.0/iommu_group
+../../../kernel/iommu_groups/20</screen>
+          <para>
+            このデバイスの IOMMU グループは <literal>20</literal> です。これで、同じ IOMMU グループに属するデバイスを確認できます。
+          </para>
+<screen>&prompt.sudo;ls -l /sys/bus/pci/devices/0000\:01\:10.0/iommu_group/devices/
+[...] 0000:00:1e.0 -&gt; ../../../../devices/pci0000:00/0000:00:1e.0
+[...] 0000:01:10.0 -&gt; ../../../../devices/pci0000:00/0000:00:1e.0/0000:01:10.0
+[...] 0000:01:10.1 -&gt; ../../../../devices/pci0000:00/0000:00:1e.0/0000:01:10.1</screen>
+        </step>
+        <step>
+          <para>
+            デバイスドライバーからデバイスのバインドを解除します。
+          </para>
+<screen>&prompt.sudo;echo "0000:01:10.0" &gt; /sys/bus/pci/devices/0000\:01\:10.0/driver/unbind</screen>
+        </step>
+        <step>
+          <para>
+            ステップ 1 のベンダー ID を使用して、デバイスを vfio-pci ドライバーにバインドします。
+          </para>
+<screen>&prompt.sudo;echo "8086 153a" &gt; /sys/bus/pci/drivers/vfio-pci/new_id</screen>
+          <para>
+            その結果、新しいデバイス <filename>/dev/vfio/<replaceable>IOMMU_GROUP</replaceable></filename> が作成されます。この場合は <filename>/dev/vfio/20</filename> です。
+          </para>
+        </step>
+        <step>
+          <para>
+            新しく作成されたデバイスの所有権を変更します。
+          </para>
+<screen>&prompt.sudo;chown qemu.qemu /dev/vfio/<replaceable>DEVICE</replaceable></screen>
+        </step>
+        <step>
+          <para>
+            次に、PCI デバイスを割り当てた状態で &vmguest; を実行します。
+          </para>
+<screen>&prompt.sudo;qemu-system-<replaceable>ARCH</replaceable> [...] -device
+     vfio-pci,host=00:10.0,id=<replaceable>ID</replaceable></screen>
+        </step>
+      </procedure>
+      <important>
+        <title>ホットプラグなし</title>
+        <para>
+          &productname; &productnumber; の時点では、VFIO 経由で &vmguest; に渡される PCI デバイスのホットプラグはサポートされていません。
+        </para>
+      </important>
+      <para>
+        <xref linkend="vt-io-vfio"/> ドライバーに関する詳細情報は、<filename>/usr/src/linux/Documentation/vfio.txt</filename> ファイル（<systemitem>kernel-source</systemitem> パッケージをインストールする必要があります）で確認できます。
+      </para>
+    </section>
+
+    <section xml:id="kvm-qemu-virtfs">
+     <title>VirtFS: ホストとゲスト間でのディレクトリ共有</title>
+     <para>
+      &vmguest; は通常、独立したコンピューティング空間で実行されます&mdash;独自のメモリ範囲、専用 CPU、ファイルシステム空間が与えられます。&vmhost; のファイルシステムの一部を共有できるため、相互のデータ交換が簡素化され、仮想化環境がより柔軟になります。CIFS や NFS などのネットワークファイルシステムは、従来からディレクトリ共有に使用されてきました。しかし、これらは仮想化目的で特別に設計されたものではないため、パフォーマンスや機能面で大きな問題を抱えています。
+     </para>
+     <note>
+      <para>
+       <emphasis>SELinux の要件:</emphasis><literal>security_model=mapped</literal> については、SELinux コンテキストを設定してください。
+      </para>
+       <screen>&prompt.root; semanage fcontext -a -t virtiofsd_t "/tmp(/.*)?"
+&prompt.root; restorecon -Rv /tmp</screen>
+     </note>
+
+     <section xml:id="virtiofs-host-configuration">
+      <title>ホストの設定</title>
+      <para>
+       ホスト側では、<package>virtiofsd</package> をインストールする以外に何もする必要はありません。&vmguest; の libvirt XML ファイルには、次のような設定が必要です。
+      </para>
+      <screen>
+&lt;filesystem type="virtiofs" accessmode="mapped"&gt;
+   &lt;driver type="virtiofs"/&gt;
+   &lt;source dir="/tmp"/&gt;
+   &lt;target dir="host_tmp"/&gt;
+   &lt;alias name="fs0"/&gt;
+   &lt;address type="pci" domain="0x0000" bus="0x01" slot="0x00" function="0x0"/&gt;
+&lt;/filesystem&gt;</screen>
+     <important>
+      <title>9p は非推奨</title>
+       <para>
+        <literal>9p Protocol</literal> は、重大な欠陥を持つレガシーソリューションです。さらに、ユーザー空間とカーネル空間の間で絶えずコンテキストスイッチが発生するため、シーケンシャル I/O において <literal>virtiofs</literal> よりも CPU オーバーヘッドが約 30〜50% 高くなります。
+       </para>
+      </important>
+
+      <section xml:id="virtiofs-accessmodes">
+       <title>virtiofs のアクセスモードオプション</title>
+       <para>
+        <literal>&lt;filesystem></literal> 要素の <literal>accessmode</literal> 属性は、ゲストのファイル権限をホストの権限にどのようにマッピングするかを定義します。有効な値は次の 2 つです。
+       </para>
+       <table>
+        <title>virtiofs のアクセスモードオプション</title>
+        <tgroup cols="3">
+         <colspec colname="mode" colwidth="1*"/>
+         <colspec colname="description" colwidth="2*"/>
+         <colspec colname="security_impact" colwidth="2*"/>
+         <thead>
+          <row>
+           <entry><literal>accessmode</literal></entry>
+           <entry>説明</entry>
+           <entry>セキュリティへの影響</entry>
+          </row>
+         </thead>
+         <tbody>
+          <row>
+           <entry><literal>mapped</literal></entry>
+           <entry>
+            <para>
+             デフォルトのモードです。変換テーブルを使用して、ゲストの UID/GID をホストの UID/GID にマッピングします。ゲストファイルは、ホスト上の専用の「virtiofs」ユーザー（通常は UID 1000）によって所有されているように見えます。
+            </para>
+            <para>
+             例:ゲストユーザー <literal>uid=1000</literal> がホスト <literal>/tmp</literal> に書き込む → ホストファイルは <literal>virtiofsd</literal> ユーザー（ゲストユーザーではない）によって所有されているように見えます。
+            </para>
+           </entry>
+           <entry>
+            <para>
+             <emphasis>すべての環境で推奨</emphasis>。
+            </para>
+            <para>
+             ゲストユーザーがホストのユーザーアカウントに直接アクセスすることを防ぎます。
+            </para>
+            <para>
+             <emphasis>ホストユーザーの一致は不要</emphasis>。
+            </para>
+           </entry>
+          </row>
+          <row>
+           <entry><literal>passthrough</literal></entry>
+           <entry>
+            <para>
+             ゲストの UID/GID がホスト上で直接使用されます。ゲストのユーザーに対応するユーザーがホスト上に存在する必要があります。
+            </para>
+            <para>
+             例:ゲストユーザー <literal>uid=1000</literal> がホスト <literal>/tmp</literal> に書き込む → ホストファイルは <literal>uid=1000</literal> のユーザーによって所有されているように見えます。
+            </para>
+           </entry>
+           <entry>
+            <para>
+             <emphasis>信頼されたゲスト専用</emphasis>（例：同一テナントのクラウド環境）。
+            </para>
+            <para>
+             <emphasis>対応するホストユーザーが必要</emphasis>（例：ホスト上に <literal>useradd -u 1000 guestuser</literal> が存在する必要がある）。
+            </para>
+            <para>
+             <emphasis>セキュリティリスク:</emphasis>侵害されたゲストは、ホストのユーザーアカウントに直接アクセスできます。
+            </para>
+           </entry>
+          </row>
+          <row>
+           <entry><literal>none</literal></entry>
+           <entry>
+            <para>
+             <emphasis>無効な値</emphasis>（一般的なドキュメントの誤り）。
+            </para>
+            <para>
+             <literal>virtiofsd</literal> はこのオプションを拒否し、エラー <literal>security_model=none is not supported</literal> を返します。
+            </para>
+            <para>
+             <emphasis>常に <literal>mapped</literal>（デフォルト）または <literal>passthrough</literal> を使用してください</emphasis>。
+            </para>
+           </entry>
+           <entry>
+            <para>
+             <emphasis>設定が即座に失敗します</emphasis>。
+            </para>
+           </entry>
+          </row>
+         </tbody>
+        </tgroup>
+       </table>
+       <note>
+        <para>
+         <emphasis>主要な設定ルール：</emphasis> <literal>accessmode='mapped'</literal> は <literal>virtiofsd</literal> 内のホストの <literal>security_model=mapped</literal> と一致する必要があります。モードが一致しないと、<literal>Failed to set security context: Operation not permitted</literal> のようなエラーが発生し、マウントに失敗します。
+        </para>
+       </note>
+      </section>
+     </section>
+     <section xml:id="virtiofs-guest-configuration">
+      <title>ゲストの設定</title>
+      <para>
+       ゲスト上でカーネルモジュールを読み込み、ファイルシステムをマウントします:
+      </para>
+      <example>
+      <title>ゲストマウントコマンド</title>
+      <para><literal>virtiofs</literal> モジュールは自動的に読み込まれるはずですが、そうでない場合は以下を実行してください:</para>
+      <screen>&prompt.root; modprobe virtiofs</screen>
+      <para>これで、ターゲットディレクトリを &vmguest; にマウントできます:</para>
+      <screen>&prompt.root; mount -t virtiofs -o dax host_tmp /mnt/hosttmp</screen>
+       <para>
+        <emphasis>オプション:</emphasis>
+      </para>
+        <itemizedlist>
+         <listitem>
+          <para><literal>virtiofs</literal></para>
+         </listitem>
+         <listitem>
+         <para><literal>dax</literal>:パフォーマンス向上のために直接アクセスを有効にします（推奨）。<literal>dax</literal> は BTRFS ファイルシステムでは使用できません。</para>
+         </listitem>
+         <listitem>
+         <para><literal>host_tmp</literal>:&vmguest; 設定内のターゲットディレクトリ。</para>
+         </listitem>
+        </itemizedlist>
+      </example>
+     </section>
+     <section>
+      <title>再起動後も virtiofs マウントを維持する</title>
+       <para>この行を <filename>/etc/fstab</filename> に追加してください:</para>
+       <screen>host_tmp /mnt/hosttmp virtiofs  rw,nofail 0 0</screen>
+     </section>
+     <section xml:id="troubleshooting">
+      <title>一般的な問題のトラブルシューティング</title>
+      <itemizedlist>
+       <listitem>
+       <para>
+       <emphasis>ゲストカーネルチェック：</emphasis>モジュール <literal>virtiofs</literal> が読み込まれていることを確認します:
+       </para>
+        <screen>&prompt.root; lsmod | grep virtiofs</screen>
+       </listitem>
+       <listitem>
+        <para><literal>Permission denied</literal>:SELinux コンテキストを確認します（<xref linkend="virtiofs-host-configuration"/> を参照）</para>
+       </listitem>
+       <listitem>
+        <para><literal>Mount fails with 9p</literal>:<literal>-t virtiofs</literal>（<literal>9p</literal> ではなく）を使用したことを確認してください</para>
+       </listitem>
+       <listitem>
+        <para>ゲストの書き込みが同期されない：マウントオプションに <literal>cache=none</literal> を追加します</para>
+       </listitem>
+      </itemizedlist>
+     </section>
+    </section>
+
+    <section xml:id="kvm-qemu-ksm">
+      <title>KSM: ゲスト間でのメモリページの共有</title>
+      <para>
+        カーネルの同一ページマージ（<xref linkend="gloss-vt-acronym-ksm"/>）は、実行中の複数のプロセスから同一のメモリページを 1 つのメモリ領域にマージする Linux カーネル機能です。&kvm; ゲストは Linux 上のプロセスとして実行されるため、<xref linkend="gloss-vt-acronym-ksm"/> はハイパーバイザーに対して、より効率的なメモリ使用を可能にするメモリオーバーコミット機能を提供します。したがって、メモリが限られたホスト上で複数の仮想マシンを実行する必要がある場合、<xref linkend="gloss-vt-acronym-ksm"/>が役立つ可能性があります。
+      </para>
+      <para>
+        <xref linkend="gloss-vt-acronym-ksm"/>は、そのステータス情報を<filename>/sys/kernel/mm/ksm</filename>ディレクトリ内の以下のファイルに格納します。
+      </para>
+<screen>&prompt.user;ls -1 /sys/kernel/mm/ksm
+full_scans
+merge_across_nodes
+pages_shared
+pages_sharing
+pages_to_scan
+pages_unshared
+pages_volatile
+run
+sleep_millisecs</screen>
+      <para>
+        <filename>/sys/kernel/mm/ksm/*</filename>ファイルの意味の詳細については、<filename>/usr/src/linux/Documentation/vm/ksm.txt</filename>（パッケージ<systemitem>kernel-source</systemitem>）を参照してください。
+      </para>
+      <para>
+        <xref linkend="gloss-vt-acronym-ksm"/>を使用するには、以下の手順を実行します。
+      </para>
+      <procedure>
+        <step>
+          <para>
+            &productnameshort;にはカーネル内に<xref linkend="gloss-vt-acronym-ksm"/>サポートが含まれていますが、デフォルトでは無効になっています。有効にするには、次のコマンドを実行します。
+          </para>
+<screen>&prompt.root;echo 1 &gt; /sys/kernel/mm/ksm/run</screen>
+        </step>
+        <step>
+          <para>
+            次に、&kvm;上で複数の&vmguest;を実行し、<filename>pages_sharing</filename>と<filename>pages_shared</filename>の内容を確認します。例えば、次のようにします。
+          </para>
+<screen>&prompt.user;while [ 1 ]; do cat /sys/kernel/mm/ksm/pages_shared; sleep 1; done
+13522
+13523
+13519
+13518
+13520
+13520
+13528</screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+</topic>

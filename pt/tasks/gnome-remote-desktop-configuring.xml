@@ -1,0 +1,248 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="task-configuring-gnome-remote-desktop"
+ role="task" xml:lang="pt-br"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Configurando a área de trabalho remota do &gnome;</title>
+    <meta name="maintainer" content="cwickert@suse.com" its:translate="no"/>
+    <abstract><!-- can be changed via merge in the assembly -->
+      <para>
+        Esta seção descreve como configurar a Área de Trabalho Remota do &gnome; para integração com o Gerenciador de Exibição do &gnome; (GDM).
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="task-example-introduction">
+    <title>Introdução</title>
+    <para>
+      A Área de Trabalho Remota do GNOME suporta a integração com o Gerenciador de Exibição do GNOME para acessar a funcionalidade de login remoto. Para que isso funcione, o usuário remoto deve primeiro se autenticar com as credenciais de todo o sistema para acessar a tela de login gráfico, na qual é possível fazer login usando as credenciais específicas do usuário.
+    <!-- cwickert 2025-07-10: FIXME next sentence out until we describe VNC as well. --><!-- This feature is only available via the RDP protocol. --></para>
+  </section>
+  <section xml:id="task-example-requirements">
+    <title>Requisitos</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          Um sistema &sle; com o ambiente de desktop &gnome; que atua como um servidor. Você pode selecionar o &gnome; durante a instalação em <menuchoice><guilabel>Software</guilabel> <guilabel>Alterar seleção</guilabel> <guilabel>&gnome; Ambiente de desktop (Wayland)</guilabel></menuchoice>. Em um sistema em execução, instale o &gnome; com o comando <command>zypper in -t pattern gnome</command>.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Um ou mais clientes com <command>gnome-connections</command>, <command>remmina</command> ou qualquer outro viewer com suporte ao protocolo RDP.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="task-configure-gnome-remote-desktop">
+    <title>Configuração</title>
+    <para>
+      O procedimento a seguir descreve como configurar a Área de Trabalho Remota do &gnome; para integração com o Gerenciador de Exibição do &gnome;.
+    </para>
+    <procedure>
+      <title>Configure a área de trabalho remota do &gnome; </title>
+      <!-- <para>
+        A short introduction to the procedure.
+      </para> -->
+      <step xml:id="st-gnome-remote-desktop-create-directory">
+        <para>
+          Crie um diretório para a chave de criptografia e o certificado TLS:
+        </para>
+<screen>&prompt.sudo;-u gnome-remote-desktop <command>mkdir</command> -p <filename>~gnome-remote-desktop/.local/share/gnome-remote-desktop/</filename></screen>
+        <para>
+          O usuário <systemitem class="username">gnome-remote-desktop</systemitem> é criado automaticamente quando o pacote <package>gnome-remote-desktop</package> é instalado. O diretório <filename>home</filename> dele é <filename>/var/lib/gnome-remote-desktop</filename>.
+        </para>
+      </step>
+      <step xml:id="st-grd-tls">
+        <para>
+          Gere uma chave e um certificado TLS para criptografia. Há várias maneiras de fazer isso:
+        </para>
+        <stepalternatives>
+          <step xml:id="st-gnome-remote-desktopopenssl">
+            <para>
+              Com o comando <command>openssl</command>. Para gerar uma chave RSA de 4096 bits com validade de 365 dias, execute:
+            </para>
+<screen>&prompt.sudo;-u gnome-remote-desktop <command>openssl</command> req -new -newkey rsa:4096 -days 365 -nodes -x509 -subj \
+  /C=<replaceable>COUNTRY_CODE</replaceable>/ST=<replaceable>STATE</replaceable>/L=<replaceable>LOCALITY</replaceable>/O=<replaceable>ORGANIZATION</replaceable>/CN=&exampledomain1; \
+  -out <filename>~gnome-remote-desktop/.local/share/gnome-remote-desktop/tls.crt</filename> \
+  -keyout <filename>~gnome-remote-desktop/.local/share/gnome-remote-desktop/tls.key</filename></screen>
+            <para>
+              Substitua o código do país, o estado, a localidade, a organização e o nome comum ou omita os parâmetros desnecessários. Para o código do país, use um código <citetitle>ISO 3166-1 alpha-2</citetitle> de duas letras, conforme mostrado em <link xlink:href="https://www.iso.org/obp/ui/#search/code/"></link>.
+            </para>
+          </step>
+          <step xml:id="st-gnome-remote-desktop-certificate-gnutls">
+            <para>
+              Se preferir um comando interativo para orientar você na geração do certificado, use o <command>certtool</command> do pacote <package>gnutls</package>:
+            </para>
+<screen>&prompt.sudo;<command>zypper</command> in gnutls
+&prompt.sudo;-u gnome-remote-desktop <command>certtool</command> --generate-privkey \
+ --outfile <filename>~gnome-remote-desktop/.local/share/gnome-remote-desktop/tls.key</filename>
+&prompt.sudo;-u gnome-remote-desktop <command>certtool</command> --generate-self-signed \
+ --load-privkey <filename>~gnome-remote-desktop/.local/share/gnome-remote-desktop/tls.key</filename></screen>
+          </step>
+        </stepalternatives>
+      </step>
+      <step xml:id="st-gnome-remote-desktop-configure">
+        <para>
+          Configure a área de trabalho remota do GNOME com <command>grdctl</command>.
+        </para>
+        <substeps>
+          <step xml:id="st-gnome-remote-desktop-configure-encryption-key">
+            <para>
+              Defina a chave de criptografia:
+            </para>
+<screen>&prompt.sudo;<command>grdctl</command> --system rdp set-tls-key <filename>~gnome-remote-desktop/.local/share/gnome-remote-desktop/tls.key</filename></screen>
+          </step>
+          <step xml:id="st-gnome-remote-desktop-configure-encryption-cert">
+            <para>
+              Defina o certificado de criptografia:
+            </para>
+<screen>&prompt.sudo;<command>grdctl</command> --system rdp set-tls-cert <filename>~gnome-remote-desktop/.local/share/gnome-remote-desktop/tls.crt</filename></screen>
+          </step>
+          <step xml:base="st-gnome-remote-desktop-configure-system-credentials">
+            <para>
+              Defina as credenciais do sistema para acessar o gerenciador de login por RDP:
+            </para>
+<screen>&prompt.sudo;<command>grdctl</command> --system rdp set-credentials</screen>
+            <para>
+              Essa combinação de nome de usuário e senha não deve ser confundida com as credenciais do usuário individual. As credenciais do sistema RDP são usadas por todos os usuários para acessar o Gerenciador de Exibição do &gnome;, no qual eles podem fazer login com as respectivas credenciais de usuário.
+            </para>
+          </step>
+          <step xml:id="st-gnome-remote-desktop-enable-rdp">
+            <para>
+              Habilite o protocolo RDP:
+            </para>
+<screen>&prompt.sudo;<command>grdctl</command> --system rdp enable</screen>
+          </step>
+        </substeps>
+      </step>
+      <step xml:id="st-enable-gnome-remote-desktop-service">
+        <para>
+          Habilite e inicie o serviço de Área de Trabalho Remota do &gnome;:
+        </para>
+<screen>&prompt.sudo;<command>systemctl</command> enable --now gnome-remote-desktop.service</screen>
+      </step>
+      <step xml:id="st-open-firewall-gnome-remote-desktop">
+        <para>
+          Abra o firewall para conexões na porta RDP padrão:
+        </para>
+<screen>&prompt.sudo;<command>firewall-cmd</command> --permanent --add-service=rdp
+&prompt.sudo;<command>firewall-cmd</command> --reload</screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="task-gnome-remote-desktop-summary">
+    <title>Resumo</title>
+    <para>
+      Agora você configurou um servidor de Área de Trabalho Remota do &gnome;. Conecte-se ao sistema com <command>gnome-connections</command>, <command>remmina</command> ou qualquer outro viewer com suporte ao protocolo RDP.
+    </para>
+  </section>
+  <section xml:id="task-gnome-remote-desktop-troubleshooting">
+    <title>Solução de problemas</title>
+    <para>
+      Se você tiver problemas para se conectar ao servidor de área de trabalho remota, siga estas etapas para solucioná-los.
+    </para>
+    <procedure>
+      <step>
+        <para>
+          Se você consegue se conectar ao Gerenciador de Exibição do &gnome;, mas tem problemas para fazer login como usuário, tente se conectar com <command>ssh</command> para verificar sua senha de usuário.
+        </para>
+      </step>
+      <step>
+        <para>
+          Se você consegue se conectar ao servidor de área de trabalho remota, mas a Área de Trabalho Remota do &gnome; não aceita as credenciais do sistema para conexão por RDP, talvez você as tenha configurado enquanto o serviço já estava em execução. Reinicie-o para que as alterações sejam aplicadas:
+        </para>
+<screen>&prompt.sudo;<command>systemctl</command> restart gnome-remote-desktop.service</screen>
+      </step>
+      <step>
+        <para>
+          Se as credenciais do sistema RDP ainda não forem aceitas, redefina-as:
+        </para>    
+<screen>&prompt.sudo;<command>grdctl</command> --system rdp clear-credentials
+&prompt.sudo;<command>grdctl</command> --system rdp set-credentials
+&prompt.sudo;<command>systemctl</command> restart gnome-remote-desktop.service</screen>
+      </step>
+      <step>
+        <para>
+          Se você não conseguir acessar o servidor de área de trabalho remota com o viewer RDP, verifique se o serviço gnome-remote-desktop está em execução:
+        </para>
+<screen>&prompt.sudo;<command>systemctl</command> status gnome-remote-desktop</screen>
+        <stepalternatives>
+          <step>
+            <para>
+              Se o serviço não estiver em execução, inicie-o:
+            </para>
+<screen>&prompt.sudo;<command>systemctl</command> start gnome-remote-desktop.service</screen>
+          </step>
+          <step>
+            <para>
+              Se o &systemd; avisar que a configuração do <systemitem class="daemon">gnome-remote-desktop.service</systemitem> foi alterada, faça com que o &systemd; recarregue a configuração e reinicie o serviço:
+            </para>
+<screen>&prompt.sudo;<command>systemctl</command> daemon-reload
+&prompt.sudo;<command>systemctl</command> restart gnome-remote-desktop.service</screen>
+          </step>
+        </stepalternatives>
+      </step>
+      <step>
+        <para>
+          Verifique se o Gerenciador de Exibição do &gnome; está em execução:
+        </para>
+<screen>&prompt.sudo;<command>systemctl</command> status display-manager.service</screen>
+        <para>
+          Se aparecer qualquer aviso, reinicie o gerenciador de exibição:
+        </para>
+<screen>&prompt.sudo;<command>systemctl</command> restart display-manager.service</screen>
+      </step>
+      <step>
+        <para>
+          Verifique se o <systemitem class="daemon">gnome-remote-desktop</systemitem> está escutando na porta RDP padrão 3389:
+        </para>
+<screen>&prompt.sudo;<command>ss</command> -tulnp | grep :3389</screen>
+      </step>
+      <step>
+        <para>
+          Verifique se as portas do firewall estão abertas:
+        </para>
+<screen>&prompt.sudo;<command>firewall-cmd</command> --query-service=rdp</screen>   
+      </step>
+      <step>
+        <para>
+          Verifique se o cliente pode acessar o servidor de área de trabalho remota.
+        </para>
+        <substeps>
+          <step>
+            <para>
+              Se você se conecta ao servidor pelo nome de host, verifique se ele foi resolvido corretamente com base no cliente:
+            </para>
+<screen>&prompt.user;<command>host</command> <replaceable>SERVER_HOST_NAME</replaceable></screen>
+            <para>
+              Se o nome do servidor não foi resolvido, tente se conectar ao endereço IP.
+            </para>
+          </step>
+          <step>
+            <para>
+              Se o viewer RDP não conseguir acessar o servidor de área de trabalho remota por IP, tente fazer ping do servidor:
+            </para>
+<screen>&prompt.user;<command>ping</command> -c 5 <replaceable>SERVER_IP</replaceable></screen>
+            <para>
+              Se você pode fazer ping do endereço IP, tente se conectar ao servidor da área de trabalho remota pelo IP. Do contrário, verifique a configuração da sua rede.
+            </para>
+          </step>
+        </substeps>
+      </step>
+    </procedure>
+  </section>
+</topic>

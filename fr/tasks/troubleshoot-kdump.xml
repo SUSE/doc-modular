@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/adm_sudo.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="troubleshoot-kdump"
+ role="task" xml:lang="fr-fr"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <title>Comment résoudre les problèmes courants liés à &kdump;</title>
+    <abstract>
+<para>
+La résolution des problèmes liés à &kdump; est un processus critique pour garantir que votre système peut capturer avec succès un fichier vmcore lors d'un incident du noyau Linux, ce qui est souvent le seul moyen de diagnostiquer les incidents système. Lors de la résolution des problèmes liés à &kdump;, le processus échoue généralement à l'une des trois étapes suivantes : pendant le démarrage (réservation de la mémoire), pendant l'incident lorsque le vidage ne démarre pas, ou pendant le processus de sauvegarde lorsque le fichier n'est pas écrit.
+</para>
+    </abstract>
+  </info>
+    <section xml:id="troubleshooting-kdump">
+    <title>La mémoire réservée au noyau Linux de capture est insuffisante</title>
+    <para>L'une des raisons les plus courantes pour lesquelles &kdump; échoue est que la quantité de mémoire réservée au noyau Linux de capture est insuffisante. Différentes configurations système peuvent nécessiter plus de mémoire que ce qui est estimé par <command>kdumptool calibrate</command> et configuré automatiquement dans la configuration du chargeur de démarrage par <literal>kdump-commandline.service</literal>.</para>
+      <para>Pendant &kdump;, si vous voyez des messages d'erreur mentionnant une mémoire insuffisante et le déclenchement du mécanisme d'arrêt des processus en cas de manque de mémoire (OOM), c'est probablement la cause. Si vous ne voyez pas de tels messages, augmenter la mémoire réservée au noyau Linux de capture est une bonne première étape.</para>
+<procedure>
+<step><para>Trouvez la taille de la mémoire actuellement réservée automatiquement au noyau Linux de capture en consultant la ligne de commande du noyau Linux :</para>
+<screen>&prompt.sudo; cat /proc/cmdline</screen>
+<itemizedlist>
+  <listitem><para><literal>crashkernel=X M</literal></para></listitem>
+  <listitem><para><literal>crashkernel=Y M,low</literal></para></listitem>
+  <listitem><para><literal>crashkernel=Z M,high</literal></para></listitem>
+</itemizedlist>
+<para>
+  Additionnez les valeurs de <replaceable>X</replaceable>, <replaceable>Y</replaceable> et <replaceable>Z</replaceable> pour déterminer la taille totale de la réservation actuelle en Mio (<replaceable>current</replaceable>).
+</para>
+</step>
+<step><para>Définissez manuellement la nouvelle réservation en modifiant le fichier <filename>/etc/sysconfig/kdump</filename>. Localisez et modifiez la valeur de la variable <varname>KDUMP_CRASHKERNEL</varname> pour doubler la taille actuelle :</para>
+<screen>KDUMP_CRASHKERNEL="crashkernel=&lt;2 * current&gt;M"</screen>
+</step>
+<step>
+  <para>
+      Redémarrez le système pour appliquer les nouveaux paramètres de mémoire :
+  </para>
+  <screen>&prompt.sudo; reboot</screen>
+</step>
+<step>
+  <para>
+      Répétez ce processus quelques fois jusqu'à ce que Kdump s'exécute correctement sans erreur.
+  </para>
+  <note>
+      <para>
+          Le réglage précis de la mémoire du noyau Linux de capture consiste à trouver la plus petite réservation de RAM permettant de capturer un vidage sur incident sans déclencher d'erreurs OOM dans ce noyau. Affinez votre paramètre final en utilisant la plage comprise entre vos dernières valeurs fonctionnelles et non fonctionnelles afin d'éviter de gaspiller la mémoire système.
+      </para>
+  </note>
+</step>
+</procedure>
+<section xml:id="related-termination-signals-systemd">
+  <title>Autres problèmes à résoudre</title>
+<variablelist>
+<varlistentry>
+<term>Problèmes liés au passage à un terminal virtuel en mode texte</term>
+<listitem><para>Vérifiez les messages de démarrage de &kdump; pour détecter d'éventuelles erreurs. Si l'écran est vide, le système ne parvient probablement pas à basculer vers le terminal virtuel en mode texte. Pour résoudre ce problème, configurez une console série afin de capturer la sortie ; sans ces messages, vous ne pourrez pas diagnostiquer le problème.</para>
+  <para>Une fois que vous obtenez une sortie, vous pouvez augmenter la verbosité de &kdump;. Le réglage de <literal>KDUMP_VERBOSE</literal> sur 11 active la sortie de débogage pendant toutes les étapes du processus &kdump; et entraîne le comportement suivant :</para>
+   <itemizedlist>
+    <listitem><para>Supprime l'option quiet de la ligne de commande du noyau Linux de capture.</para></listitem>
+    <listitem><para>Exécute le script <literal>kdump-save</literal> avec -x.</para></listitem>
+    <listitem><para>Exécute <literal>makedumpfile </literal> en mode débogage.</para></listitem>
+   </itemizedlist>
+  </listitem>
+</varlistentry>
+  <varlistentry>
+    <term> Erreurs liées à <literal>makedumpfile</literal> ou à la configuration réseau </term>
+    <listitem><para> Pendant le démarrage du noyau Linux de capture, si vous voyez des problèmes avec <literal>makedumpfile</literal>, la configuration réseau, etc., réglez <literal>KDUMP_CONTINUE_ON_ERROR=false</literal> ou <literal>KDUMP_IMMEDIATE_REBOOT=false</literal>. Ceci ouvre un shell interactif lorsqu'une erreur se produit ou lorsque <literal>makedumpfile</literal> se termine, vous permettant de déboguer manuellement les problèmes depuis le système de capture.
+    </para></listitem>
+    </varlistentry>
+    <varlistentry>
+      <term>Erreurs Dracut</term>
+      <listitem><para>Si vous voyez des erreurs dracut pendant le démarrage du système de capture, ajoutez des options de débogage dracut à <literal> KDUMP_COMMANDLINE_APPEND</literal>.
+      </para></listitem>
+      </varlistentry>
+      <varlistentry>
+        <term> <literal>kdump initramfs</literal> ne se génère pas correctement</term>
+        <listitem><para>Si <literal>kdump initramfs</literal> ne se génère pas correctement, activez le débogage lors de sa génération ; <command>mkdumprd -fd</command>. Vous pouvez également décompresser et inspecter l'image initramfs générée avec la commande <command>lsinitrd --unpack /var/lib/kdump/initrd
+</command>. </para></listitem>
+        </varlistentry>
+</variablelist>
+</section>
+ </section>
+      </topic>

@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="deployment-reencryption"
+ role="task" xml:lang="es-es"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Recifrado del sistema cifrado</title><!-- can be changed via merge
+in the assembly -->
+    <!-- add author's e-mail -->
+    <meta name="maintainer" content="jsindelarova@suse.com" its:translate="no"/>
+    <abstract><!-- can be changed via merge in the assembly -->
+      <para>
+       En este tema se explica cómo cambiar la frase de contraseña predeterminada después de desplegar la imagen cifrada.
+      </para>
+    </abstract>
+  </info>
+  <warning>
+    <title>El sistema no está protegido</title>
+    <para>
+      El sistema no está protegido; por lo tanto, no almacene datos confidenciales hasta que se complete el cifrado del disco.
+    </para>
+  </warning>
+  <note>
+    <title>El paso no es necesario si ha desplegado el sistema mediante &jeosfirstboot;</title>
+    <para>
+    &jeosfirstboot; solicita una nueva frase de contraseña durante la fase de despliegue. Después de introducirla, el sistema se vuelve a cifrar automáticamente, por lo que no es necesario realizar ninguna otra acción.
+    </para>
+  </note>
+  <para>
+    Las imágenes cifradas de &productname; se entregan con una frase de contraseña de LUKS predeterminada. En el primer arranque, el sistema intenta recifrar el disco. Si el recifrado no se produce o falla, recifre el disco y establezca una nueva frase de contraseña o registre una clave con TPM después del despliegue. Si el recifrado se realiza correctamente, simplemente establezca una nueva frase de contraseña o registre una clave con TPM. En ambos casos, proceda como se describe a continuación. Realice los pasos en la misma sesión de shell.  
+     
+  </para>
+  
+  <procedure>
+    <step>
+      <para>
+        Elimine los archivos:
+      </para>
+      <screen>&prompt.root;<command>rm /root/.root.keyfile /etc/dracut.conf.d/99-luks-boot.conf</command></screen>
+    </step>
+    <step>
+      <para>
+        Importe las funciones necesarias a su shell:
+      </para>
+      <screen>&prompt.root;source /usr/share/fde/luks</screen>
+    </step>
+        <step>
+      <para>
+        Identifique el dispositivo LUKS subyacente y defina otras variables utilizadas:
+      </para>
+      <screen>&prompt.root;luks_name=$(expr "`df --output=source / | grep /dev/`" :
+      ".*/\(.*\)")</screen>
+      <para>
+        Y:
+      </para>
+      <screen>&prompt.root;luks_dev=$(luks_get_underlying_device "$luks_name")</screen>
+    </step>    
+    <step>
+      <para>
+        Compruebe si la imagen ya está recifrada.
+      </para>
+      <substeps>
+        <step>
+      <para> Compruebe si el archivo <filename>root/.luks.header</filename> está en initramfs:</para>    
+      <screen>&prompt.root;<command>lsinitrd --file root/.luks.header</command></screen> 
+      <para>
+        Si el archivo no existe, el disco no está recifrado y puede proceder directamente a <xref linkend="reencrypting-the-disk"/>.
+      </para>
+      </step>
+      <step>
+      <para>
+        Si el archivo existe, compare su contenido con la salida del siguiente comando:
+      </para>
+      <screen>&prompt.root;<command>cryptsetup luksHeaderBackup "$luks_dev" --header-backup-file current_header
+sha256sum current_header | cut -f1 -d" "; rm -f current_header</command></screen>
+<para>
+  Si la salida de los dos comandos difiere, el disco se ha recifrado y puede proceder a <xref linkend="setting-new-passhprase"/>. Si la salida es la misma, proceda según <xref linkend="reencrypting-the-disk"/>.
+</para>
+    </step>
+    </substeps>
+    </step>
+  </procedure>
+  <para>
+    El siguiente procedimiento es específico para los casos en los que el recifrado en el primer arranque no se realizó correctamente.
+  </para>
+<procedure xml:id="reencrypting-the-disk">
+  <title>Recifrado del disco y establecimiento de una nueva frase de contraseña</title>
+  <step>
+      <para>
+        Cree un archivo de claves para almacenar la frase de contraseña predeterminada <emphasis>1234</emphasis> y un archivo de claves con la nueva frase de contraseña. Utilice una frase de contraseña segura de al menos 10 caracteres.
+      </para>
+    </step>
+    <step>
+      <para>
+        Cambie la contraseña de recuperación.
+      </para>
+      <screen>&prompt.root;cryptsetup luksChangeKey --key-file
+      <replaceable>PATH_TO_DEFAULT</replaceable> --pbkdf pbkdf2 "${luks_dev}"
+      <replaceable>PATH_TO_NEW</replaceable></screen>
+   <para>
+    <replaceable>PATH_TO_DEFAULT</replaceable> es la ruta de acceso al archivo de claves con la frase de contraseña predeterminada <emphasis>1234</emphasis>. <replaceable>PATH_TO_NEW</replaceable> es la ruta de acceso al archivo de claves con su nueva frase de contraseña.
+   </para>
+    </step>
+    <step>
+      <para>
+        Vuelva a cifrar el dispositivo LUKS:
+      </para>
+      <screen>&prompt.root;cryptsetup reencrypt --key-file <replaceable>PATH_TO_NEW</replaceable> ${luks_dev}</screen>
+    </step>
+    <step>
+      <para>
+        Cree una clave aleatoria nueva y séllela con TPM:
+      </para>
+      <screen>&prompt.root;fdectl regenerate-key --passfile <replaceable>PATH_TO_NEW</replaceable></screen>
+    </step>    
+    <step>
+      <para>Actualice el archivo <filename>grub.cfg</filename> ejecutando:</para>
+      <screen>&prompt.root;transactional-update grub.cfg</screen>
+    </step>  
+    <step>
+      <para>
+        Elimine el archivo de claves con la frase de contraseña predeterminada.
+      </para>
+    </step>  
+    <step>
+      <para>
+        Rearranque el sistema. 
+      </para>
+    </step>
+</procedure>
+
+<para>
+  El siguiente procedimiento describe únicamente cómo establecer una nueva frase de contraseña y registrar una clave con TPM.
+</para>
+<procedure xml:id="setting-new-passhprase">
+  <title>Establecimiento de una nueva frase de contraseña y registro de una clave con TPM</title>
+  <step>
+      <para>
+        Cree un archivo de claves con una nueva frase de contraseña. Utilice una frase de contraseña segura de al menos 10 caracteres.
+      </para>
+    </step> 
+    <step>
+      <para>
+        Cambie la contraseña de recuperación.
+      </para>
+      <screen>&prompt.root;cryptsetup luksChangeKey --key-file
+      <replaceable>PATH_TO_DEFAULT</replaceable> --pbkdf pbkdf2 "${luks_dev}"
+      <replaceable>PATH_TO_NEW</replaceable></screen>
+   <para>
+    <replaceable>PATH_TO_DEFAULT</replaceable> es la ruta de acceso al archivo de claves <filename>/run/.kiwi_reencrypt.keyfile</filename> con la frase de contraseña generada durante el recifrado del disco. <replaceable>PATH_TO_NEW</replaceable> es la ruta de acceso al archivo de claves con su nueva frase de contraseña.
+   </para>
+    </step>
+    <step>
+      <para>
+        Cree una clave aleatoria nueva y séllela con TPM:
+      </para>
+      <screen>&prompt.root;fdectl regenerate-key --passfile <replaceable>PATH_TO_NEW</replaceable></screen>
+    </step>    
+    <step>
+      <para>Actualice el archivo <filename>grub.cfg</filename> ejecutando:</para>
+      <screen>&prompt.root;transactional-update grub.cfg</screen>
+    </step>
+    <step>
+      <para>
+        Elimine el archivo <filename>/run/.kiwi_reencrypt.keyfile</filename>.
+      </para>
+    </step>
+    <step>
+      <para>
+        Rearranque el sistema. 
+      </para>
+    </step>
+</procedure>    
+</topic>

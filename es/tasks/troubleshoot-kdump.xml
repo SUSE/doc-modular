@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/adm_sudo.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="troubleshoot-kdump"
+ role="task" xml:lang="es-es"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <title>Cómo solucionar problemas comunes de &kdump;</title>
+    <abstract>
+<para>
+La resolución de problemas de &kdump; es un proceso crítico para asegurar que tu sistema pueda capturar correctamente un archivo vmcore durante un fallo del núcleo de Linux, lo cual suele ser la única forma de diagnosticar fallos del sistema. Al solucionar problemas de &kdump;, el proceso suele fallar en una de estas tres etapas: durante el arranque (reserva de memoria), durante el fallo, cuando no se inicia el volcado de memoria, o durante el proceso de guardado, cuando no se escribe el archivo.
+</para>
+    </abstract>
+  </info>
+    <section xml:id="troubleshooting-kdump">
+    <title>La memoria reservada para el núcleo de Linux de captura es insuficiente</title>
+    <para>Una de las razones más comunes por las que &kdump; falla es que la cantidad de memoria reservada para el núcleo de Linux de captura es insuficiente. Diferentes configuraciones del sistema pueden requerir más memoria de la estimada por <command>kdumptool calibrate</command> y configurada automáticamente en la configuración del cargador de inicio por <literal>kdump-commandline.service</literal>.</para>
+      <para>Durante &kdump;, si ves mensajes de error que mencionan la falta de memoria y la activación del mecanismo de eliminación de procesos por falta de memoria (OOM), esta es la causa probable. Si no ves dichos mensajes, probar con una reserva mayor para el núcleo de Linux de captura es un buen primer paso.</para>
+<procedure>
+<step><para>Encuentra el tamaño de la reserva actual de memoria para el núcleo de Linux de captura configurada automáticamente comprobando la línea de comandos del núcleo de Linux:</para>
+<screen>&prompt.sudo; cat /proc/cmdline</screen>
+<itemizedlist>
+  <listitem><para><literal>crashkernel=X M</literal></para></listitem>
+  <listitem><para><literal>crashkernel=Y M,low</literal></para></listitem>
+  <listitem><para><literal>crashkernel=Z M,high</literal></para></listitem>
+</itemizedlist>
+<para>
+  Suma los valores de <replaceable>X</replaceable>, <replaceable>Y</replaceable> y <replaceable>Z</replaceable> para determinar el tamaño total de la reserva actual en MiB (<replaceable>current</replaceable>).
+</para>
+</step>
+<step><para>Establece manualmente la nueva reserva editando el archivo <filename>/etc/sysconfig/kdump</filename>. Localiza y cambia el valor de la variable <varname>KDUMP_CRASHKERNEL</varname> para duplicar el tamaño actual:</para>
+<screen>KDUMP_CRASHKERNEL="crashkernel=&lt;2 * current&gt;M"</screen>
+</step>
+<step>
+  <para>
+      Reinicia el sistema para aplicar los nuevos parámetros de memoria:
+  </para>
+  <screen>&prompt.sudo; reboot</screen>
+</step>
+<step>
+  <para>
+      Repite este proceso varias veces hasta que Kdump se ejecute correctamente sin errores.
+  </para>
+  <note>
+      <para>
+          El ajuste preciso de la memoria del núcleo de Linux de captura implica encontrar la reserva de RAM más pequeña que permita capturar correctamente un volcado de memoria sin activar errores OOM en dicho núcleo. Ajusta con precisión tu configuración final utilizando el rango entre tus últimos valores funcionales y no funcionales para evitar desperdiciar memoria del sistema.
+      </para>
+  </note>
+</step>
+</procedure>
+<section xml:id="related-termination-signals-systemd">
+  <title>Otros problemas que pueden surgir</title>
+<variablelist>
+<varlistentry>
+<term>Problemas al cambiar a un terminal virtual de texto</term>
+<listitem><para>Comprueba los mensajes de arranque de &kdump; en busca de errores. Si la pantalla está en blanco, es probable que el sistema no esté logrando cambiar al terminal virtual de texto. Para solucionar esto, configura una consola serie para capturar la salida; no puedes solucionar el problema sin estos mensajes.</para>
+  <para>Una vez que obtengas algo de salida, puedes aumentar la verbosidad de &kdump;. Establecer <literal>KDUMP_VERBOSE</literal> en 11 activa la salida de depuración durante todas las etapas del proceso &kdump; y da como resultado el siguiente comportamiento:</para>
+   <itemizedlist>
+    <listitem><para>Elimina la opción quiet de la línea de comandos del núcleo de Linux de captura.</para></listitem>
+    <listitem><para>Ejecuta el guion <literal>kdump-save</literal> con -x.</para></listitem>
+    <listitem><para>Ejecuta <literal>makedumpfile </literal> con depuración.</para></listitem>
+   </itemizedlist>
+  </listitem>
+</varlistentry>
+  <varlistentry>
+    <term> Errores de <literal>makedumpfile</literal> o de configuración de red </term>
+    <listitem><para> Durante el arranque del núcleo de Linux de captura, si ves problemas con <literal>makedumpfile</literal>, la configuración de red, etc., configura <literal>KDUMP_CONTINUE_ON_ERROR=false</literal> o <literal>KDUMP_IMMEDIATE_REBOOT=false</literal>. Esto abre un shell interactivo cuando ocurre un error o cuando <literal>makedumpfile</literal> finaliza, lo que te permite depurar manualmente los problemas desde dentro del sistema de captura.
+    </para></listitem>
+    </varlistentry>
+    <varlistentry>
+      <term>Errores de dracut</term>
+      <listitem><para>Si ves errores de dracut durante el arranque del sistema de captura, añade opciones de depuración de dracut a <literal> KDUMP_COMMANDLINE_APPEND</literal>.
+      </para></listitem>
+      </varlistentry>
+      <varlistentry>
+        <term> <literal>kdump initramfs</literal> no se genera correctamente</term>
+        <listitem><para>Si <literal>kdump initramfs</literal> no se genera correctamente, activa la depuración al generarlo; <command>mkdumprd -fd</command>. También puedes descomprimir e inspeccionar la imagen initramfs generada con el comando <command>lsinitrd --unpack /var/lib/kdump/initrd
+</command>. </para></listitem>
+        </varlistentry>
+</variablelist>
+</section>
+ </section>
+      </topic>

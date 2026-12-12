@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="minimal-vm-combustion"
+role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>&combustion; を使用した自動セットアップ</title>
+    <meta name="maintainer" content="eliska.romanova@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        自動 &combustion; デプロイメントを使用して &minimalvm; イメージを設定する方法を学びます。
+      </para>
+    </abstract>
+  </info>
+  <para>
+    &sleminvm; には &combustion; 設定ツールが付属しており、ユーザーが用意したスクリプトに基づいて初回起動時にシステムを設定します。これは、同一の初期設定を持つ複数の仮想マシンをデプロイする必要がある場合に特に便利です。&combustion; が正常に実行されると、&jeosfirstboot; は起動しません。&minimalvm; はデフォルトの &rootuser; パスワードを設定しないため、スクリプトにはログイン方法（&rootuser; パスワード、またはリモートアクセス用の SSH 公開鍵のいずれか）を含める必要があります。
+  </para>
+  <procedure>
+    <step>
+      <para>
+        名前を<filename>script</filename>として設定ファイルを作成します。
+      </para>
+      <para>
+        スクリプトの作成方法の詳細については、<link xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SLES-deployment-raw-images-VM/index.html#deployment-configuring-with-combustion"></link> を参照してください。
+      </para>
+    </step>
+    <step>
+      <para>
+        スクリプトに少なくとも 1 つのログイン方法を追加します。
+      </para>
+      <itemizedlist>
+        <listitem>
+          <para>
+            パスワードでログインするには、希望する &rootuser; パスワードのハッシュを生成します。
+          </para>
+<screen>&prompt.user;openssl passwd -6</screen>
+          <para>
+            スクリプトに以下の行を追加し、<replaceable>HASH</replaceable> を生成した値に置き換えます。
+          </para>
+<screen>echo 'root:<replaceable>HASH</replaceable>' | chpasswd -e</screen>
+        </listitem>
+        <listitem>
+          <para>
+            SSH キー認証を設定するには、スクリプトに以下の行を追加します。
+          </para>
+<screen>mkdir -pm 700 /root/.ssh
+echo '<replaceable>SSH_PUBLIC_KEY</replaceable>' >> /root/.ssh/authorized_keys</screen>
+        </listitem>
+      </itemizedlist>
+    </step>
+    <step>
+      <para>
+        スクリプトを実行可能にします。
+      </para>
+<screen>&prompt.user;chmod +x script</screen>
+    </step>
+    <step>
+      <para>
+        スクリプトを仮想マシンに渡します。プラットフォームに合った方法を使用してください。
+      </para>
+      <variablelist>
+        <varlistentry>
+          <term>&kvm; プラットフォーム</term>
+          <listitem>
+            <para>
+              <literal>fw_cfg</literal> を使用してスクリプトファイルを直接渡します。
+            </para>
+            <para>
+              &qemu;:
+            </para>
+<screen>&prompt.user;qemu-system-<replaceable>ARCH</replaceable> \
+    -enable-kvm \
+    -cpu host \
+    -m 1G \
+    -smp 1 \
+    -drive if=virtio,format=qcow2,file=<replaceable>IMAGE</replaceable>.qcow2 \
+    -nographic \
+    -netdev user,id=net0,hostfwd=tcp::2222-:22 \
+    -device virtio-net,netdev=net0 \
+    -fw_cfg name=opt/org.opensuse.combustion/script,file=script</screen>
+            <para>
+              <command>virt-install</command>:
+            </para>
+<screen>&prompt.user;virt-install \
+    --name <replaceable>VM_NAME</replaceable> \
+    --memory 1024 \
+    --vcpus 1 \
+    --import \
+    --disk <replaceable>IMAGE</replaceable>.qcow2,bus=virtio \
+    --osinfo detect=on,require=off \
+    --sysinfo type=fwcfg,entry0.name="opt/org.opensuse.combustion/script",entry0.file="<replaceable>ABSOLUTE_PATH_TO_SCRIPT</replaceable>"
+            </screen>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>&hyperv;、&vmware; およびその他のプラットフォーム</term>
+          <listitem>
+            <para>
+              ファイルシステムラベルが <literal>combustion</literal> のストレージデバイスを用意し、その <literal>combustion/script</literal> にスクリプトを配置します。
+            </para>
+            <para>
+              このようなデバイスを ISO イメージとして構築するには、以下のようにします。
+            </para>
+<screen>&prompt.user;mkdir -p iso_root/combustion
+&prompt.user;mv script iso_root/combustion/
+&prompt.user;mkisofs -output combustion.iso -volid combustion -rational-rock iso_root</screen>
+            <para>
+              ダウンロードした &minimalvm; イメージをプライマリ仮想ハードディスクとして使用して、仮想マシンを作成します。仮想マシンを初めて起動する前に、<filename>combustion.iso</filename> を仮想ディスクドライブとして接続してください。
+            </para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+    </step>
+  </procedure>
+  <para>
+    デフォルトでは、&combustion; は実行中に何も出力しません。正常に動作したことは、&jeosfirstboot; が起動せず、スクリプトで設定した方法で &rootuser; としてログインできることで確認できます。
+  </para>
+</topic>

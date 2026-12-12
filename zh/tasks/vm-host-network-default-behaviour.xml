@@ -1,0 +1,274 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="vm-host-network-default"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>默认行为</title>
+    <meta name="maintainer" content="shalaka.harne@suse.com" its:translate="no"/>
+    <abstract>
+      <para>Linux 默认使用<link xlink:href="https://en.wikipedia.org/wiki/Host_model">弱主机模型</link>，可通过内核提供的 IP-Sysctl 设置进行配置。</para>
+<para>在此模型中，IP 地址属于机器，而不局限于仅在分配给它的接口上使用。无论使用哪个接口，机器都可以将任意接口的 MAC 地址与任意 IP 地址关联起来。</para>
+    </abstract>
+  </info>
+    <para>以下过程描述了使用 vm7、vm8 和 vm9 的默认行为。</para>
+    <procedure xml:id="proc-vm-host-default"> 
+     <title>默认行为</title>
+   <step>
+    <para>vm7</para>
+    <para>此 VM 在<literal>net7</literal>中充当路由器，即使它未连接到<literal>net8</literal>和<literal>net9</literal>，它仍然参与 ARP 解析过程。</para>
+    <para>以下 ping 命令说明了默认行为：</para>
+    <screen>vm7:~ ping -c 1 192.168.7.108: reply (regular)</screen>
+    <para>对直接连接网络（网络路由）上的 IP 进行常规 ping 操作会触发路由表查找，该查找会选择<literal>eth7</literal>接口以及路由中的首选源（src 192.168.7.107）：</para>
+    <screen>192.168.7.0/24 dev eth7 proto kernel scope link src 192.168.7.107</screen>
+    <para>输出：</para>
+    <screen>  PING 192.168.7.108 (192.168.7.108) 56(84) bytes of data.
+  64 bytes from 192.168.7.108: icmp_seq=1 ttl=64 time=0.446 ms
+
+  --- 192.168.7.108 ping statistics ---
+  1 packets transmitted, 1 received, 0% packet loss, time 0ms
+  rtt min/avg/max/mdev = 0.446/0.446/0.446/0.000 ms
+  
+- capture (net7):
+  
+No.     Time           Source                Destination           Protocol Length Info
+        1 0.000000000    52:54:00:00:07:07     Broadcast             ARP      42     Who has 192.168.7.108? Tell 192.168.7.107
+        2 0.000178399    52:54:00:00:07:08     52:54:00:00:07:07     ARP      42     192.168.7.108 is at 52:54:00:00:07:08
+        3 0.000261527    192.168.7.107         192.168.7.108         ICMP     98     Echo (ping) request  id=0x0001, seq=1/256, ttl=64 (reply in 4)
+        4 0.000334225    192.168.7.108         192.168.7.107         ICMP     98     Echo (ping) reply    id=0x0001, seq=1/256, ttl=64 (request in 3)
+        5 5.180898743    52:54:00:00:07:08     52:54:00:00:07:07     ARP      42     Who has 192.168.7.107? Tell 192.168.7.108
+        6 5.181116066    52:54:00:00:07:07     52:54:00:00:07:08     ARP      42     192.168.7.107 is at 52:54:00:00:07:07
+  </screen>
+    <screen>vm7:~ ping -c 1 192.168.7.109: reply (regular)</screen>
+    <para>与<literal>vm7:~ ping -c 1 192.168.7.108 (#vm7--ping--c-1-1921687108-reply)</literal>相同。</para>
+    <screen>vm7:~ ping -c 1 192.168.8.108: error (regular)</screen>
+    <para>对直接连接网络<emphasis>之外</emphasis>的 IP 进行常规 ping 操作会导致数据包通过网关（默认）路由发送。这会使用<literal>eth1</literal>接口，并将用于到达网关的路由中的首选源 IP（<literal>192.168.1.107</literal>）用作源 IP：</para>
+<screen>default via 192.168.1.1 dev eth1 192.168.1.0/24 dev eth1 proto kernel scope link src 192.168.1.107</screen>
+    <para>结果取决于上行路由器的配置。如果有<literal>kind router</literal>发送<literal>unreachable</literal> ICMP 消息，例如因为存在<literal>unreachable</literal>路由（在 Linux 上用于避免将数据包路由到互联网）：</para>
+    <screen>ip r s type unreachable
+unreachable 192.168.0.0/16</screen>
+<para>或者丢弃数据包（由于<literal>blackhole</literal>路由条目或防火墙）。</para>
+<para>输出：</para>
+<screen> PING 192.168.8.108 (192.168.8.108) 56(84) bytes of data.
+
+  --- 192.168.8.108 ping statistics ---
+  1 packets transmitted, 0 received, 100% packet loss, time 0ms
+  
+  or:
+  
+  PING 192.168.8.108 (192.168.8.108) 56(84) bytes of data.
+  From 192.168.1.1 icmp_seq=1 Destination Host Unreachable
+
+  --- 192.168.8.108 ping statistics ---
+  1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms
+  
+- capture (net1):
+  - packet capture on net1 incl. unreachable message (if any):
+  
+  No.     Time           Source                Destination           Protocol Length Info
+
+      131 1995.230774    192.168.1.107         192.168.8.108         ICMP     104    Echo (ping) request  id=0x002a, seq=1/256, ttl=64 (no response found!)
+      132 1995.231275    192.168.1.1           192.168.1.107         ICMP     132    Destination unreachable (Host unreachable)
+  </screen>
+  <screen>vm7:~ ping -c 1 192.168.8.109: error (regular)</screen>
+  <para>与<literal>vm7:~ # ping -c 1 192.168.8.108 (#vm7--ping--c-1-1921688108-error)</literal>相同。</para>
+  <screen>vm7:~ ping -c 1 192.168.9.108: error (regular)</screen>
+  <para>与<literal>vm7:~ # ping -c 1 192.168.8.108 (#vm7--ping--c-1-1921688108-error)</literal>相同。</para>
+  <screen>vm7:~ ping -c 1 192.168.9.109: error (regular)</screen>
+<para>与<literal>vm7:~ # ping -c 1 192.168.8.108 (#vm7--ping--c-1-1921688108-error)</literal>相同。</para>
+<screen>vm7:~ ping -I eth7 -c 1 192.168.8.108: reply (enforced)</screen>
+<para>对直接连接网络<emphasis>之外</emphasis>的 IP 进行 ping 操作时，强制使用指定的<literal>eth7</literal>接口，而不是通过查询路由表中的目标地址来选择接口和源 IP 地址。换句话说，它会忽略路由表。
+</para>
+<para>这会导致机器通过<literal>eth7</literal>接口上的 ARP 解析拥有该 IP 地址的机器的 MAC 地址，并使用此接口上的主 IP 地址作为源 IP。目标机器有一条返回源 IP 网络的路由，并且可以发送回复。</para>
+<para>输出：</para>
+<screen>
+  PING 192.168.8.108 (192.168.8.108) from 192.168.7.107 eth7: 56(84) bytes of data.
+  64 bytes from 192.168.8.108: icmp_seq=1 ttl=64 time=0.431 ms
+
+  --- 192.168.8.108 ping statistics ---
+  1 packets transmitted, 1 received, 0% packet loss, time 0ms
+  rtt min/avg/max/mdev = 0.431/0.431/0.431/0.000 ms
+  
+- capture:
+  
+  No.     Time           Source                Destination           Protocol Length Info
+       55 1090.280252902 52:54:00:00:07:07     Broadcast             ARP      42     Who has 192.168.8.108? Tell 192.168.7.107
+       56 1090.280444897 52:54:00:00:07:08     52:54:00:00:07:07     ARP      42     192.168.8.108 is at 52:54:00:00:07:08
+       57 1090.280492377 192.168.7.107         192.168.8.108         ICMP     98     Echo (ping) request  id=0x000c, seq=1/256, ttl=64 (reply in 58)
+       58 1090.280553072 192.168.8.108         192.168.7.107         ICMP     98     Echo (ping) reply    id=0x000c, seq=1/256, ttl=64 (request in 57)
+       59 1095.512647002 52:54:00:00:07:08     52:54:00:00:07:07     ARP      42     Who has 192.168.7.107? Tell 192.168.7.108
+       60 1095.512893801 52:54:00:00:07:07     52:54:00:00:07:08     ARP      42     192.168.7.107 is at 52:54:00:00:07:07
+  
+- arp-cache:
+  
+  192.168.8.108 dev eth7 lladdr 52:54:00:00:07:08 REACHABLE
+  192.168.7.108 dev eth7 lladdr 52:54:00:00:07:08 REACHABLE
+  
+- strace:
+  
+  socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP) = 3
+  setsockopt(3, SOL_SOCKET, SO_BINDTODEVICE, "eth7\0", 5) = 0
+  sendto(3, "\10\0\2\371\377\377\0\1J\274sh\0\0\0\0j\16\16\0\0\0\0\0\20\21\22\23\24\25\26\27"..., 64, 0, {sa_family=AF_INET, sin
+  _port=htons(0), sin_addr=inet_addr("192.168.8.108")}, 16) = 64
+  recvmsg(3, {msg_name={sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("192.168.8.108")}, msg_namelen=128 => 16, msg_i
+  ov=[{iov_base="\0\0\n\346\0\23\0\1J\274sh\0\0\0\0j\16\16\0\0\0\0\0\20\21\22\23\24\25\26\27"..., iov_len=192}], msg_iovlen=1, m
+  sg_control=[{cmsg_len=32, cmsg_level=SOL_SOCKET, cmsg_type=SO_TIMESTAMP_OLD, cmsg_data={tv_sec=1752415306, tv_usec=921573}}, {
+  cmsg_len=20, cmsg_level=SOL_IP, cmsg_type=IP_TTL, cmsg_data=[64]}], msg_controllen=56, msg_flags=0}, 0) = 64
+  write(1, "64 bytes from 192.168.8.108: icm"..., 61) = 61
+  </screen>
+<screen>vm7:~ ping -I eth7 -c 1 192.168.8.109: reply (enforced)</screen>
+<para>与<literal>vm7:~ # ping -I eth7 -c 1 192.168.8.108 (#vm7--ping--i-eth7--c-1-1921688108-reply)</literal>相同。</para>
+<screen>vm7:~ ping -I eth7 -c 1 192.168.9.108: reply (enforced)</screen>
+<para>与<literal>vm7:~ # ping -I eth7 -c 1 192.168.8.108 (#vm7--ping--i-eth7--c-1-1921688108-reply)</literal>相同。</para>
+<screen>vm7:~ # ping -I eth7 -c 1 192.168.9.109: reply (enforced)</screen>
+<para>与<literal>vm7:~ # ping -I eth7 -c 1 192.168.8.108 (#vm7--ping--i-eth7--c-1-1921688108-reply)</literal>相同。</para>
+</step>
+<step><para>vm8</para>
+<para>在我们的设置中，<systemitem>vm8</systemitem>和<systemitem>vm9</systemitem>的行为方式相同。有关详细信息，请参见<systemitem>vm9</systemitem> (#vm9)。</para></step>
+<step>
+  <para>vm9</para>
+<screen>vm9:~ ping -c 1 192.168.7.107: reply (regular)</screen>
+<para>对直接连接网络（网络路由）上的 IP 进行常规 ping 操作会触发路由表查找，该查找会选择<literal>enp7s0</literal>接口以及路由中的首选源（src 192.168.7.109）：</para>
+<screen>192.168.7.0/24 dev enp7s0 proto kernel scope link src 192.168.7.109 metric 100</screen>
+<para>输出：</para>
+<screen>  PING 192.168.7.107 (192.168.7.107) 56(84) bytes of data.
+  64 bytes from 192.168.7.107: icmp_seq=1 ttl=64 time=0.567 ms
+
+  --- 192.168.7.107 ping statistics ---
+  1 packets transmitted, 1 received, 0% packet loss, time 0ms
+  rtt min/avg/max/mdev = 0.567/0.567/0.567/0.000 ms
+  
+- capture:
+
+  No.     Time           Source                Destination           Protocol Length Info
+        1 0.000000000    52:54:00:00:07:09     Broadcast             ARP      42     Who has 192.168.7.107? Tell 192.168.7.109
+        2 0.000356939    52:54:00:00:07:07     52:54:00:00:07:09     ARP      42     192.168.7.107 is at 52:54:00:00:07:07
+        3 0.000453833    192.168.7.109         192.168.7.107         ICMP     98     Echo (ping) request  id=0x0006, seq=1/256, ttl=64 (reply in 4)
+        4 0.000512905    192.168.7.107         192.168.7.109         ICMP     98     Echo (ping) reply    id=0x0006, seq=1/256, ttl=64 (request in 3)
+        5 23.564217607   52:54:00:00:07:07     52:54:00:00:07:09     ARP      42     Who has 192.168.7.109? Tell 192.168.7.107
+        6 23.564482951   52:54:00:00:07:09     52:54:00:00:07:07     ARP      42     192.168.7.109 is at 52:54:00:00:07:09
+ 
+- arp-cache:
+
+  192.168.7.107 dev enp7s0 lladdr 52:54:00:00:07:07 REACHABLE
+</screen>
+<screen>vm9:~ ping -c 1 192.168.7.108: reply (regular)</screen>
+<para>与<literal>vm9:~ # ping -c 1 192.168.7.107(#vm9--ping--c-1-1921687107-reply)</literal>相同。</para>
+<screen>vm9:~ ping -c 1 192.168.8.108: reply (regular)</screen>
+<para>对直接连接网络（网络路由）上的 IP 进行常规 ping 操作会触发路由表查找，该查找会选择<literal>enp8s0</literal>接口以及路由中的首选源（src 192.168.8.109）：</para>
+<screen>192.168.8.0/24 dev enp8s0 proto kernel scope link src 192.168.8.109 metric 101 </screen>
+<para>输出：</para>
+<screen>PING 192.168.8.108 (192.168.8.108) 56(84) bytes of data.
+  64 bytes from 192.168.8.108: icmp_seq=1 ttl=64 time=0.460 ms
+
+  --- 192.168.8.108 ping statistics ---
+  1 packets transmitted, 1 received, 0% packet loss, time 0ms
+  rtt min/avg/max/mdev = 0.460/0.460/0.460/0.000 ms
+  
+- capture:
+  
+  No.     Time           Source                Destination           Protocol Length Info
+        1 0.000000000    52:54:00:00:08:09     Broadcast             ARP      42     Who has 192.168.8.108? Tell 192.168.8.109
+        2 0.000155876    52:54:00:00:08:08     52:54:00:00:08:09     ARP      42     192.168.8.108 is at 52:54:00:00:08:08
+        3 0.000268681    192.168.8.109         192.168.8.108         ICMP     98     Echo (ping) request  id=0x0008, seq=1/256, ttl=64 (reply in 4)
+        4 0.000336540    192.168.8.108         192.168.8.109         ICMP     98     Echo (ping) reply    id=0x0008, seq=1/256, ttl=64 (request in 3)
+        5 5.109132370    52:54:00:00:08:08     52:54:00:00:08:09     ARP      42     Who has 192.168.8.109? Tell 192.168.8.108
+        6 5.109320257    52:54:00:00:08:09     52:54:00:00:08:08     ARP      42     192.168.8.109 is at 52:54:00:00:08:09
+  
+- arp-cache:
+  
+  192.168.8.108 dev enp8s0 lladdr 52:54:00:00:08:08 REACHABLE
+  </screen>
+  <screen>vm9:~ ping -c 1 192.168.9.108: reply (regular)</screen>
+<screen>Regular pinging of an IP on a directly connected network (network route) and using
+a lookup of the destination IP via routing table causing to select the enp9s0
+interface and the preferred source from the route (src 192.168.9.109):</screen>
+<para>输出：</para>
+<screen> PING 192.168.9.108 (192.168.9.108) 56(84) bytes of data.
+  64 bytes from 192.168.9.108: icmp_seq=1 ttl=64 time=0.488 ms
+
+  --- 192.168.9.108 ping statistics ---
+  1 packets transmitted, 1 received, 0% packet loss, time 0ms
+  rtt min/avg/max/mdev = 0.488/0.488/0.488/0.000 ms
+  
+- capture:
+  
+  No.     Time           Source                Destination           Protocol Length Info
+        1 0.000000000    52:54:00:00:09:09     Broadcast             ARP      42     Who has 192.168.9.108? Tell 192.168.9.109
+        2 0.000212864    52:54:00:00:09:08     52:54:00:00:09:09     ARP      42     192.168.9.108 is at 52:54:00:00:09:08
+        3 0.000302044    192.168.9.109         192.168.9.108         ICMP     98     Echo (ping) request  id=0x0009, seq=1/256, ttl=64 (reply in 4)
+        4 0.000364673    192.168.9.108         192.168.9.109         ICMP     98     Echo (ping) reply    id=0x0009, seq=1/256, ttl=64 (request in 3)
+        5 5.157113256    52:54:00:00:09:08     52:54:00:00:09:09     ARP      42     Who has 192.168.9.109? Tell 192.168.9.108
+        6 5.157392878    52:54:00:00:09:09     52:54:00:00:09:08     ARP      42     192.168.9.109 is at 52:54:00:00:09:09
+  
+- arp-cache:
+  
+  192.168.9.108 dev enp9s0 lladdr 52:54:00:00:09:08 REACHABLE
+  
+</screen>
+<screen>vm9:~ # ping -I enp9s0 -c 1 192.168.8.108: reply (enforced)</screen>
+<para>对 IP 地址执行 ping 操作时，将 ping <emphasis>绑定</emphasis>到指定的<literal>enp9s0</literal>接口，而不是在路由表中查找目标地址。换句话说，它会忽略路由表。</para>
+<para>这会导致机器通过<literal>enp9s0</literal>接口上的 ARP 解析具有该 IP 地址的机器的 MAC 地址，并使用主 IP 地址（<literal>192.168.9.109</literal>）作为源。
+</para>
+<para>目标机器使用<literal>enp9s0</literal>上的<literal>enp8s0</literal>的 MAC 地址进行应答，在缓存中形成额外的 MAC 地址与 IP 地址的 ARP 关联，并通过与请求相同的接口发送 ICMP 回显应答。</para>
+<para>输出：</para>
+<screen> PING 192.168.8.108 (192.168.8.108) from 192.168.9.109 enp9s0: 56(84) bytes of data.
+    64 bytes from 192.168.8.108: icmp_seq=1 ttl=64 time=0.895 ms
+
+    --- 192.168.8.108 ping statistics ---
+    1 packets transmitted, 1 received, 0% packet loss, time 0ms
+    rtt min/avg/max/mdev = 0.895/0.895/0.895/0.000 ms
+    
+  - capture (net9):
+    
+    No.     Time           Source                Destination           Protocol Length Info
+         13 2139.146557619 52:54:00:00:09:09     Broadcast             ARP      42     Who has 192.168.8.108? Tell 192.168.9.109
+         14 2139.146934545 52:54:00:00:09:08     52:54:00:00:09:09     ARP      42     192.168.8.108 is at 52:54:00:00:09:08
+         15 2139.146993788 192.168.9.109         192.168.8.108         ICMP     98     Echo (ping) request  id=0x0015, seq=1/256, ttl=64 (reply in 16)
+         16 2139.147062178 192.168.8.108         192.168.9.109         ICMP     98     Echo (ping) reply    id=0x0015, seq=1/256, ttl=64 (request in 15)
+         17 2144.347165844 52:54:00:00:09:08     52:54:00:00:09:09     ARP      42     Who has 192.168.9.109? Tell 192.168.9.108
+         18 2144.347432020 52:54:00:00:09:09     52:54:00:00:09:08     ARP      42     192.168.9.109 is at 52:54:00:00:09:09
+    
+  - arp-cache:
+    (when used ping with/without interface binding multiple times)
+    
+    192.168.8.108 dev enp9s0 lladdr 52:54:00:00:09:08 REACHABLE 
+    192.168.8.108 dev enp8s0 lladdr 52:54:00:00:08:08 REACHABLE
+    </screen>
+<screen>vm9:~ ping -I enp8s0 -c 1 192.168.9.108: reply (enforced)</screen>
+<para>与<literal>vm9:~ # ping -I enp9s0 -c 1 192.168.8.108 (#vm9--ping--i-enp9s0--c-1-1921688108-reply)</literal>相同。</para>
+<para>只是将 ping 操作绑定到<literal>enp8s0</literal>接口，以 ping <literal>enp9s0</literal>上的 IP 地址。</para>
+<screen>vm9:~ ping -I enp7s0 -c 1 192.168.9.108: error (regular)</screen>
+  <para>对 IP 地址执行 ping 操作时，将 ping 绑定到指定的<literal>enp7s0</literal>接口或强制使用该接口，而不是在路由表中查找目标地址。换句话说，它会忽略路由表。</para>
+  <para>与<literal>vm7:~ # ping -c 1 192.168.8.108 (#vm7--ping--c-1-1921688108-error)</literal>类似，<emphasis>无论</emphasis>绑定到哪个接口，ping 操作都会失败，因为<literal>enp7s0</literal>接口上的路由器没有通往 192.168.9.0/24 网络的路由，而是将数据包路由到上行链路。</para>
+  <para>输出（包括不可达错误）：</para>
+  <screen>PING 192.168.9.108 (192.168.9.108) from 192.168.7.109 enp7s0: 56(84) bytes of data.
+  From 192.168.1.1 icmp_seq=1 Destination Host Unreachable
+
+  --- 192.168.9.108 ping statistics ---
+  1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms
+  
+- capture (net7):
+  
+  No.     Time           Source                Destination           Protocol Length Info
+       35 468.566259392  192.168.7.109         192.168.9.108         ICMP     98     Echo (ping) request  id=0x000c, seq=1/256, ttl=64 (no response found!)
+       36 471.671403634  192.168.1.1           192.168.7.109         ICMP     126    Destination unreachable (Host unreachable)
+  
+- arp-cache: no entry (on enp7s0)</screen>
+<screen>vm9:~ # ping -I enp7s0 -c 1 192.168.8.108: error (regular)</screen>
+<para>与<literal>vm9:~ # ping -I enp7s0 -c 1 192.168.9.108 (#vm9--ping--i-enp7s0--c-1-1921689108-error)</literal>相同。</para>
+</step>
+</procedure>
+</topic>

@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/tuning_kexec.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="kexec-kdump-fundamentals"
+ role="concept" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>什么是 &kdump;？它如何使用 &kexec;？</title>
+    <meta name="maintainer" content="ssarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        &kdump; 是一种崩溃转储机制，用于在内核发生恐慌或崩溃时捕获系统内存映像，以便管理员在崩溃后进行调试。它不会让崩溃的内核自行保存转储。相反，它通过 &kexec; 启动第二个内核，由该内核捕获转储。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="kexec-kdump-fundamentals-dual-kernel">
+    <title>双内核模型</title>
+    <para>
+      为了保存崩溃内核的内存，&kdump; 依赖于两个内核：
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          <emphasis role="bold">生产内核</emphasis> 是正常运行您的系统及其工作负载的内核。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">捕获内核</emphasis>（也称为崩溃内核或 &kdump; 内核）是另一个精简的内核映像，拥有自己的 <filename>initramfs</filename>。它运行在为其预留的内存区域中。&kdump; 构建 <filename>initramfs</filename>，使其包含保存转储所需的驱动程序和工具，例如 <command>makedumpfile</command>。
+        </para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      当生产内核发生恐慌时，就不能再依赖它将自身的崩溃信息写入磁盘：其数据结构可能已损坏，而正常的重启会覆盖您试图检查的内存。由于捕获内核在其自身预留的内存区域中运行，因此在捕获内核运行期间，生产内核的内存内容保持完整且可读取。
+    </para>
+  </section>
+  <section xml:id="kexec-kdump-fundamentals-relation">
+    <title>&kdump; 如何使用 &kexec;</title>
+    <para>
+      &kexec; 是启动捕获内核的机制：一个系统调用和 <command>kexec</command> 命令，它们将内核加载到内存中并直接启动它，而无需经过固件（BIOS/UEFI）和引导加载程序。&kdump; 是围绕此机制构建的服务。它为捕获内核预留内存，构建其 <filename>initramfs</filename> 并定义转储的保存方式和位置。
+    </para>
+    <para>
+      当系统启动并随后发生崩溃时，会发生以下情况：
+    </para>
+    <orderedlist>
+      <listitem>
+        <para>
+          在启动时，内核会为捕获内核预留一块内存区域。预留区域的大小由内核命令行中的 <literal>crashkernel=</literal> 选项决定。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <literal>kdump.service</literal> 使用 <command>kexec -p</command> 将捕获内核及其 <filename>initramfs</filename> 加载到预留区域中。捕获内核保持空闲状态。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          当生产内核发生恐慌时，它会使用 &kexec; 来启动捕获内核。固件和引导加载程序不会运行，因此崩溃内核的内存保持完整。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          捕获内核将该内存与内核日志一起保存到 <filename>vmcore</filename> 文件中，然后重新启动系统。
+        </para>
+      </listitem>
+    </orderedlist>
+    <para>
+      启用 &kdump; 不会改变正常的重新启动。&kdump; 仅在崩溃时加载捕获内核，因此正常的重新启动仍会经过固件和引导加载程序。您也可以单独使用 &kexec; 来更快地重新启动，如另一篇文章 <quote>使用 Kexec 加快重启速度</quote> 中所述。
+    </para>
+  </section>
+  <section xml:id="kexec-kdump-fundamentals-services">
+    <title>&kdump; 服务和配置文件</title>
+    <para>
+      &kdump; 作为四个 systemd 服务运行。启用 <literal>kdump.service</literal> 也会启用其他三个服务。这些服务从 <filename>/etc/sysconfig/kdump</filename> 读取设置，该文件中的注释说明了各个选项。有关常用选项以及如何应用更改，请参阅 <xref linkend="kdump-sysconfig-options"/>。
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term><literal>kdump-early.service</literal></term>
+        <listitem>
+          <para>
+            在引导过程的早期、<literal>kdump.service</literal> 运行之前加载捕获内核。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>kdump.service</literal></term>
+        <listitem>
+          <para>
+            如有必要，重建捕获 <filename>initramfs</filename> 并将捕获内核加载到预留内存中。如果未预留内存，该服务将失败。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>kdump-commandline.service</literal></term>
+        <listitem>
+          <para>
+            在 <literal>kdump.service</literal> 之后运行，并检查内核命令行是否包含预期的 <literal>crashkernel=</literal> 值。如果这些值缺失或与预期不符，它会更新引导加载程序的配置，除非 <literal>KDUMP_UPDATE_BOOTLOADER</literal> 设置为 <literal>false</literal>。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>kdump-notify.service</literal></term>
+        <listitem>
+          <para>
+            使用 <command>mailx</command> 在引导时发送有关新崩溃转储的电子邮件通知。仅当 <literal>KDUMP_NOTIFICATION_TO</literal> 包含电子邮件地址且转储保存在本地时，它才会执行此操作。
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+  <section xml:id="kexec-kdump-fundamentals-vmcore">
+    <title>捕获的 <filename>vmcore</filename> 文件包含哪些数据？</title>
+    <para>
+      一旦捕获内核运行，它会将生产内核的内存内容写入名为 <filename>vmcore</filename> 的文件，并附带崩溃时刻内核环形缓冲区日志（<filename>dmesg</filename>）的副本。根据 <literal>KDUMP_DUMPLEVEL</literal> 中设置的转储级别，<filename>vmcore</filename> 文件可以包含：
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          <emphasis role="bold">内核状态：</emphasis> 活动内核数据结构、全局变量，以及崩溃发生时正在执行的调用栈
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">进程信息：</emphasis> 正在运行的进程列表，以及它们各自的栈和寄存器
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">内存页：</emphasis> 内核和用户空间应用程序在 RAM 中保存的实际数据
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">VMCOREINFO：</emphasis>一个记录内核内存布局信息的节，例如内核版本、页大小和内核符号地址，以便分析工具解读原始内存
+        </para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      您可以在系统重启后使用 <command>crash</command> 或 GDB 等工具分析此文件。有关详细信息，请参见<xref linkend="kdump-analyze-vmcore"/>。
+    </para>
+  </section>
+</topic>

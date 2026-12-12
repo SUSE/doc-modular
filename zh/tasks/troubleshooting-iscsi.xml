@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="troubleshoot-iscsi"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>排查常见的 iSCSI 连接和存储问题</title>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+有效排查 iSCSI 环境故障，首先要认识到大多数中断都源于少数几类常见问题，包括基本的网络连通性问题、端口 3260 被防火墙阻断，以及 IQN 不匹配、CHAP 身份验证凭据错误和 MTU 不一致导致间歇性丢包等较为隐蔽的配置错误。
+      </para>
+    </abstract>
+  </info>
+    <para>
+本章介绍了 iSCSI 目标服务器和发起端客户端的已知问题及解决方案。
+ </para>
+  <section xml:id="troubleshoot-portal-error">
+    <title>配置 iSCSI LIO 目标 LUN 时，如何修复门户错误？</title>
+  <para>
+    添加或编辑 iSCSI LIO 目标组时发生错误：
+   </para>
+<screen>Problem setting network portal <replaceable>IP_ADDRESS</replaceable>:3260</screen>
+   <para>
+    <command>journalctl</command> 命令显示以下错误：
+   </para>
+<screen>find: `/sys/kernel/config/target/iscsi': No such file or directory</screen>
+   <para>
+    若 iSCSI LIO 目标服务器软件当前未运行则会发生此问题。要解决此问题，请在命令行中使用 <command>systemctl start targetcli</command> 命令手动启动 iSCSI LIO，然后重试。
+   </para>
+   <para>
+    您也可以输入以下内容来检查 <command>configfs</command>、<command>iscsi_target_mod</command> 和 <command>target_core_mod</command> 是否已加载。随即显示响应示例。
+   </para>
+<screen>&prompt.sudo;lsmod | grep iscsi
+iscsi_target_mod    491520  7
+  target_core_mod   598016  15 target_core_file,target_core_iblock,iscsi_target_mod,target_core_pscsi,
+  target_core_user
+  configfs          69632  3 iscsi_target_mod,target_core_mod
+  scsi_common       16384  10 scsi_mod,target_core_iblock,iscsi_target_mod,sd_mod,target_core_mod,
+  target_core_pscsi,libata,sg,target_core_user,sr_mod</screen>
+</section>
+  
+  <section xml:id="sec-targets-not-visible">
+    <title>为什么远程发起端系统无法看到 iSCSI LIO 目标？</title>
+  <para>如果目标服务器上使用防火墙，则必须打开要使用的 iSCSI 端口，以允许其他系统看到 iSCSI LIO 目标。TCP 端口 3260 是 IANA（互联网号码分配机构）所定义的 iSCSI 协议的端口号。
+  </para></section>
+
+  <section xml:id="sec-dropped-packets">
+    <title>为什么 iSCSI 流量的数据包被丢弃？</title>
+    <para> 如果防火墙很忙，可能会丢弃包。SUSE 防火墙默认为三分钟后丢弃包。如果您发现 iSCSI 流量数据包被丢弃，请考虑将 SUSE 防火墙配置为太忙时将数据包排队，而不是丢弃它们。
+    </para></section>
+  
+  <section xml:id="sec-lvm-over-iscsi">
+    <title>如何配置 iSCSI 卷以在引导时可靠地启动 LVM？</title>
+      <para>在 iSCSI 目标上使用 LVM 时，请使用本部分的查错提示。配置 iSCSI 发起端时，请确保将 iSCSI 服务和目标节点设置为在引导时自动启动。这可确保在启动期间建立 iSCSI 会话，从而允许 <literal>udev</literal> 初始化块设备，以便 LVM 可以检测并激活卷组。</para></section>
+  
+  <section xml:id="sec-auto-establish-sessions">
+    <title>如何确保 udev 在系统引导期间自动创建 iSCSI 块设备？</title>
+              <para>请记住，<filename>udev</filename> 会为设备提供默认设置。确保创建设备的所有应用程序均已在引导时启动，以便 <command>udev</command> 在系统启动时能为这些应用程序识别出并分配设备。如果应用程序或服务在稍后才启动，则 <command>udev</command> 不会像在引导时那样自动创建设备。</para></section>
+  
+  <section xml:id="sec-manual-startup-override">
+    <title>为什么当 <literal>node.startup</literal> 设置为手动时，iSCSI 目标仍会挂载？</title>
+                 <para> 当 Open-iSCSI 启动时，如果节点数据库是手动编辑的，即使在 <filename>/etc/iscsi/iscsid.conf</filename> 中将 <literal>node.startup</literal> 设置为手动，它也可以挂载目标。
+                </para>
+                <para>避免手动查看或修改节点数据库文件。请改用 <command>iscsiadm</command> 命令查询目标配置：</para>
+<screen>&prompt.sudo; iscsiadm -m node -T <replaceable>TARGET_NAME</replaceable> | grep node.startup</screen>
+          </section>
+</topic>

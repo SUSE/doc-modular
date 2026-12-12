@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="ntp-configure-nts"
+ role="task" xml:lang="pt-br"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Configurando o NTS</title>
+<!-- add author's e-mail -->
+    <meta name="maintainer" content="tbazant@suse.com"/>
+    <abstract>
+      <para>
+        O &ntp; (NTP) é um protocolo usado para sincronizar e manter a precisão do horário do sistema de um ou mais hosts na rede. Este artigo descreve como proteger o NTP usando &nts; (NTS).
+      </para>
+    </abstract>
+  </info>
+  <para>
+    O protocolo NTP não introduz um mecanismo de segurança para tornar a comunicação entre o servidor de horário e o cliente autenticada e criptografada. O &nts; (NTS) é uma extensão que reforça a segurança do NTP. O &chrony; suporta o NTS e pode autenticar fontes de horário e proteger contra determinados ataques à rede.
+  </para>
+  <para>
+    Os procedimentos a seguir descrevem como configurar o servidor de horário e a máquina do cliente para sincronização segura de horário.
+  </para>
+  <procedure xml:id="configure-nts-procedure">
+    <title>Configurando o servidor de horário NTS</title>
+    <step performance="optional">
+      <para>
+        É uma boa ideia configurar o servidor de horário para atualizar o horário pelo NTS. Isso garante uma sincronização de horário segura desde o início da cadeia de sincronização. Comente todas as fontes de horário existentes no arquivo <filename>/etc/chrony.conf</filename> que não suportam NTS e adicione pelo menos uma que suporte NTS, por exemplo:
+      </para>
+<screen>server time.cloudflare.com iburst nts</screen>
+      <tip>
+        <para>
+          A opção <option>nts</option> solicita a conexão por NTS se ela estiver disponível; do contrário, ela voltará para o NTP se o NTS não estiver disponível.
+        </para>
+      </tip>
+    </step>
+    <step>
+      <para>
+        Reinicie o serviço &chronyd;.
+      </para>
+<screen>&prompt.sudo;<command>systemctl restart chronyd.service</command></screen>
+    </step>
+    <step>
+      <para>
+        Verifique as fontes de horário configuradas.
+      </para>
+<screen>&prompt.user;<command>chronyc sources -v</command>
+MS Name/IP address         Stratum Poll Reach LastRx Last sample
+===============================================================================
+^? time.cloudflare.com           3   6     1     2   -947ms[ -947ms] +/-   12ms
+^? pyrrha.fi.muni.cz             2   6     1     1   -948ms[ -948ms] +/-   39ms
+^* whitesoft-intex16.c.cbsn>     1   6     1     2   -948ms[ -948ms] +/- 5444us
+^? mail.combatostrich.dev        2   6     1     1   -948ms[ -948ms] +/-   28ms</screen>
+      <note>
+        <para>
+          A linha que começa com <literal>^*</literal> inclui a fonte de horário que foi selecionada como a melhor.
+        </para>
+      </note>
+      <para>
+        Verifique se a fonte de horário configurada usa o modo NTS.
+      </para>
+<screen>&prompt.user;<command>chronyc -N authdata</command>
+Name/IP address             Mode KeyID Type KLen Last Atmp  NAK Cook CLen
+=========================================================================
+[...]
+time.cloudflare.com          NTS     1   15  256    3    0    0    8   96</screen>
+    </step>
+    <step>
+      <para>
+        Verifique se a configuração do servidor inclui a opção <option>allow</option>, que especifica quais clientes podem sincronizar o horário com o servidor de horário, por exemplo:
+      </para>
+<screen>allow 192.168.1.0/24</screen>
+    </step>
+    <step performance="optional">
+      <para>
+        Se o servidor de horário estiver protegido por um firewall, permita a comunicação nas portas tanto para NTP quanto para NTS. Por padrão, as portas são 123 e 4460.
+      </para>
+    </step>
+    <step>
+      <para>
+        Obtenha um certificado TLS e uma chave privada correspondente e copie-os para <filename>/var/lib/chrony/</filename>. Verifique se eles são legíveis para o &chrony;, por exemplo:
+      </para>
+<screen>&prompt.sudo;install -m 0440 -o chrony -g chrony <replaceable>nts.key</replaceable> /var/lib/chrony/
+&prompt.sudo;install -m 0440 -o chrony -g chrony <replaceable>nts.crt</replaceable> /var/lib/chrony/</screen>      
+    </step>
+    <step>
+      <para>
+        Edite o <filename>/etc/chrony.conf</filename> e verifique se a opção <option>ntsdumpdir /var/lib/chrony</option> está ativa. Em seguida, anexe os caminhos à chave e ao certificado TLS.
+      </para>
+<screen>ntsdumpdir /var/lib/chrony
+ntsserverkey /var/lib/chrony/nts.key
+ntsservercert /var/lib/chrony/nts.crt</screen>
+    </step>
+    <step>
+      <para>
+        Reinicie o serviço &chronyd;.
+      </para>
+<screen>&prompt.sudo;systemctl restart chronyd.service </screen>
+    </step>
+  </procedure>
+  <procedure>
+    <title>Configurando os clientes NTS</title>
+    <step>
+      <para>
+        Desabilite as fontes de NTP existentes, por exemplo:
+      </para>
+<screen>#server 192.168.1.1 iburst</screen>
+      <para>
+        As configurações dos códigos-fonte estão incluídas no <filename>/etc/chrony.conf</filename> ou nos arquivos em <filename>/etc/chrony.d/</filename>.
+      </para>
+    </step>
+    <step>
+      <para>
+        O host do cliente precisa confiar na CA raiz que assinou o certificado TLS. 
+      </para>
+    </step>
+    <step>
+      <para>
+        Adicione o servidor de horário NTS que você configurou no <xref linkend="configure-nts-procedure"/> como fonte à configuração do cliente &chrony; em <filename>/etc/chrony.conf</filename>, por exemplo:
+      </para>
+<screen>server <replaceable>nts1.example.com</replaceable> iburst nts</screen>
+    </step>
+    <step>
+      <para>
+        Reinicie o serviço &chronyd;.
+      </para>
+<screen>&prompt.sudo;systemctl restart chronyd.service</screen>
+    </step>
+    <step>
+      <para>
+        Verifique as fontes de horário configuradas no cliente e confirme se a conexão foi autenticada.
+      </para>
+<screen>&prompt.sudo;chronyc sources -v
+&prompt.sudo;chronyc -N authdata</screen>
+    </step>
+    <step>
+      <para>
+        No servidor de horário NTS, verifique as estatísticas por cliente sobre as conexões NTS.
+      </para>
+<screen>&prompt.sudo;chronyc -N clients -k</screen>
+    </step>
+  </procedure>
+</topic>

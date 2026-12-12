@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/tuning_kexec.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="kexec-kdump-fundamentals"
+ role="concept" xml:lang="de-de"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Was ist &kdump; und wie verwendet es &kexec;?</title>
+    <meta name="maintainer" content="ssarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        &kdump; ist ein Crash-Dumping-Mechanismus, der verwendet wird, um ein Systemabbild des Arbeitsspeichers im Moment einer Kernel-Panik oder eines Absturzes zu erfassen, sodass Administratoren das System nach einem Absturz debuggen können. Er speichert den Dump nicht vom abgestürzten Kernel selbst. Stattdessen startet er einen zweiten Kernel über &kexec; und erfasst den Dump von dort.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="kexec-kdump-fundamentals-dual-kernel">
+    <title>Das Dual-Kernel-Modell</title>
+    <para>
+      Um den Speicher eines abgestürzten Kernels zu sichern, verwendet &kdump; zwei Kernel:
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          <emphasis role="bold">Der Produktionskernel</emphasis> ist der Kernel, auf dem normalerweise Ihr System und dessen Arbeitslasten laufen.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">Der Capture-Kernel</emphasis> (auch Crash-Kernel oder &kdump;-Kernel genannt) ist ein zweites, minimales Kernel-Image mit einem eigenen <filename>initramfs</filename>. Er läuft in einem Speicherbereich, der für ihn reserviert ist. &kdump; erstellt das <filename>initramfs</filename> so, dass es die Treiber und Werkzeuge enthält, wie zum Beispiel <command>makedumpfile</command>, die zum Speichern des Dumps benötigt werden.
+        </para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      Wenn der Produktionskernel abstürzt, kann man sich nicht mehr darauf verlassen, dass er seine eigenen Absturzdaten auf die Festplatte schreibt: Seine Datenstrukturen könnten beschädigt sein, und ein normaler Neustart würde den Speicher überschreiben, den Sie untersuchen möchten. Da der Capture-Kernel aus seinem eigenen reservierten Speicherbereich heraus läuft, bleiben die Speicherinhalte des Produktionskernels intakt und lesbar, während der Capture-Kernel ausgeführt wird.
+    </para>
+  </section>
+  <section xml:id="kexec-kdump-fundamentals-relation">
+    <title>Wie &kdump; &kexec; verwendet</title>
+    <para>
+      &kexec; ist der Mechanismus, der den Capture-Kernel startet: ein Systemaufruf und der Befehl <command>kexec</command>, die einen Kernel in den Speicher laden und ihn direkt starten, ohne den Umweg über die Firmware (BIOS/UEFI) und den Bootloader. &kdump; ist der Dienst, der um diesen Mechanismus herum aufgebaut ist. Er reserviert den Speicher für den Capture-Kernel, erstellt dessen <filename>initramfs</filename> und definiert, wie und wo der Dump gespeichert wird.
+    </para>
+    <para>
+      Wenn das System startet und später abstürzt, geschieht Folgendes:
+    </para>
+    <orderedlist>
+      <listitem>
+        <para>
+          Beim Booten reserviert der Kernel einen Speicherbereich für den Capture-Kernel. Die Größe ergibt sich aus der Option <literal>crashkernel=</literal> in der Kernel-Befehlszeile.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <literal>kdump.service</literal> lädt den Capture-Kernel und dessen <filename>initramfs</filename> mit <command>kexec -p</command> in den reservierten Bereich. Der Capture-Kernel bleibt im Leerlauf.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Wenn der Produktionskernel abstürzt, verwendet er &kexec;, um den Capture-Kernel zu starten. Die Firmware und der Bootloader werden nicht ausgeführt, sodass der Speicher des abgestürzten Kernels intakt bleibt.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Der Capture-Kernel speichert diesen Speicher zusammen mit dem Kernel-Protokoll in einer <filename>vmcore</filename>-Datei und startet das System neu.
+        </para>
+      </listitem>
+    </orderedlist>
+    <para>
+      Das Aktivieren von &kdump; ändert nichts an normalen Neustarts. &kdump; lädt den Capture-Kernel nur bei einem Absturz, sodass ein normaler Neustart weiterhin über die Firmware und den Bootloader erfolgt. Sie können &kexec; auch eigenständig für schnellere Neustarts verwenden, wie im separaten Artikel <quote>Using Kexec for Faster Reboots</quote> beschrieben.
+    </para>
+  </section>
+  <section xml:id="kexec-kdump-fundamentals-services">
+    <title>Die &kdump;-Dienste und die Konfigurationsdatei</title>
+    <para>
+      &kdump; wird als vier systemd-Dienste ausgeführt. Das Aktivieren von <literal>kdump.service</literal> aktiviert auch die anderen drei. Die Dienste lesen ihre Einstellungen aus <filename>/etc/sysconfig/kdump</filename>, wobei Kommentare jede Option beschreiben. Informationen zu den häufig verwendeten Optionen und dazu, wie Sie Änderungen übernehmen, finden Sie unter <xref linkend="kdump-sysconfig-options"/>.
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term><literal>kdump-early.service</literal></term>
+        <listitem>
+          <para>
+            Lädt den Capture-Kernel frühzeitig während des Bootvorgangs, bevor <literal>kdump.service</literal> ausgeführt wird.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>kdump.service</literal></term>
+        <listitem>
+          <para>
+            Erstellt bei Bedarf das Erfassungs-<filename>initramfs</filename> neu und lädt den Capture-Kernel in den reservierten Speicher. Der Dienst schlägt fehl, wenn kein Speicher reserviert ist.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>kdump-commandline.service</literal></term>
+        <listitem>
+          <para>
+            Wird nach <literal>kdump.service</literal> ausgeführt und überprüft, ob die Kernel-Befehlszeile die erwarteten <literal>crashkernel=</literal>-Werte enthält. Wenn diese fehlen oder abweichen, wird die Bootloader-Konfiguration aktualisiert, es sei denn, <literal>KDUMP_UPDATE_BOOTLOADER</literal> ist auf <literal>false</literal> gesetzt.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>kdump-notify.service</literal></term>
+        <listitem>
+          <para>
+            Sendet beim Booten mithilfe von <command>mailx</command> eine E-Mail-Benachrichtigung über neue Absturzabbilder. Dies geschieht nur, wenn <literal>KDUMP_NOTIFICATION_TO</literal> eine E-Mail-Adresse enthält und die Absturzabbilder lokal gespeichert werden.
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+  <section xml:id="kexec-kdump-fundamentals-vmcore">
+    <title>Welche Daten enthält eine erfasste <filename>vmcore</filename>-Datei?</title>
+    <para>
+      Sobald der Capture-Kernel läuft, schreibt er den Speicherinhalt des Produktionskernels in eine Datei namens <filename>vmcore</filename>, zusammen mit einer Kopie des Ringpuffer-Protokolls des Kernels (<filename>dmesg</filename>) zum Zeitpunkt des Absturzes. Je nach dem in <literal>KDUMP_DUMPLEVEL</literal> festgelegten Dump-Level kann eine <filename>vmcore</filename>-Datei Folgendes enthalten:
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          <emphasis role="bold">Kernel-Status:</emphasis> aktive Kernel-Datenstrukturen, globale Variablen und der zum Zeitpunkt des Absturzes aktive Aufrufstapel
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">Prozessinformationen:</emphasis> die Liste der Prozesse, die ausgeführt wurden, zusammen mit ihren individuellen Stapeln und Registern
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">Speicherseiten:</emphasis> die tatsächlichen Daten, die vom Kernel und von Anwendungen im Benutzerbereich im RAM gehalten werden
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">VMCOREINFO:</emphasis> ein Abschnitt, der aufzeichnet, wie der Speicher des Kernels angeordnet war, etwa die Kernel-Version, die Seitengröße und die Adressen von Kernelsymbolen, damit Analysetools den Rohspeicher interpretieren können
+        </para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      Sie analysieren diese Datei nach dem Neustart des Systems mit Tools wie <command>crash</command> oder GDB. Ausführliche Informationen finden Sie in <xref linkend="kdump-analyze-vmcore"/>.
+    </para>
+  </section>
+</topic>

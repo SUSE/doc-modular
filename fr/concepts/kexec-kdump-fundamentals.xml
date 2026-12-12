@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/tuning_kexec.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="kexec-kdump-fundamentals"
+ role="concept" xml:lang="fr-fr"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Qu'est-ce que &kdump; et comment utilise-t-il &kexec; ?</title>
+    <meta name="maintainer" content="ssarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        &kdump; est un mécanisme de vidage sur incident utilisé pour capturer une image de la mémoire système au moment où un noyau panique ou plante, permettant aux administrateurs d'effectuer un débogage après un incident. Ce n'est pas le noyau ayant planté qui enregistre lui-même le vidage sur incident. Au lieu de cela, il démarre un second noyau via &kexec; et capture le vidage sur incident à partir de là.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="kexec-kdump-fundamentals-dual-kernel">
+    <title>Le modèle à double noyau</title>
+    <para>
+      Pour enregistrer la mémoire d'un noyau planté, &kdump; s'appuie sur deux noyaux :
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          <emphasis role="bold">Le noyau de production</emphasis> est le noyau qui exécute normalement votre système et ses charges de travail.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">Le noyau de capture</emphasis> (également appelé noyau de plantage ou noyau &kdump;) est une seconde image de noyau minimale avec son propre <filename>initramfs</filename>. Il s'exécute dans une zone de mémoire qui lui est réservée. &kdump; construit le <filename>initramfs</filename> afin qu'il contienne les pilotes et les outils, tels que <command>makedumpfile</command>, nécessaires pour enregistrer le vidage sur incident.
+        </para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      Lorsque le noyau de production panique, on ne peut plus lui faire confiance pour écrire ses propres informations sur l'incident sur le disque : Ses structures de données peuvent être corrompues, et un redémarrage normal écraserait la mémoire que vous essayez d'inspecter. Comme le noyau de capture s'exécute depuis sa propre zone de mémoire réservée, le contenu de la mémoire du noyau de production reste intact et lisible pendant que le noyau de capture est en cours d'exécution.
+    </para>
+  </section>
+  <section xml:id="kexec-kdump-fundamentals-relation">
+    <title>Comment &kdump; utilise &kexec;</title>
+    <para>
+      &kexec; est le mécanisme qui démarre le noyau de capture : un appel système et la commande <command>kexec</command>, qui chargent un noyau en mémoire et le démarrent directement, sans passer par le micrologiciel (BIOS/UEFI) ni par le chargeur de démarrage. &kdump; est le service construit autour de ce mécanisme. Il réserve la mémoire pour le noyau de capture, construit son <filename>initramfs</filename> et définit comment et où le vidage sur incident est enregistré.
+    </para>
+    <para>
+      Lorsque le système démarre, puis plante, voici ce qui se passe :
+    </para>
+    <orderedlist>
+      <listitem>
+        <para>
+          Au démarrage, le noyau réserve une zone de mémoire pour le noyau de capture. La taille provient de l'option <literal>crashkernel=</literal> sur la ligne de commande du noyau.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <literal>kdump.service</literal> charge le noyau de capture et son <filename>initramfs</filename> dans la zone réservée avec <command>kexec -p</command>. Le noyau de capture reste inactif.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Lorsque le noyau de production panique, il utilise &kexec; pour démarrer le noyau de capture. Le micrologiciel et le chargeur de démarrage ne s'exécutent pas, donc la mémoire du noyau ayant planté reste intacte.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Le noyau de capture enregistre cette mémoire dans un fichier <filename>vmcore</filename>, avec le journal du noyau, et redémarre le système.
+        </para>
+      </listitem>
+    </orderedlist>
+    <para>
+      L'activation de &kdump; ne modifie pas les redémarrages normaux. &kdump; charge le noyau de capture uniquement en cas de plantage, donc un redémarrage normal passe toujours par le micrologiciel et le chargeur de démarrage. Vous pouvez également utiliser &kexec; seul pour redémarrer plus rapidement, comme décrit dans l'article séparé <quote>Using Kexec for Faster Reboots</quote>.
+    </para>
+  </section>
+  <section xml:id="kexec-kdump-fundamentals-services">
+    <title>Les services et le fichier de configuration &kdump;</title>
+    <para>
+      &kdump; fonctionne sous la forme de quatre services systemd. L'activation de <literal>kdump.service</literal> active également les trois autres. Les services lisent leurs paramètres depuis <filename>/etc/sysconfig/kdump</filename>, où des commentaires décrivent chaque option. Pour les options fréquemment utilisées et la manière d'appliquer les modifications, consultez <xref linkend="kdump-sysconfig-options"/>.
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term><literal>kdump-early.service</literal></term>
+        <listitem>
+          <para>
+            Charge le noyau de capture au début du démarrage, avant que <literal>kdump.service</literal> ne s'exécute.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>kdump.service</literal></term>
+        <listitem>
+          <para>
+            Reconstruit le <filename>initramfs</filename> de capture si nécessaire et charge le noyau de capture dans la mémoire réservée. Le service échoue si aucune mémoire n'est réservée.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>kdump-commandline.service</literal></term>
+        <listitem>
+          <para>
+            S'exécute après <literal>kdump.service</literal> et vérifie si la ligne de commande du noyau contient les valeurs <literal>crashkernel=</literal> attendues. Si elles sont manquantes ou différentes, il met à jour la configuration du chargeur de démarrage, sauf si <literal>KDUMP_UPDATE_BOOTLOADER</literal> est défini sur <literal>false</literal>.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>kdump-notify.service</literal></term>
+        <listitem>
+          <para>
+            Envoie une notification par e-mail concernant les nouveaux vidages sur incident au démarrage, en utilisant <command>mailx</command>. Il ne le fait que si <literal>KDUMP_NOTIFICATION_TO</literal> contient une adresse e-mail et que les vidages sont enregistrés localement.
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+  <section xml:id="kexec-kdump-fundamentals-vmcore">
+    <title>Quelles données contient un fichier <filename>vmcore</filename> de capture ?</title>
+    <para>
+      Une fois le noyau de capture en cours d'exécution, il écrit le contenu de la mémoire du noyau de production dans un fichier appelé <filename>vmcore</filename>, accompagné d'une copie du journal du tampon circulaire du noyau (<filename>dmesg</filename>) au moment de l'incident. Selon le niveau de vidage défini dans <literal>KDUMP_DUMPLEVEL</literal>, un fichier <filename>vmcore</filename> peut contenir :
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          <emphasis role="bold">État du noyau :</emphasis> structures de données actives du noyau, variables globales et pile d'appels en cours d'exécution au moment du plantage
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">Informations sur les processus :</emphasis> la liste des processus en cours d'exécution, ainsi que leurs piles et registres individuels
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">Pages mémoire :</emphasis> les données réelles contenues dans la RAM par le noyau Linux et par les applications en espace utilisateur
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">VMCOREINFO :</emphasis> une section qui enregistre la disposition de la mémoire du noyau Linux, notamment la version du noyau Linux, la taille des pages et les adresses des symboles du noyau Linux, afin que les outils d'analyse puissent interpréter la mémoire brute
+        </para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      Vous analysez ce fichier après le redémarrage du système, à l'aide d'outils tels que <command>crash</command> ou GDB. Pour plus de détails, reportez-vous à la <xref linkend="kdump-analyze-vmcore"/>.
+    </para>
+  </section>
+</topic>

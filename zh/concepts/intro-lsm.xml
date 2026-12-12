@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="intro-lsm"
+ role="concept" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>关于 Linux 安全模块框架</title>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+LSM（Linux 安全模块）框架是 Linux 内核内的一种模块化架构，允许实现各种安全模型，主要是 MAC（强制访问控制）。
+   </para>
+    </abstract>
+  </info>
+    <para>
+      Linux 内核没有硬编码安全策略，而是在关键系统调用（例如打开文件或启动进程）处提供了钩子点，由 LSM 框架进行定义和管理。这些受管理的钩子允许诸如 &selnx; 或 Yama 之类的外部模块动态验证系统操作。当进程尝试敏感操作时，内核会触发这些钩子以请求已加载的安全模块的许可；如果模块的特定策略拒绝该请求，则即使该用户拥有 root 权限，该操作也会被阻止。该框架确保了 Linux 的灵活性，允许用户根据其系统安全强化的具体需求选择或叠加不同的安全层。
+  </para>
+<para> Linux 安全模块框架包括以下模块：</para>
+<itemizedlist>
+<listitem><para><emphasis role="bold">Lockdown：</emphasis>Lockdown 模块是一种 LSM，旨在限制对某些功能的访问，从而加强用户空间进程与内核之间的边界；这些功能可能使 root 用户也能修改正在运行的内核映像。它主要以两种模式运行：</para>
+ <itemizedlist>
+  <listitem><para><emphasis>integrity：</emphasis> 阻止允许用户空间修改内核的功能，例如未签名模块加载或通过 <filename>/dev/mem</filename> 进行的直接内存访问。</para></listitem>
+  <listitem><para><emphasis>confidentiality：</emphasis> 扩展了这些限制，以防止用户从内核内存中提取敏感信息，例如 RSA 私钥。</para></listitem>
+</itemizedlist>
+  </listitem>
+  <listitem><para><emphasis role="bold">Landlock：</emphasis>Landlock 模块使非特权进程能够限制其自身的访问权限，从而有效地创建一个定制的沙箱，而无需管理权限或 root 权限。与强制执行系统级策略的传统安全模块不同，Landlock 允许应用程序开发人员定义程序被允许访问的文件系统的安全子集，从而阻止该范围之外的任何未经授权的文件读取、写入或执行。</para></listitem>
+    <listitem><para><emphasis role="bold">Capability：</emphasis> 将 root 用户传统上全有或全无的权力分解为相互独立的细粒度权限。Linux 不会授予进程完全的管理控制权，而是为其分配特定的权能，例如用于打开低编号端口的 <literal>CAP_NET_BIND_SERVICE</literal>。</para></listitem>
+    <listitem><para><emphasis role="bold">&selnx;：</emphasis> 是一个强大的 LSM 模块，它实现了 MAC（强制访问控制）架构，超越了传统的基于文件所有者的权限模型。它的工作原理是为系统上的每个进程、文件和网络端口分配安全标签（上下文）。然后，它会强制执行一项集中式策略，明确规定这些实体如何交互。</para></listitem>
+  </itemizedlist>
+  <section xml:id="how-does-lsm-work">
+    <title>LSM 的工作原理 </title>
+    <para>每当进程尝试访问对象（例如打开文件、发送网络数据包或创建目录）时，内核首先会执行标准的 DAC（自主访问控制）检查。这是基本的 root 与用户或 <literal>read/write/execute</literal> 权限检查。如果 DAC 允许，LSM 框架随后会介入：</para>
+<itemizedlist>
+<listitem>
+<para>内核会调用一个钩子，这是一个重定向点。</para>
+</listitem>
+<listitem>
+  <para>安全模块（例如 &selnx;）会检查其自身特定的策略。</para>
+  </listitem>
+  <listitem>
+    <para>然后，安全模块会返回一个决定：<literal>Allowed</literal> 或 <literal>Denied</literal>。</para>
+    </listitem>
+</itemizedlist>
+<para>您可以检查当前在您的 Linux 系统上初始化了哪些安全模块：</para>
+<screen>cat /sys/kernel/security/lsm
+lockdown,capability,landlock,yama,selinux,bpf,ima,evm
+</screen>
+    </section>
+    <section xml:id="imp-lsm">
+      <title>为什么系统安全强化需要 LSM？</title>
+      <para>在引入 LSM 之前，想要向 Linux 添加新安全功能的用户必须直接修改内核代码。LSM 通过以下方式解决了这个问题：</para>
+    <itemizedlist>
+ <listitem><para><emphasis role="bold">标准化：</emphasis>它创建了一个稳定的接口，因此安全开发人员不必在每次内核更新时都重写代码。</para></listitem>
+ <listitem><para><emphasis role="bold">模块化：</emphasis>它允许用户选择最适合其需求的安全模型，例如用于高安全性环境的 &selnx;。</para></listitem>
+ <listitem><para><emphasis role="bold">叠加：</emphasis>现代内核允许您叠加多个模块，因此您可以在使用 AppArmor 的同时，运行 Yama 等模块来防御 <literal>ptrace</literal> 攻击。</para></listitem>
+</itemizedlist>
+     </section>
+ </topic>

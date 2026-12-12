@@ -1,0 +1,391 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="deploy-sap-hana-ansible-hosts-ha"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>在现有主机上部署 &ha; &hana; 集群</title>
+    <!-- can be changed via merge in the assembly -->
+    <!--add author's email address-->
+    <meta name="maintainer" content="eliska.romanova@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        使用 &ansible; 实现自动化，在现有主机上部署高可用性 (HA) &hana; 纵向扩展系统。借助 &ansible;，您只需极少的人工干预，就能构建具备弹性和可扩展性的企业级环境，满足关键任务工作负载的需求。此过程面向熟悉 &ansible; 和 &sap; 原则的系统管理员、DevOps 工程师和 &sap; Basis 顾问。
+      </para>
+    </abstract>
+  </info>
+  <para>
+    最终的设置包含两个 &hana; 数据库纵向扩展服务器。它们配置在具有系统复制功能的高可用性 (HA) 集群中。
+  </para>
+  <procedure><title>在现有主机上部署</title>
+    <para>
+      部署前，请确保您已预置两台运行 &productnameshort; 16 的主机。
+    </para>
+    <step>
+      <para>
+        配置从控制节点到现有主机的无密码 SSH 访问，以进行安全通信。
+      </para>
+      <substeps>
+        <step>
+          <para>
+            如果您没有 SSH 密钥，请生成一个。将密码短语留空以实现无密码访问。
+          </para>
+<screen>&prompt.user;<command>ssh-keygen -t rsa -b 4096 -f ~/.ssh/sap_rsa -N ""</command></screen>
+        </step>
+        <step>
+          <para>
+            将 SSH 公钥复制到您现有的目标主机。
+          </para>
+<screen>&prompt.user;<command>ssh-copy-id -i ~/.ssh/sap_rsa.pub root@<replaceable>HOST_IP</replaceable></command></screen>
+        </step>
+        <step>
+          <para>
+            将目标主机添加到您的 <filename>known_hosts</filename> 文件中，以防止出现手动 SSH 验证提示。
+          </para>
+<screen>&prompt.user;<command>ssh-keyscan -H <replaceable>HOST_IP</replaceable> >> ~/.ssh/known_hosts</command></screen>
+        </step>
+      </substeps>
+    </step>
+    <step>
+      <para>
+        安装 <package>sles_sap_automation</package> 模式。该模式将 &ansible; 以及所需的 &sap; 角色和剧本整合在一起，以防止出现依赖项问题。
+      </para>
+<screen>&prompt.sudo;<command>zypper install --type pattern sles_sap_automation</command></screen>
+      <substeps>
+        <step>
+          <para>
+            验证该模式及其所有组件是否已安装。
+          </para>
+<screen>&prompt.sudo; <command>zypper info --type pattern sles_sap_automation</command>
+
+Refreshing service 'SUSE_Linux_Enterprise_Server_for_SAP_applications_16.0_x86_64'.
+Retrieving repository 'SLE-Product-SLES_SAP-16.0' metadata ...[done]
+Building repository 'SLE-Product-SLES_SAP-16.0' cache ...[done]
+Loading repository data...
+Reading installed packages...
+
+Information for pattern sles_sap_automation:
+--------------------------------------------
+Repository      : SLE-Product-SLES_SAP-16.0
+Name            : sles_sap_automation
+Version         : 16.0-160000.5.1
+Arch            : x86_64
+Vendor          : SUSE LLC &lt;https://www.suse.com/>
+Buddy Package   : patterns-sap-automation-16.0-160000.5.1.x86_64
+Installed       : Yes
+Visible to User : Yes
+Summary         : Automation deployment for SAP systems
+Description     : 
+    Ansible playbooks and roles
+Contents        : 
+    S  | Name                             | Type    | Dependency
+    ---+----------------------------------+---------+-----------
+    i+ | pattern:sles_sap_automation      | pattern | Required
+    i  | pattern:sles_sap_base_sap_server | pattern | Required
+    i  | ansible                          | package | Required
+    i  | ansible-linux-system-roles       | package | Required
+    i  | ansible-sap-infrastructure       | package | Required
+    i  | ansible-sap-install              | package | Required
+    i  | ansible-sap-operations           | package | Required
+    i  | ansible-sap-playbooks            | package | Required
+    i  | ansible-trento                   | package | Required</screen>
+        </step>
+      </substeps>
+    </step>
+    <step>
+      <para>
+        为您的部署创建一个专用工作区。
+      </para>
+      <important>
+        <title>请勿修改默认剧本</title>
+        <para>
+          请勿直接修改 <filename>/usr/share/ansible/playbooks/</filename> 中的默认文件。未来的软件包更新将覆盖您的更改。
+        </para>
+      </important>
+      <substeps>
+        <step>
+          <para>
+            创建一个目录以隔离您的配置文件。例如：
+          </para>
+<screen>&prompt.user;<command>mkdir -p playbooks/H01</command></screen>
+        </step>
+        <step>
+          <para>
+            将以下默认变量和清单文件从 <filename>sap_hana_ha</filename> 场景复制到您的新目录中：
+          </para>
+          <itemizedlist>
+            <listitem>
+              <para>
+                <filename>ansible_extravars.yml</filename> 包含特定于场景的变量。
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                <filename>optional/ansible_extravars_existing_hosts.yml</filename> 包含特定于平台的变量。
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                <filename>optional/ansible_inventory_noninteractive.yml</filename> 包含现有主机的清单定义。
+              </para>
+            </listitem>
+          </itemizedlist>
+<screen>&prompt.user;<command>cp /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_hana_ha/ansible_extravars.yml playbooks/H01/</command></screen>
+<screen>&prompt.user;<command>cp /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_hana_ha/optional/ansible_extravars_existing_hosts.yml playbooks/H01/</command></screen>
+<screen>&prompt.user;<command>cp /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_hana_ha/optional/ansible_inventory_noninteractive.yml playbooks/H01/</command></screen>
+        </step>
+      </substeps>
+    </step>
+    <step>
+      <para>
+        更新 <filename>ansible_extravars.yml</filename> 变量文件。
+      </para>
+      <important>
+        <title>替换变量占位符</title>
+        <para>
+          在变量文件中，有一个占位符 <literal>ENTER_STRING_VALUE_HERE</literal>。您必须将此占位符的所有实例替换为您环境中的实际值。以下步骤仅包含某些变量的附加信息。
+        </para>
+      </important>
+      <substeps>
+        <step>
+          <para>
+            将以下变量设置为 <filename>ansible_extravars_existing_hosts.yml</filename> 中 <varname>sap_vm_provision_existing_hosts_host_specifications_dictionary</varname> 下定义的拓扑。
+          </para>
+<screen language="yaml">sap_vm_provision_host_specification_plan: "xsmall_256gb"</screen>
+        </step>
+        <step>
+          <para>
+            定义 SAP 产品和安装源。将 <varname>sap_software_product</varname> 变量设置为 <filename>ansible_extravars.yml</filename> 中 <varname>sap_software_install_dictionary</varname> 下定义的产品。
+          </para>
+<screen language="yaml">sap_software_product: "sap_hana_2_sps08_install"
+sap_install_media_detect_source_directory: "/software"
+</screen>
+          <note>
+            <title>软件下载选项</title>
+            <para>
+              <emphasis role="bold">手动下载（默认）</emphasis>
+            </para>
+            <para>
+              默认情况下，剧本要求您手动下载所有必需的 &sap; 安装文件，并将它们放置在由 <varname>sap_install_media_detect_source_directory</varname> 变量定义的目录中。
+            </para>
+            <para>
+              <emphasis role="bold">自动下载</emphasis>
+            </para>
+            <para>
+              为了实现更自动化的设置，您可以从 &ph; 安装可选的 <package>ansible-sap-launchpad</package> 软件包。如果存在此软件包，剧本可以自动从 &sap; Launchpad 下载软件。要启用此功能，您必须在 <varname>sap_id_user</varname> 和 <varname>sap_id_user_password</varname> 变量中提供您的 S-User 凭据。
+            </para>
+          </note>
+        </step>
+        <step>
+          <para>
+            启用并定义您的主密码。
+          </para>
+<screen language="yaml"># Use a master password for SAP HANA installation (y/n) (String).
+sap_hana_install_use_master_password: "y"  
+
+# The master password for SAP HANA (String).
+sap_hana_install_master_password: '<replaceable>YOUR_SECURE_PASSWORD</replaceable>'
+</screen>
+        </step>
+        <step>
+          <para>
+            设置虚拟覆盖 IP 地址的变量。该变量需要遵循给定平台的特定约定。例如：
+          </para>
+<screen language="yaml">sap_vm_provision_ha_vip_hana_primary: "10.10.10.90"
+</screen>
+        </step>
+      </substeps>
+    </step>
+    <step>
+      <para>
+        更新 <filename>ansible_extravars_existing_hosts.yml</filename> 变量文件。
+      </para>
+      <substeps>
+        <step>
+          <para>
+            &ansible; 会自动从 <filename>/etc/hosts</filename> 文件中检测域，但以下变量可以覆盖它：
+          </para>
+<screen language="yaml">sap_general_preconfigure_domain: "{{ ansible_facts['domain'] }}"</screen>
+        </step>
+        <step>
+          <para>
+            将以下变量更新为控制节点上现有的 SSH 密钥的路径；该密钥已在现有主机上的 <filename>authorized_keys</filename> 中更新。例如：
+          </para>
+<screen language="yaml">sap_vm_provision_ssh_host_private_key_file_path: "/root/.ssh/sap_rsa"</screen>
+        </step>
+      </substeps>
+    </step>
+    <step>
+      <para>
+        使用主机的连接详细信息更新 <filename>ansible_inventory_noninteractive.yml</filename> 清单文件。例如：
+      </para>
+      <itemizedlist>
+        <listitem>
+          <para>
+            主数据库主机：<literal>hana01</literal>
+          </para>
+          <itemizedlist>
+            <listitem>
+              <para>
+                IP：10.10.10.10
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                SSH 密钥路径：<filename>/root/.ssh/sap_rsa</filename>
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                未使用堡垒主机时的简化 SSH 参数。
+              </para>
+            </listitem>
+          </itemizedlist>
+        </listitem>
+        <listitem>
+          <para>
+            辅助数据库主机：<literal>hana02</literal>
+          </para>
+          <itemizedlist>
+            <listitem>
+              <para>
+                IP：10.10.10.11
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                SSH 密钥路径：<filename>/root/.ssh/sap_rsa</filename>
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                未使用堡垒主机时的简化 SSH 参数。
+              </para>
+            </listitem>
+          </itemizedlist>
+        </listitem>
+      </itemizedlist>
+<screen language="yaml">---
+
+hana_primary:
+  hosts:
+    hana01:
+      ansible_host: "10.10.10.10"
+      ansible_port: 22
+      ansible_user: root
+      ansible_ssh_private_key_file: "/root/.ssh/sap_rsa"
+      ansible_ssh_common_args: >-
+        -o ConnectTimeout=180 -o ControlMaster=auto -o ControlPersist=3600s
+        -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ForwardX11=no
+
+hana_secondary:
+  hosts:
+    hana02:
+      ansible_host: "10.10.10.11"
+      ansible_port: 22
+      ansible_user: root
+      ansible_ssh_private_key_file: "/root/.ssh/sap_rsa"
+      ansible_ssh_common_args: >-
+        -o ConnectTimeout=180 -o ControlMaster=auto -o ControlPersist=3600s
+        -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ForwardX11=no
+</screen>
+      <note>
+        <title>清单组名称</title>
+        <para>
+          避免更改清单文件中的组名称（<varname>hana_primary</varname>，<varname>hana_secondary</varname>）。这些名称用于部署剧本。重命名它们需要自定义剧本，以更改所有主机条目。
+        </para>
+      </note>
+    </step>
+    <step>
+      <para>
+        测试 &ansible; 连接。验证 &ansible; 是否可以使用您配置的清单和 SSH 密钥成功连接到您的目标主机。
+      </para>
+<screen>&prompt.sudo;<command>ansible -i playbooks/H01/ansible_inventory_noninteractive.yml all -m ansible.builtin.ping</command>
+
+hana02 | SUCCESS => {
+    "ansible_facts": {
+        "discovered_interpreter_python": "/usr/bin/python3.13"
+    },
+    "changed": false,
+    "ping": "pong"
+}
+
+hana01 | SUCCESS => {
+    "ansible_facts": {
+        "discovered_interpreter_python": "/usr/bin/python3.13"
+    },
+    "changed": false,
+    "ping": "pong"
+}
+</screen>
+    </step>
+    <step>
+      <para>
+        使用 &ansible; Vault 加密文件。文件可以通过交互式提示或使用密码文件进行加密。在大型环境中，密码文件方法更易于重用。
+      </para>
+<screen>&prompt.user;<command>echo "<replaceable>YOUR_SECURE_VAULT_PASSWORD</replaceable>" > password.key</command></screen>
+<screen>&prompt.user;<command>chmod 600 password.key</command></screen>
+<screen>&prompt.sudo;<command>ansible-vault encrypt --vault-password-file password.key \
+  playbooks/H01/ansible_extravars.yml \
+  playbooks/H01/ansible_extravars_existing_hosts.yml</command>
+
+Encryption successful</screen>
+    </step>
+    <step>
+      <para>
+        从您的工作目录（例如 <filename>playbooks/H01/</filename>）运行主剧本。它会启动安装 SAP 软件的自动化流程。
+      </para>
+<screen>&prompt.sudo;<command>ansible-playbook /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_hana_ha/ansible_playbook.yml \
+  --extra-vars "@./ansible_extravars.yml" \
+  --extra-vars "@./ansible_extravars_existing_hosts.yml" \
+  --inventory "./ansible_inventory_noninteractive.yml" \
+  --vault-password-file password.key
+</command></screen>
+      <para>
+        <literal>--vault-password-file</literal> 选项会在运行期间解密您的敏感变量。
+      </para>
+    </step>
+  </procedure>
+  <para>
+    <emphasis role="bold">后续步骤</emphasis>
+  </para>
+  <para>
+    您现在可以继续执行安装后任务，例如：
+  </para>
+  <itemizedlist>
+    <listitem>
+      <para>
+        <emphasis role="bold">系统验证：</emphasis>执行健康检查并验证功能。
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        <emphasis role="bold">&sap; 配置：</emphasis>应用初始 &hana; 数据库配置。
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        <emphasis role="bold">备份及恢复：</emphasis>实施备份及恢复策略。
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        <emphasis role="bold">监控：</emphasis>将新环境与您现有的监控解决方案集成。
+      </para>
+    </listitem>
+  </itemizedlist>
+</topic>

@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_fencing.xml -->
+
+<topic xml:id="ha-fencing-preventing-during-kernel-dump"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>防止内核转储期间屏蔽节点</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        如果节点配置了 <systemitem>kdump</systemitem>，请使用此过程。否则，您可以跳过此过程。
+      </para>
+    </abstract>
+  </info>
+
+  <xi:include href="../snippets/ha-fence-kdump.xml"/>
+  <itemizedlist>
+    <title>先决条件</title>
+    <listitem>
+      <para>
+        集群使用物理节点屏蔽设备。
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        屏蔽设备的集群资源已配置。
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        <systemitem>kdump</systemitem> 已在所有节点上安装并配置。
+      </para>
+    </listitem>
+  </itemizedlist>
+  <para>
+    仅在集群中的一个节点上执行此过程：
+  </para>
+  <procedure>
+    <step>
+      <para>
+        以 &rootuser; 用户或具有 <command>sudo</command> 权限的用户身份登录。
+      </para>
+    </step>
+    <step>
+      <para>
+        创建一个可以检查集群中所有节点的 <literal>fence_kdump</literal> 资源。例如：
+      </para>
+<screen>&prompt.user;<command>sudo crm configure primitive <replaceable>RESOURCE-NAME</replaceable> fence_kdump \
+  params pcmk_host_list="<replaceable>NODE-LIST</replaceable>" timeout=<replaceable>INTEGER</replaceable></command></screen>
+      <para>
+        该资源已在所有指定节点上向 <systemitem>pacemaker-fenced</systemitem> 守护程序注册。您无需克隆此资源。
+      </para>
+      <para>
+        有关详细信息，请运行 <command>crm ra info fence_kdump</command> 命令。
+      </para>
+      <example xml:id="ha-fencing-preventing-during-kernel-dump-primitives">
+        <title>用于两个节点的 <literal>fence_kdump</literal> 资源</title>
+        <para>
+          此示例显示了两个节点 <systemitem>&node1;</systemitem> 和 <systemitem>&node2;</systemitem> 的基本资源配置：
+        </para>
+<screen>&prompt.user;<command>sudo crm configure primitive check-kdump fence_kdump \
+  params pcmk_host_list="&node1;,&node2;"</command><co xml:id="co-ha-fence-kdump-nodename"/> <command>timeout=60</command><co xml:id="co-ha-fence-kdump-timeout"/></screen>
+        <calloutlist>
+          <callout arearefs="co-ha-fence-kdump-nodename">
+            <para>
+              集群节点的逗号分隔列表。当节点需要被屏蔽时，此资源会侦听来自该节点上 <systemitem>fence_kdump_send</systemitem> 的消息。如果收到消息，则认为该节点已被屏蔽。如果未收到消息，则物理屏蔽设备必须屏蔽该节点。
+            </para>
+          </callout>
+          <callout arearefs="co-ha-fence-kdump-timeout">
+            <para>
+              等待来自节点的消息的时长。默认值为 <literal>60</literal> 秒。
+            </para>
+          </callout>
+        </calloutlist>
+      </example>
+    </step>
+    <step>
+      <para>
+        检查 <literal>fence_kdump</literal> 资源是否出现在所有节点上：
+      </para>
+<screen>&prompt.user;<command>sudo crm cluster run "sudo stonith_admin -L"</command></screen>
+      <para>
+        您应该会看到类似于以下内容的输出：
+      </para>
+<screen>INFO: [alice]
+check-kdump
+fence-rsa-bob
+2 fence devices found
+
+INFO: [bob]
+check-kdump
+fence-rsa-alice
+2 fence devices found
+</screen>
+    </step>
+    <step>
+      <para>
+        指定屏蔽设备的顺序。这会告知集群，<emphasis>先</emphasis>检查 <systemitem>kdump</systemitem> 是否正在进行，再决定是否调用物理屏蔽设备。在一条命令中包含所有节点：
+      </para>
+<screen>&prompt.user;<command>sudo crm configure fencing_topology \
+  <replaceable>NODE-NAME</replaceable>: <replaceable>KDUMP-RESOURCE</replaceable> <replaceable>FENCING-RESOURCE</replaceable> \
+  <replaceable>NODE-NAME</replaceable>: <replaceable>KDUMP-RESOURCE</replaceable> <replaceable>FENCING-RESOURCE</replaceable> \
+  [...]</command></screen>
+      <para>
+        有关详细信息，请运行 <command>crm configure help fencing_topology</command> 命令。
+      </para>
+      <example xml:id="ha-fencing-preventing-during-kernel-dump-topology">
+        <title>双节点的屏蔽拓扑</title>
+        <para>
+          此示例显示了两个节点 <systemitem>&node1;</systemitem> 和 <systemitem>&node2;</systemitem> 的屏蔽设备顺序：
+        </para>
+<screen>&prompt.user;<command>sudo crm configure fencing_topology \
+  &node1;: check-kdump fence-rsa-&node1; \
+  &node2;: check-kdump fence-rsa-&node2;</command></screen>
+        <para>
+          两个节点都配置了 <systemitem>kdump</systemitem> 和物理 &ibm; RSA 设备。如果需要屏蔽 <systemitem>&node1;</systemitem>，集群会首先调用资源 <literal>check-kdump</literal> 来检查 <systemitem>&node1;</systemitem> 是否正在执行 <systemitem>kdump</systemitem>。如果没有，集群会调用资源 <literal>fence-rsa-&node1;</literal> 来屏蔽 <systemitem>&node1;</systemitem>。
+        </para>
+      </example>
+    </step>
+    <step>
+      <para>
+        您可能需要增加屏蔽超时时间，以便屏蔽操作有足够的时间完成：
+      </para>
+<screen>&prompt.user;<command>sudo crm configure property fencing-timeout=<replaceable>INTEGER</replaceable></command></screen>
+      <para>
+        适当的值取决于您的具体设置和基础设施。
+      </para>
+    </step>
+    <step>
+      <para>
+        在所有节点上为 <literal>kdump</literal> 消息打开防火墙端口：
+      </para>
+<screen>&prompt.user;<command>sudo crm cluster run "sudo firewall-cmd --add-port=7410/udp --permanent"</command>
+&prompt.user;<command>sudo crm cluster run "sudo firewall-cmd --reload"</command></screen>
+    </step>
+    <step>
+      <para>
+        配置 <systemitem>fence_kdump_send</systemitem>，以便在 <systemitem>kdump</systemitem> 处理完成后向所有节点发送消息。在文件 <filename>/etc/sysconfig/kdump</filename> 中，编辑 <literal>KDUMP_POSTSCRIPT</literal> 行：
+      </para>
+<screen>KDUMP_POSTSCRIPT="/usr/lib/fence_kdump_send -c 5<co xml:id="co-fence-kdump-send-count"/> -i 10<co xml:id="co-fence-kdump-send-interval"/> -p 7410<co xml:id="co-fence-kdump-send-port"/> <replaceable>NODE-LIST</replaceable>"<co xml:id="co-fence-kdump-send-nodes"/></screen>
+      <calloutlist>
+        <callout arearefs="co-fence-kdump-send-count">
+          <para>
+            使用 <literal>--count</literal>（或 <literal>-c</literal>）来指定要发送的消息数量。我们建议发送多条消息，以防第一条消息失败。
+          </para>
+        </callout>
+        <callout arearefs="co-fence-kdump-send-interval">
+          <para>
+            使用 <literal>--interval</literal>（或 <literal>-i</literal>）来指定消息之间的间隔。默认值为 <literal>10</literal> 秒。
+          </para>
+       </callout>
+       <callout arearefs="co-fence-kdump-send-port">
+          <para>
+            使用 <literal>--port</literal>（或 <literal>-p</literal>）来指定 <literal>kdump</literal> 消息的防火墙端口。
+          </para>
+        </callout>
+        <callout arearefs="co-fence-kdump-send-nodes">
+          <para>
+            将 <replaceable>NODE-LIST</replaceable> 替换为以空格分隔的所有集群节点列表。
+          </para>
+        </callout>
+      </calloutlist>
+    </step>
+    <step>
+      <para>
+        将 <systemitem>kdump</systemitem><filename>/etc/sysconfig/kdump</filename> 文件复制到其余节点：
+      </para>
+<screen>&prompt.user;<command>sudo crm cluster copy /etc/sysconfig/kdump</command></screen>
+    </step>
+    <step>
+      <para>
+        在所有节点上重新生成 <systemitem>kdump</systemitem> <filename>initrd</filename>：
+      </para>
+<screen>&prompt.user;<command>sudo crm cluster run "sudo mkdumprd"</command></screen>
+    </step>
+  </procedure>
+</topic>

@@ -1,0 +1,480 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+<!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to https://github.com/SUSE/doc-sle/blob/main/xml/vm_security.xml -->
+<topic xml:id="vm-security"
+ role="reference" xml:lang="pt-br"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+   <title>Aprimorando a segurança de máquinas virtuais com AMD SEV-SNP</title>
+   <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+   <abstract>
+    <para>
+     O AMD Secure Encrypted Virtualization-Secure Nested Paging (SEV-SNP) aprimora a segurança de máquinas virtuais protegendo-as contra hipervisores mal-intencionados por meio de criptografia de memória e proteção de integridade. Este recurso criptografa dados e código de VMs e detecta quaisquer alterações neles. Como o SEV-SNP isola as VMs, ameaças a uma VM não afetam outras VMs ou a máquina host. Esta seção explica como habilitar e usar o AMD SEV-SNP em um servidor AMD EPYC com &productname; &productnumber;.
+    </para>
+   </abstract>
+  </info>
+ <section xml:id="sec-vm-security-hardware-support">
+  <title>Hardware suportado</title>
+
+  <para>
+   O SEV-SNP requer um processador AMD EPYC com microarquitetura Zen 3 (3ª geração) ou mais recente. As plataformas suportadas incluem:
+  </para>
+
+  <variablelist>
+   <varlistentry>
+    <term>Série AMD EPYC 7003 (Milan)</term>
+    <listitem>
+     <para>Primeira geração a oferecer suporte ao SEV-SNP (SEV 3.0)</para>
+    </listitem>
+   </varlistentry>
+   <varlistentry>
+    <term>Séries AMD EPYC 9004/8004 (Genoa/Bergamo)</term>
+    <listitem>
+     <para>SEV-SNP com recursos aprimorados (SEV 3.1)&mdash;até 1006 ASIDs</para>
+    </listitem>
+   </varlistentry>
+   <varlistentry>
+    <term>Séries AMD EPYC 8005/9005 (Turin)</term>
+    <listitem>
+     <para>Geração mais recente com melhorias adicionais de SEV-SNP, incluindo suporte a Segmented RMP, Secure AVIC, Performance Counter Virtualization e Ciphertext Hiding</para>
+    </listitem>
+   </varlistentry>
+  </variablelist>
+
+  <para>
+   O BIOS da máquina AMD deve fornecer as opções necessárias para habilitar o suporte à computação confidencial na plataforma. Verifique se as seguintes configurações do BIOS estão habilitadas:
+  </para>
+
+  <screen>
+Advanced → AMD CBS → CPU Common Options
+    SMEE → Enable
+    SEV Control → Enable
+    SEV-ES ASID Space Limit → 99
+    SNP Memory (RMP Table) Coverage → Enabled
+Advanced → NBIO Common Options → IOMMU/Security
+    SEV-SNP Support → Enable
+  </screen>
+
+  <note>
+   <title>Aviso de desativação do AMD SEV-ES</title>
+   <para>
+    O AMD SEV-ES é desativado em CPUs que suportam a tecnologia AMD SEV-SNP. O SEV-ES (Encrypted State) é um subconjunto dos recursos encontrados no SEV-SNP (Secure Nested Paging). Se o hardware suportar SNP, ele geralmente usa o padrão mais recente, pois ele inclui todas as proteções do ES, além da integridade de memória.
+   </para>
+  </note>
+ </section>
+ <section xml:id="sec-vm-security-setup">
+  <title>Configurando o sistema base</title>
+  <para>
+   O &vmhost; requer pequenas alterações de configuração antes de executar &vmguest;s habilitados para AMD SEV-SNP. A configuração padrão do IOMMU é o modo passthrough. Para usar o recurso AMD SEV-SNP, o IOMMU deve ser configurado no modo não passthrough. Isso é necessário para impedir que dispositivos periféricos acessem a memória que pertence a uma &vmguest; criptografada, comprometendo a integridade de seus dados. O módulo do kernel MSR é necessário para usar a ferramenta opcional <command>snphost</command>.
+  </para>
+  <para>
+   O firmware SEV deve ser a versão 1.51 ou mais recente. Baixe a versão mais recente no Portal do Desenvolvedor AMD.
+  </para>
+
+  <procedure>
+   <step>
+    <para>
+     Instale os pacotes que fornecem as ferramentas de host AMD SEV-SNP:
+    </para>
+    <screen>&prompt.sudo;<command>zypper install snphost sevctl</command></screen>
+   </step>
+   <step>
+    <para>
+     Para carregar automaticamente o módulo <literal>msr</literal> na inicialização:
+    </para>
+    <screen>&prompt.sudo;<command>echo "msr" > /etc/modules-load.d/msr.conf</command></screen>
+   </step>
+   <step>
+    <para>
+     Para habilitar o suporte ao SEV-SNP, abra o arquivo <filename>/etc/default/grub</filename> e adicione <literal>kvm_amd.sev=1</literal> à variável <varname>GRUB_CMDLINE_LINUX_DEFAULT</varname>. O IOMMU também deve ser configurado no modo não passthrough para o SEV-SNP:
+    </para>
+    <screen>GRUB_CMDLINE_LINUX_DEFAULT="... amd_iommu=on kvm_amd.sev=1"</screen>
+   </step>
+   <step>
+    <para>
+     Para atualizar a configuração do carregador de inicialização, execute o comando:
+    </para>
+    <screen>&prompt.sudo;<command>grub2-mkconfig -o /boot/grub2/grub.cfg</command></screen>
+   </step>
+   <step>
+    <para>
+     O sistema está agora pronto para ser reiniciado com o kernel de computação confidencial. Ele não está selecionado como o kernel padrão no carregador de inicialização, portanto, certifique-se de selecioná-lo no menu de inicialização.
+    </para>
+   </step>
+  </procedure>
+
+  <section xml:id="sec-vm-security-firmware-update">
+   <title>Atualizando o firmware SEV</title>
+   <para>
+    O firmware SEV mais recente está disponível no Portal do Desenvolvedor AMD. Para atualizar manualmente o firmware (exemplo para a Série EPYC 7003):
+   </para>
+   <procedure>
+    <step>
+     <para>Baixe o pacote de firmware:</para>
+     <screen>&prompt.sudo;<command>wget https://download.amd.com/developer/eula/sev/amd_sev_fam19h_model0xh_1.54.01.zip</command></screen>
+    </step>
+    <step>
+     <para>Descompacte-o:</para>
+     <screen>&prompt.sudo;<command>unzip amd_sev_fam19h_model0xh_1.54.01.zip</command></screen>
+    </step>
+    <step>
+     <para>Crie o diretório de firmware se ele não existir:</para>
+     <screen>&prompt.sudo;<command>mkdir -p /lib/firmware/amd</command></screen>
+    </step>
+    <step>
+     <para>Copie o firmware para o local correto:</para>
+     <screen>&prompt.sudo;<command>cp amd_sev_fam19h_model0xh_1.54.01.sbin /lib/firmware/amd/amd_sev_fam19h_model0xh.sbin</command></screen>
+    </step>
+   </procedure>
+   <para>
+    Após atualizar o firmware, reinicie o host ou recarregue o driver ccp:
+   </para>
+   <procedure>
+    <step>
+     <para>Remova o módulo AMD &kvm;:</para>
+     <screen>&prompt.sudo;<command>rmmod kvm_amd</command></screen>
+    </step>
+    <step>
+     <para>Remova o driver ccp:</para>
+     <screen>&prompt.sudo;<command>rmmod ccp</command></screen>
+    </step>
+    <step>
+     <para>Recarregue o driver ccp:</para>
+     <screen>&prompt.sudo;<command>modprobe ccp</command></screen>
+    </step>
+    <step>
+     <para>Recarregue o módulo AMD &kvm;:</para>
+     <screen>&prompt.sudo;<command>modprobe kvm_amd</command></screen>
+    </step>
+   </procedure>
+  </section>
+ </section>
+ <section xml:id="sec-vm-security-verify">
+  <title>Verificando a configuração</title>
+
+  <para>
+   Você pode verificar a instalação e a configuração do &vmhost; usando dmesg ou a ferramenta opcional <command>snphost</command>. Execute <command>snphost ok</command> para uma verificação abrangente da prontidão do host quanto a todos os requisitos (CPU/BIOS/FW).
+  </para>
+  <procedure>
+   <step>
+    <para>
+     Para verificar o resultado da inicialização do AMD Secure Processor no log do kernel quando o kernel estiver em execução, execute o comando:
+    </para>
+    <screen>&prompt.sudo;<command>dmesg | grep -e SEV-SNP -e RMP</command>
+SEV-SNP: Segmented RMP base table physical range [0x000000009ba00000 - 0x000000009ba05000]
+SEV-SNP: Reserving start/end of RMP table on a 2MB boundary [0x0000000055a00000]
+SEV-SNP: Reserving start/end of RMP table on a 2MB boundary [0x0000000075a00000]
+SEV-SNP: Segmented RMP using 128GB segments
+SEV-SNP: RMP segment 0 physical address [0x8800000 - 0x10ffffff] covering [0x0 - 0x87fffffff]
+SEV-SNP: RMP segment 8 physical address [0x55b00000 - 0x75afffff] covering [0x10000000000 - 0x11fffffffff]
+SEV-SNP: RMP segment 9 physical address [0x35a00000 - 0x559fffff] covering [0x12000000000 - 0x13fffffffff]
+ccp 0000:a9:00.5: SEV-SNP API:1.58 build:5
+kvm_amd: SEV-SNP enabled (ASIDs 1 - 98)
+    </screen>
+    <para>
+     Além disso, verifique se o SEV-SNP está habilitado verificando os parâmetros do kernel:
+    </para>
+    <screen>&prompt.sudo;<command>cat /sys/module/kvm_amd/parameters/sev_snp</command>
+Y
+    </screen>
+    <para>
+     A mensagem sobre a versão da API SEV-SNP indica a inicialização bem-sucedida do AMD Secure Processor. Às vezes, acontece de essas mensagens não aparecerem no log do kernel. Nesse caso, as configurações do BIOS ou a configuração do IOMMU são frequentemente a causa raiz.
+    </para>
+   </step>
+  </procedure>
+ </section>
+ <section xml:id="sec-vm-security-vm-install">
+  <title>Instalando uma máquina virtual AMD SEV-SNP</title>
+
+  <para>
+   Você pode criar e instalar máquinas virtuais protegidas por AMD SEV-SNP usando o framework &libvirt; assim que o &vmhost; estiver configurado corretamente e o AMD Secure Processor estiver inicializado. Os métodos de instalação descritos em <xref linkend="libvirt-guest-installation"/> podem ser usados com máquinas virtuais protegidas por SEV-SNP. A única exceção é a instalação via ISO usando um CD-ROM virtual. Consulte o <xref linkend="sec-vm-security-sev-snp-limits"/> para obter mais detalhes.
+  </para>
+
+  <para>
+   Além dos CD-ROMs virtuais, os dispositivos TPM fornecidos pelo &vmhost; não são compatíveis com máquinas virtuais protegidas por AMD SEV-SNP e devem ser removidos da configuração de instalação. A reinicialização de máquinas virtuais SEV-SNP também não é suportada. A instalação deve garantir que as máquinas virtuais SEV-SNP estejam configuradas para desligar ao reiniciar. Consulte o <xref linkend="sec-vm-security-sev-snp-limits"/> para obter mais detalhes.
+  </para>
+
+  <para>
+   O SEV-SNP requer que o OVMF (UEFI) seja usado como o BIOS do convidado. O convidado deve ter sido instalado inicialmente usando OVMF para que uma partição UEFI esteja presente.
+  </para>
+
+  <para>
+   <xref linkend="sec-libvirt-inst-vmm"/> descreve a instalação de máquina virtual baseada em GUI usando o virt-manager. Para habilitar o AMD SEV-SNP, ative <guimenu>Personalizar configuração antes da instalação</guimenu> antes de selecionar <guimenu>Concluir</guimenu> no assistente de Nova VM. Quando a caixa de diálogo de configuração &vmguest; abrir, selecione <guimenu>Memória</guimenu>, então ative a caixa de seleção <guimenu>Habilitar segurança na inicialização</guimenu> e selecione <guimenu>Aplicar</guimenu>. Por fim, selecione <guimenu>Iniciar instalação</guimenu> para prosseguir com a instalação conforme descrito em <xref linkend="sec-libvirt-inst-virt-install"/>.
+  </para>
+
+  <para>
+   <xref linkend="sec-libvirt-inst-virt-install"/> descreve a instalação de máquina virtual usando <command>virt-install</command>. O AMD SEV-SNP pode ser habilitado com a opção <option>--launchSecurity</option>. Abaixo está uma modificação de <xref linkend="ex-libvirt-inst-virt-install-example"/> que habilita a proteção AMD SEV-SNP:
+  </para>
+  <screen>&prompt.user;<command>virt-install --connect qemu:///system --virt-type kvm \
+--name mars --memory 4096 --disk size=60 --location /path/to/iso --graphics vnc \
+--os-variant sle15sp7 --boot uefi --events on_reboot=destroy \
+--launchSecurity type=sev-snp</command></screen>
+  <para>
+   Consulte a seção <citetitle>Launch Security</citetitle> do manual <citetitle>Domain XML format</citetitle> do libvirt em <link xlink:href="https://libvirt.org/formatdomain.html#launch-security"></link> para obter mais informações sobre as configurações suportadas por <option>--launchSecurity</option>.
+  </para>
+ </section>
+ <section xml:id="sec-vm-security-verify-vm">
+  <title>Verificando a máquina virtual AMD SEV-SNP</title>
+
+  <para>
+   Pela aparência da máquina virtual, não é possível dizer se ela é executada em um ambiente de computação confidencial. Mas existem várias maneiras de verificar isso de dentro da máquina virtual.
+  </para>
+
+  <para>
+   O log do kernel conterá mensagens descrevendo o estado dos recursos de criptografia de memória AMD dentro da máquina virtual. Para verificar o log do kernel, execute o seguinte comando:
+  </para>
+
+  <screen>&prompt.sudo;<command>dmesg | grep -i sev-snp</command>
+AMD Memory Encryption Features active: AMD SEV SEV-ES SEV-SNP</screen>
+
+  <para>
+   A presença do recurso SEV-SNP no log do kernel, entre outros recursos ativos de criptografia de memória, mostra que ele está ativo para a máquina virtual.
+  </para>
+
+  <para>
+   Você pode usar a ferramenta opcional <command>snpguest</command> para verificar se o recurso SEV-SNP está ativo na máquina virtual. Semelhante ao <command>snphost</command>, a ferramenta <command>snpguest</command> requer o módulo do kernel MSR. Instale o pacote dentro da máquina virtual:
+  </para>
+
+  <screen>&prompt.sudo;<command>zypper install snpguest</command></screen>
+
+  <para>
+   O exemplo a seguir demonstra o uso de <command>snpguest</command> para verificar o status dos recursos de criptografia de memória dentro da máquina virtual:
+  </para>
+
+  <screen>&prompt.sudo;<command>modprobe msr &amp;&amp; snpguest ok</command>
+[ PASS ] - SEV: ENABLED
+[ PASS ] - SEV-ES: ENABLED
+[ PASS ] - SNP: ENABLED
+</screen>
+
+  <para>
+   Para obter uma prova criptograficamente segura do ambiente AMD SEV-SNP, consulte <xref linkend="sec-vm-security-snp-attestation"/>.
+  </para>
+ </section>
+
+ <section xml:id="sec-vm-security-snp-attestation">
+  <title>Atestando a máquina virtual AMD SEV-SNP</title>
+
+  <para>
+   Uma vez que a ativação do SEV-SNP tenha sido verificada, a integridade da VM confidencial pode ser estabelecida por meio da atestação, que fornece uma prova criptográfica de que ela é executada em hardware AMD genuíno, com firmware e nível de TCB verificados, apoiada por uma hierarquia de certificados confiável.
+  </para>
+
+  <para>
+   As etapas aqui realizam apenas a verificação local da atestação. Elas verificam a assinatura do relatório e a cadeia de certificados de dentro do convidado e garantem que os dados de atestação correspondam ao estado da plataforma. Este fluxo de trabalho não inclui atestação remota, em que o relatório de atestação é enviado a um verificador ou serviço externo que valida independentemente a confiabilidade da plataforma e controla o acesso a segredos ou a autorização de cargas de trabalho.
+  </para>
+
+  <para>
+   O processo de atestação envolve duas ferramentas: <command>snpguest</command> e <command>snphost</command>. Para cenários de atestado mais avançados, a ferramenta <command>sevctl</command> pode ser usada para gerar dados de inicialização exclusivos para cada tentativa de inicialização do convidado.
+  </para>
+
+  <section xml:id="sec-vm-security-snp-attestation-guest">
+   <title>Gerando e verificando o relatório de atestado</title>
+
+   <para>
+    Dentro do convidado, a ferramenta <command>snpguest</command> pode ser usada para realizar o fluxo de trabalho de atestado. Este processo gera um relatório de atestado, busca a cadeia de certificados AMD correspondente e verifica se o relatório está assinado criptograficamente por uma chave de plataforma válida.
+   </para>
+
+   <procedure>
+    <step>
+     <para>
+      Gere um relatório de atestado e um arquivo de solicitação correspondente. O sinalizador <option>--random</option> inclui dados aleatórios para garantir a unicidade:
+     </para>
+     <screen>&prompt.sudo;<command>snpguest report attestation-report.bin request-file.bin --random</command></screen>
+    </step>
+
+    <step>
+     <para>
+      Busque os certificados CA e ASK da AMD no Serviço de Distribuição de Chaves (KDS) em formato DER. Substitua <literal>genoa</literal> pelo seu modelo de processador, caso seja diferente:
+     </para>
+     <screen>&prompt.sudo;<command>snpguest fetch ca der genoa ./certs-kds</command></screen>
+    </step>
+
+    <step>
+     <para>
+      Busque a Versioned Chip Endorsement Key (VCEK) usando o relatório de atestado gerado:
+     </para>
+     <screen>&prompt.sudo;<command>snpguest fetch vcek der genoa ./certs-kds attestation-report.bin</command></screen>
+    </step>
+
+    <step>
+     <para>
+      Verifique o relatório de atestado em relação aos certificados buscados:
+     </para>
+     <screen>&prompt.sudo;<command>snpguest verify attestation ./certs-kds attestation-report.bin</command>
+
+Reported TCB Boot Loader from certificate matches the attestation report.
+Reported TCB TEE from certificate matches the attestation report.
+Reported TCB SNP from certificate matches the attestation report.
+Reported TCB Microcode from certificate matches the attestation report.
+Chip ID from certificate matches the attestation report.
+VEK signed the Attestation Report!
+     </screen>
+    </step>
+   </procedure>
+
+   <note>
+    <title>Fluxo de trabalho de atestado estendido ainda não disponível</title>
+    <para>
+     O fluxo de trabalho de atestado estendido usando o comando <command>snpguest certificates</command> depende da funcionalidade do QEMU que não está disponível atualmente.
+    </para>
+   </note>
+  </section>
+
+  <section xml:id="sec-vm-security-snp-attestation-host">
+   <title>Validando certificados AMD no host</title>
+   <para>
+    O host pode, opcionalmente, buscar e verificar a cadeia de certificados AMD usada para validar relatórios de atestado do convidado.
+   </para>
+
+   <procedure>
+    <step>
+     <para>
+      Busque os certificados CA e ASK da AMD no Serviço de Distribuição de Chaves (KDS) da AMD:
+     </para>
+     <screen>&prompt.sudo;<command>snphost fetch ca pem ./certs</command></screen>
+    </step>
+
+    <step>
+     <para>
+      Busque o certificado de endosso do chip (VCEK ou VLEK) para a plataforma:
+     </para>
+     <screen>&prompt.sudo;<command>snphost fetch vek pem ./certs</command></screen>
+    </step>
+
+    <step>
+     <para>
+      Verifique a integridade da cadeia de certificados buscada:
+     </para>
+     <screen>&prompt.sudo;<command>snphost verify ./certs</command>
+• = self signed, ⬑ = signs, •̷ = invalid self sign, ⬑̸ = invalid signs
+
+ARK •
+ARK ⬑ ASK
+ASK ⬑ VCEK
+     </screen>
+    </step>
+   </procedure>
+  </section>
+ </section>
+
+ <section xml:id="sec-vm-security-sev-snp-limits">
+  <title>Limitações atuais</title>
+
+  <para>
+   As seguintes limitações são impostas às &vmguest;s SEV-SNP.
+  </para>
+
+  <variablelist>
+   <varlistentry>
+    <term>Suporte ao sistema operacional convidado</term>
+    <listitem>
+     <para>
+      O sistema operacional convidado em execução dentro de uma VM protegida por SEV-SNP deve oferecer suporte a SEV-SNP. &sls; 15 SP6 e versões mais recentes suportam SEV-SNP. O kernel Linux 5.19 ou mais recente é necessário para suporte completo a atestado, embora 6.11 ou mais recente seja recomendado para suporte a guest_memfd.
+     </para>
+    </listitem>
+   </varlistentry>
+   <varlistentry>
+    <term>Instalação ISO</term>
+    <listitem>
+     <para>
+      &vmguest;s protegidas por SEV-SNP não podem ser instaladas com <command>virt-install</command> via ISO usando a opção <option>--cdrom</option>. Use o <option>--location</option> em vez disso. Consulte a página de manual <command>virt-install</command> para obter mais informações sobre a opção <option>--location</option>.
+     </para>
+    </listitem>
+   </varlistentry>
+   <varlistentry>
+    <term>vCPU limit</term>
+    <listitem>
+     <para>
+      &vmguest;s protegidas por SEV-SNP suportam um máximo de 255 vCPUs.
+     </para>
+    </listitem>
+   </varlistentry>
+   <varlistentry>
+    <term>Boot seguro</term>
+    <listitem>
+     <para>
+      &vmguest;s protegidas por SEV-SNP não são compatíveis com Secure Boot. O firmware UEFI contendo suporte a Secure Boot não funciona com &vmguest;s SEV-SNP.
+     </para>
+    </listitem>
+   </varlistentry>
+   <varlistentry>
+    <term>Dispositivos TPM</term>
+    <listitem>
+     <para>
+      &vmguest;s protegidas por SEV-SNP não são compatíveis com dispositivos TPM fornecidos por &vmhost;. Isso inclui dispositivos TPM emulados e dispositivos TPM de passagem.
+     </para>
+    </listitem>
+   </varlistentry>
+   <varlistentry>
+<term>Passagem de PCI</term>
+     <listitem>
+      <para>
+       &vmguest;s protegidas por SEV-SNP não suportam a passagem de dispositivos host (passagem de PCI).
+      </para>
+    </listitem>
+   </varlistentry>
+   <varlistentry>
+    <term>Memory ballooning</term>
+    <listitem>
+     <para>
+      &vmguest;s protegidas por SEV-SNP não suportam memory ballooning.
+     </para>
+    </listitem>
+   </varlistentry>
+   <varlistentry>
+    <term>Conexão a quente de memória/vCPU</term>
+    <listitem>
+     <para>
+      &vmguest;s protegidas por SEV-SNP não suportam hot plugging de memória ou vCPU.
+     </para>
+    </listitem>
+   </varlistentry>
+   <varlistentry>
+    <term>Hugepages</term>
+    <listitem>
+     <para>
+      O uso de hugepages dentro de uma &vmguest; protegida por SEV-SNP não é suportado.
+     </para>
+    </listitem>
+   </varlistentry>
+   <varlistentry>
+    <term>Reinicialize</term>
+    <listitem>
+     <para>
+      &vmguest;s SEV-SNP não podem ser reinicializadas internamente usando <command>reboot</command>, <command>shutdown -r now</command>, etc. Uma reinicialização deve ser feita desligando a &vmguest; e iniciando-a novamente.
+     </para>
+    </listitem>
+   </varlistentry>
+   <varlistentry>
+    <term>Operações de memória</term>
+    <listitem>
+     <para>
+      Quaisquer operações que envolvam salvar e restaurar a memória e o estado de uma &vmguest; não são suportadas atualmente. Isso significa que &vmguest;s protegidas por SEV-SNP não podem ser retomadas a partir de instantâneos, salvas/restauradas ou migradas ao vivo. &vmguest;s protegidas por SEV-SNP podem ser desligadas e reiniciadas em outro host.
+     </para>
+    </listitem>
+   </varlistentry>
+   <varlistentry>
+    <term>SWIOTLB</term>
+    <listitem>
+     <para>
+      Convidados SEV usam SWIOTLB para operações de DMA. O pool padrão de 64 MB pode ser insuficiente para algumas cargas de trabalho. Considere aumentar o tamanho do pool swiotlb adicionando <literal>swiotlb=262144</literal> à linha de comando do kernel do convidado.
+     </para>
+    </listitem>
+   </varlistentry>
+  </variablelist>
+
+  <para>
+   Essas limitações podem ser removidas no futuro à medida que o hardware, o firmware e camadas específicas de software receberem novos recursos.
+  </para>
+ </section>
+</topic>

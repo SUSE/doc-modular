@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<?xml-stylesheet href="urn:x-suse:xslt:profiling:docbook51-profile.xsl"
+ type="text/xml"
+ title="Profiling step"?>
+<!DOCTYPE article
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="yama-troubleshooting" xml:lang="es-es"
+ role="task"
+ xmlns="http://docbook.org/ns/docbook" version="5.1"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink">
+  <info>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <title>Solución de problemas de Yama</title>
+</info>
+<para>
+  La solución de problemas de Yama es esencial porque un <literal>ptrace_scope</literal> excesivamente restrictivo puede interrumpir silenciosamente operaciones críticas del sistema, como la depuración con GDB o la generación de informes de fallos, afectando directamente a la capacidad de un desarrollador para diagnosticar fallos de software.
+  </para>
+<para> Entre los problemas más habituales se encuentran los siguientes:</para>
+  <variablelist>
+    <varlistentry>
+      <term><emphasis>Los depuradores (GDB) no pueden adjuntarse a los procesos</emphasis></term>
+      <listitem> <para>Este es el problema más común. Intentáis depurar un proceso en ejecución con GDB o strace y obtenéis un error de <literal>Operation not permitted</literal>, incluso si sois los propietarios del proceso. Para resolver problemas en los que un <literal>ptrace_scope</literal> restrictivo de Yama (normalmente niveles 1 o 2) impide que un depurador se adjunte a un proceso, reducid las restricciones de seguridad del núcleo de Linux.</para>
+        <para> Primero, comprobad el estado actual del ámbito: </para>
+        <screen>cat /proc/sys/kernel/yama/ptrace_scope</screen>
+        <para> Posteriormente, actualizad el valor a <literal>0</literal> para conceder temporalmente permisos a un usuario para depurar sus propios procesos no privilegiados: </para>
+        <screen>&prompt.sudo; echo 0 | sudo tee /proc/sys/kernel/yama/ptrace_scope</screen>
+  <para> Este ajuste relaja eficazmente las restricciones de <literal>ptrace</literal> del sistema, permitiendo que las herramientas de depuración estándar funcionen sin ser bloqueadas por el módulo de seguridad de Linux.
+   </para>
+</listitem>
+ </varlistentry>
+ <varlistentry>
+  <term><emphasis>Los permisos vuelven a su estado original tras reiniciar</emphasis></term>
+  <listitem> <para>Habéis establecido manualmente <literal>ptrace_scope</literal> en 0 para permitir el trabajo de desarrollo, pero cada vez que la máquina se reinicia, vuelve a cambiar a 1, interrumpiendo vuestro flujo de trabajo. Debido a que el sistema de archivos <literal>/proc</literal> es volátil, cualquier cambio manual en <literal>ptrace_scope</literal> de YAMA se pierde al reiniciar, ya que las distribuciones orientadas a la seguridad restablecen este valor mediante archivos de configuración predeterminados. </para>
+ <para>Para realizar un ajuste permanente, modificad la configuración persistente ubicada en <literal>/etc/sysctl.d/10-ptrace.conf</literal> o una ruta similar cambiando el valor de <literal>kernel.yama.ptrace_scope </literal> de 1 a 0. </para>
+ <para> Guardad el archivo y aplicad los cambios con <command>sudo sysctl -p</command>. Esto garantiza que los permisos de depuración menos restrictivos permanezcan activos tras los reinicios del sistema.
+  </para>
+</listitem>
+</varlistentry>
+<varlistentry>
+  <term><emphasis>Depuración solo para administradores (ámbito 2)</emphasis></term>
+  <listitem> <para>Tenéis acceso &sudo; como desarrolladores, pero aun así no podéis adjuntaros a un proceso que habéis iniciado, ni siquiera después de intentar usar <command>sudo gdb</command>. Cuando <literal>ptrace_scope</literal> de YAMA está establecido en el nivel 2 (solo los administradores pueden adjuntarse), el sistema aplica una directiva de seguridad estricta que impide a los usuarios, e incluso a veces a los usuarios raíz, adjuntarse a un proceso que ya se está ejecutando a menos que posean capacidades específicas como <literal>CAP_SYS_PTRACE</literal>. Para evitar esta restricción sin reducir el nivel de seguridad global del sistema, iniciad el proceso directamente a través del depurador en lugar de intentar adjuntaros a un proceso ya en ejecución mediante su PID.
+</para>
+<screen>&prompt.sudo; gdb --args ./my_program</screen>
+<para>Con este método, el depurador actúa como el proceso padre, estableciendo una relación legítima que permite un control total de depuración incluso con configuraciones restrictivas de Yama.</para>
+</listitem>
+</varlistentry>
+   </variablelist>
+</topic>

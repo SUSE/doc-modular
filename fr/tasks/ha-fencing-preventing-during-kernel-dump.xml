@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_fencing.xml -->
+
+<topic xml:id="ha-fencing-preventing-during-kernel-dump"
+ role="task" xml:lang="fr-fr"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Empêcher l'isolation d'un nœud lors d'un vidage du noyau Linux</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Utilisez cette procédure si <systemitem>kdump</systemitem> est configuré sur les nœuds. Si ce n'est pas le cas, vous pouvez ignorer cette procédure.
+      </para>
+    </abstract>
+  </info>
+
+  <xi:include href="../snippets/ha-fence-kdump.xml"/>
+  <itemizedlist>
+    <title>Conditions préalables</title>
+    <listitem>
+      <para>
+        Le cluster utilise un périphérique physique d'isolation des nœuds.
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        Les ressources de cluster pour le périphérique d'isolation sont déjà configurées.
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        <systemitem>kdump</systemitem> est installé et configuré sur tous les nœuds.
+      </para>
+    </listitem>
+  </itemizedlist>
+  <para>
+    Effectuez cette procédure sur un seul nœud du cluster :
+  </para>
+  <procedure>
+    <step>
+      <para>
+        Connectez-vous soit en tant qu'utilisateur &rootuser;, soit en tant qu'utilisateur disposant de privilèges <command>sudo</command>.
+      </para>
+    </step>
+    <step>
+      <para>
+        Créez une ressource <literal>fence_kdump</literal> capable de vérifier tous les nœuds du cluster. Par exemple :
+      </para>
+<screen>&prompt.user;<command>sudo crm configure primitive <replaceable>RESOURCE-NAME</replaceable> fence_kdump \
+  params pcmk_host_list="<replaceable>NODE-LIST</replaceable>" timeout=<replaceable>INTEGER</replaceable></command></screen>
+      <para>
+        La ressource est enregistrée auprès du daemon <systemitem>pacemaker-fenced</systemitem> sur tous les nœuds spécifiés. Vous n'avez pas besoin de cloner cette ressource.
+      </para>
+      <para>
+        Pour plus d'informations, exécutez la commande <command>crm ra info fence_kdump</command>.
+      </para>
+      <example xml:id="ha-fencing-preventing-during-kernel-dump-primitives">
+        <title>Ressource <literal>fence_kdump</literal> pour deux nœuds</title>
+        <para>
+          Cet exemple montre une configuration de ressource de base pour deux nœuds, <systemitem>&node1;</systemitem> et <systemitem>&node2;</systemitem> :
+        </para>
+<screen>&prompt.user;<command>sudo crm configure primitive check-kdump fence_kdump \
+  params pcmk_host_list="&node1;,&node2;"</command><co xml:id="co-ha-fence-kdump-nodename"/> <command>timeout=60</command><co xml:id="co-ha-fence-kdump-timeout"/></screen>
+        <calloutlist>
+          <callout arearefs="co-ha-fence-kdump-nodename">
+            <para>
+              Une liste des nœuds du cluster séparés par des virgules. Lorsqu'un nœud doit être isolé, cette ressource se met à l'écoute d'un message provenant de <systemitem>fence_kdump_send</systemitem> sur ce nœud. Si un message est reçu, le nœud est considéré comme isolé. Si aucun message n'est reçu, le périphérique physique d'isolation doit isoler le nœud.
+            </para>
+          </callout>
+          <callout arearefs="co-ha-fence-kdump-timeout">
+            <para>
+              Durée d'attente d'un message provenant d'un nœud. La valeur par défaut est <literal>60</literal> secondes.
+            </para>
+          </callout>
+        </calloutlist>
+      </example>
+    </step>
+    <step>
+      <para>
+        Vérifiez que la ressource <literal>fence_kdump</literal> apparaît sur tous les nœuds :
+      </para>
+<screen>&prompt.user;<command>sudo crm cluster run "sudo stonith_admin -L"</command></screen>
+      <para>
+        Vous devriez obtenir un résultat similaire à celui-ci :
+      </para>
+<screen>INFO: [alice]
+check-kdump
+fence-rsa-bob
+2 fence devices found
+
+INFO: [bob]
+check-kdump
+fence-rsa-alice
+2 fence devices found
+</screen>
+    </step>
+    <step>
+      <para>
+        Spécifiez l'ordre des périphériques d'isolation. Ceci indique au cluster de vérifier si un <systemitem>kdump</systemitem> est en cours <emphasis>avant</emphasis> de décider s'il faut appeler le périphérique physique d'isolation. Incluez tous les nœuds dans une seule commande :
+      </para>
+<screen>&prompt.user;<command>sudo crm configure fencing_topology \
+  <replaceable>NODE-NAME</replaceable>: <replaceable>KDUMP-RESOURCE</replaceable> <replaceable>FENCING-RESOURCE</replaceable> \
+  <replaceable>NODE-NAME</replaceable>: <replaceable>KDUMP-RESOURCE</replaceable> <replaceable>FENCING-RESOURCE</replaceable> \
+  [...]</command></screen>
+      <para>
+        Pour plus d'informations, exécutez la commande <command>crm configure help fencing_topology</command>.
+      </para>
+      <example xml:id="ha-fencing-preventing-during-kernel-dump-topology">
+        <title>Topologie d'isolation pour deux nœuds</title>
+        <para>
+          Cet exemple montre l'ordre des périphériques d'isolation pour deux nœuds, <systemitem>&node1;</systemitem> et <systemitem>&node2;</systemitem> :
+        </para>
+<screen>&prompt.user;<command>sudo crm configure fencing_topology \
+  &node1;: check-kdump fence-rsa-&node1; \
+  &node2;: check-kdump fence-rsa-&node2;</command></screen>
+        <para>
+          Les deux nœuds ont <systemitem>kdump</systemitem> et un périphérique &ibm; RSA physique configurés. Si <systemitem>&node1;</systemitem> doit être isolé, le cluster appelle d'abord la ressource <literal>check-kdump</literal> pour vérifier si <systemitem>&node1;</systemitem> effectue un <systemitem>kdump</systemitem>. Si ce n'est pas le cas, le cluster appelle la ressource <literal>fence-rsa-&node1;</literal> pour isoler <systemitem>&node1;</systemitem>.
+        </para>
+      </example>
+    </step>
+    <step>
+      <para>
+        Vous devrez peut-être augmenter le délai d'expiration de l'isolation afin que l'action d'isolation ait le temps de se terminer :
+      </para>
+<screen>&prompt.user;<command>sudo crm configure property fencing-timeout=<replaceable>INTEGER</replaceable></command></screen>
+      <para>
+        La valeur appropriée dépend de votre configuration et de votre infrastructure spécifiques.
+      </para>
+    </step>
+    <step>
+      <para>
+        Ouvrez le port de la passerelle de périmètre de sécurité pour les messages <literal>kdump</literal> sur tous les nœuds :
+      </para>
+<screen>&prompt.user;<command>sudo crm cluster run "sudo firewall-cmd --add-port=7410/udp --permanent"</command>
+&prompt.user;<command>sudo crm cluster run "sudo firewall-cmd --reload"</command></screen>
+    </step>
+    <step>
+      <para>
+        Configurez <systemitem>fence_kdump_send</systemitem> pour envoyer un message à tous les nœuds lorsque le processus <systemitem>kdump</systemitem> est terminé. Dans le fichier <filename>/etc/sysconfig/kdump</filename>, modifiez la ligne <literal>KDUMP_POSTSCRIPT</literal> :
+      </para>
+<screen>KDUMP_POSTSCRIPT="/usr/lib/fence_kdump_send -c 5<co xml:id="co-fence-kdump-send-count"/> -i 10<co xml:id="co-fence-kdump-send-interval"/> -p 7410<co xml:id="co-fence-kdump-send-port"/> <replaceable>NODE-LIST</replaceable>"<co xml:id="co-fence-kdump-send-nodes"/></screen>
+      <calloutlist>
+        <callout arearefs="co-fence-kdump-send-count">
+          <para>
+            Utilisez <literal>--count</literal> (ou <literal>-c</literal>) pour spécifier le nombre de messages à envoyer. Nous recommandons d'envoyer plusieurs messages au cas où le premier échouerait.
+          </para>
+        </callout>
+        <callout arearefs="co-fence-kdump-send-interval">
+          <para>
+            Utilisez <literal>--interval</literal> (ou <literal>-i</literal>) pour spécifier l'intervalle entre les messages. La valeur par défaut est <literal>10</literal> secondes.
+          </para>
+       </callout>
+       <callout arearefs="co-fence-kdump-send-port">
+          <para>
+            Utilisez <literal>--port</literal> (ou <literal>-p</literal>) pour spécifier le port de la passerelle de périmètre de sécurité pour les messages <literal>kdump</literal>.
+          </para>
+        </callout>
+        <callout arearefs="co-fence-kdump-send-nodes">
+          <para>
+            Remplacez <replaceable>NODE-LIST</replaceable> par une liste, séparée par des espaces, de tous les nœuds du cluster.
+          </para>
+        </callout>
+      </calloutlist>
+    </step>
+    <step>
+      <para>
+        Copiez le fichier <systemitem>kdump</systemitem><filename>/etc/sysconfig/kdump</filename> sur le reste des nœuds :
+      </para>
+<screen>&prompt.user;<command>sudo crm cluster copy /etc/sysconfig/kdump</command></screen>
+    </step>
+    <step>
+      <para>
+        Régénérez le <systemitem>kdump</systemitem> <filename>initrd</filename> sur tous les nœuds :
+      </para>
+<screen>&prompt.user;<command>sudo crm cluster run "sudo mkdumprd"</command></screen>
+    </step>
+  </procedure>
+</topic>

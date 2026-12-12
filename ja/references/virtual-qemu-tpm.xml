@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+<!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to https://github.com/SUSE/doc-sle/blob/main/xml/vt_qemu_tpm.xml -->
+<topic xml:id="virtual-qemu-tpm"
+ role="reference" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+ <info>
+  <title>ソフトウェア TPM エミュレーター</title>
+  <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+  <abstract>
+   <para>
+    Trusted Platform Module (TPM) は、暗号鍵を使用してハードウェアを保護する暗号プロセッサです。TPM を使用してセキュリティ機能を開発する開発者にとって、ソフトウェア TPM エミュレーターは便利なソリューションです。ハードウェア TPM デバイスと比較して、エミュレーターにはアクセスできるゲストの数に制限がありません。また、TPM バージョン 1.2 と 2.0 を簡単に切り替えることができます。&qemu; は、<package>swtpm</package> パッケージに含まれるソフトウェア TPM エミュレーターをサポートしています。
+   </para>
+   <para><emphasis>前提条件</emphasis></para>
+   <itemizedlist>
+    <listitem>
+     <para>
+      動作する &libvirt; 仮想化環境。インストールガイドを参照し、提供されている仮想化ソリューションのいずれかをインストールしてください。
+     </para>
+    </listitem>
+   </itemizedlist>
+  </abstract>
+ </info>
+ <section xml:id="tpm-installation">
+  <title>インストール</title>
+
+  <para>
+   ソフトウェア TPM エミュレーターを使用するには、<package>swtpm</package> パッケージをインストールします:
+  </para>
+
+  <screen>&prompt.sudo;<command>zypper install swtpm</command></screen>
+ </section>
+ <section xml:id="tpm-qemu">
+  <title><command>swtpm</command> と &qemu; の使用</title>
+
+  <para>
+   <command>swtpm</command> は、<literal>socket</literal>、<literal>chardev</literal>、<literal>cuse</literal> という 3 種類のインターフェースを提供します。この手順では、<emphasis>socket</emphasis> インターフェースに焦点を当てます。
+  </para>
+
+  <procedure>
+   <step>
+    <para>
+     TPM 状態を保存するために、VM ディレクトリ内に <filename>mytpm0</filename> ディレクトリを作成します&mdash;。たとえば、<filename>/var/lib/libvirt/qemu/mars</filename>:
+    </para>
+    <screen>&prompt.sudo;<command>mkdir /var/lib/libvirt/qemu/mars/mytpm0</command></screen>
+   </step>
+   <step>
+    <para>
+     <command>swtpm</command>を開始します。これにより、&qemu; が使用できるソケットファイルが作成されます&mdash;。たとえば、<filename>/var/lib/libvirt/qemu/mars</filename>:
+    </para>
+    <screen>&prompt.sudo;<command>swtpm socket
+   --tpmstate dir=/var/lib/libvirt/qemu/mars/mytpm0 \
+   --ctrl type=unixio,path=/var/lib/libvirt/qemu/mars/mytpm0/swtpm-sock \
+   --log level=20</command></screen>
+    <tip>
+     <title>TPM バージョン 2.0</title>
+     <para>
+      デフォルトでは、<command>swtpm</command> は TPM バージョン 1.2 エミュレーターを起動し、その状態を <filename>tpm-00.permall</filename> ディレクトリに保存します。TPM 2.0 インスタンスを作成するには、以下を実行します:
+     </para>
+     <screen>&prompt.sudo;<command>swtpm socket
+   --tpm2
+   --tpmstate dir=/var/lib/libvirt/qemu/mars/mytpm0 \
+   --ctrl type=unixio,path=/var/lib/libvirt/qemu/mars/mytpm0/swtpm-sock \
+   --log level=20</command></screen>
+      <para>
+       TPM 2.0 の状態は <filename>tpm2-00.permall</filename> ディレクトリに保存されます。
+      </para>
+     </tip>
+   </step>
+   <step>
+    <para>
+     &qemusystemarch; コマンドに以下のコマンドラインパラメーターを追加します:
+    </para>
+    <screen>&prompt.user;<command>qemu-system-x86_64 \
+ [...]
+ -chardev socket,id=chrtpm,path=/var/lib/libvirt/qemu/mars/mytpm0/swtpm-sock \
+ -tpmdev emulator,id=tpm0,chardev=chrtpm \
+ -device tpm-tis,tpmdev=tpm0</command></screen>
+   </step>
+   <step>
+    <para>
+     以下のコマンドを実行して、ゲストで TPM デバイスが利用可能であることを確認します:
+    </para>
+    <screen>&prompt.user;<command>tpm_version</command>
+
+TPM 1.2 Version Info:
+Chip Version:        1.2.18.158
+Spec Level:          2
+Errata Revision:     3
+TPM Vendor ID:       IBM
+TPM Version:         01010000
+Manufacturer Info:   49424d00</screen>
+   </step>
+   </procedure>
+  </section>
+  <section  os="sles;sles4sap" xml:id="tpm-libvirt">
+   <title><command>swtpm</command> と &libvirt; の使用</title>
+
+   <para>
+    swtpm を &libvirt; で使用するには、ゲストの XML 仕様に以下の TPM デバイスを追加します:
+   </para>
+
+   <screen>
+ &lt;devices&gt;
+  &lt;tpm model='tpm-tis'&gt;
+   &lt;backend type='emulator' version='2.0'/&gt;
+  &lt;/tpm&gt;
+ &lt;/devices&gt;
+  </screen>
+
+   <para>
+    &libvirt; は、ゲスト用の swtpm を自動的に起動します。手動で事前に起動する必要はありません。対応する <filename>permall</filename> ファイルが <filename>/var/lib/libvirt/swtpm/<replaceable>VM_UUID</replaceable></filename> に作成されます。
+   </para>
+  </section>
+  <section xml:id="tpm-ovmf">
+   <title>OVMF ファームウェアによる TPM 測定</title>
+
+   <para>
+    ゲストが Open Virtual Machine Firmware (OVMF) を使用する場合、TPM でコンポーネントを測定します。イベントログは <filename>/sys/kernel/security/tpm0/binary_bios_measurements</filename> にあります。
+   </para>
+  </section>
+  <section xml:id="qemu-tpm-more-info">
+   <title>詳細情報</title>
+
+   <itemizedlist>
+    <listitem>
+     <para>
+      Wikipedia の <link xlink:href="https://en.wikipedia.org/wiki/Trusted_Platform_Module"></link> のページでは、TPM について詳しく説明されています。
+     </para>
+    </listitem>
+    <listitem>
+     <para>
+      &productname; での特定の仮想化環境の設定については、<link os="sles" xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SLES-virtualization/index.html#virt-components-installation-patterns">Installation of virtualization components</link><link os="sles4ap" xlink:href="https://documentation.suse.com/sles-sap/&productnumber;/html/SAP-virtualization/index.html#virt-components-installation-patterns">Installation of virtualization components</link><link os="sles4nvidia" xlink:href="https://documentation.suse.com/sles-nvidia/&productnumber;/html/NVIDIA-virtualization/index.html#virt-components-installation-patterns">Installation of virtualization components</link> で説明されています。
+     </para>
+    </listitem>
+    <listitem>
+     <para>
+      <package>swtpm</package> の使用に関する詳細は、そのマニュアルページ（<command>man 8 swtpm</command>）に記載されています。
+     </para>
+    </listitem>
+    <listitem>
+     <para>
+      TPM の詳細な &libvirt; 仕様は、<link xlink:href="https://libvirt.org/formatdomain.html#elementsTpm"></link> にあります。
+     </para>
+    </listitem>
+    <listitem os="sles;sles4sap">
+     <para>
+      OVMF を使用して UEFI ファームウェアを有効にする方法の説明は、<link os="sles" xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SLES-virtualization-libvirt/index.html#cha-kvm-inst-virtman-advanced-uefi">Advanced UEFI configuration</link><link os="sles4sap" xlink:href="https://documentation.suse.com/sles-sap/&productnumber;/html/SAP-virtualization-libvirt/index.html#cha-kvm-inst-virtman-advanced-uefi">Advanced UEFI configuration</link> で確認できます。
+     </para>
+    </listitem>
+   </itemizedlist>
+  </section>
+ </topic>

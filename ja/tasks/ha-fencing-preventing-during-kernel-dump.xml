@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_fencing.xml -->
+
+<topic xml:id="ha-fencing-preventing-during-kernel-dump"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>カーネルダンプ中のノードフェンシングの防止</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        ノードに<systemitem>kdump</systemitem>が設定されている場合は、この手順を使用します。そうでない場合は、この手順をスキップできます。
+      </para>
+    </abstract>
+  </info>
+
+  <xi:include href="../snippets/ha-fence-kdump.xml"/>
+  <itemizedlist>
+    <title>前提条件</title>
+    <listitem>
+      <para>
+        クラスターは物理ノードフェンシングデバイスを使用します。
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        フェンシングデバイスのクラスターリソースはすでに設定されています。
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        <systemitem>kdump</systemitem>はすべてのノードにインストールされ、設定されています。
+      </para>
+    </listitem>
+  </itemizedlist>
+  <para>
+    この手順は、クラスタ内の1つのノードに対してのみ実行します。
+  </para>
+  <procedure>
+    <step>
+      <para>
+        &rootuser;ユーザまたは<command>sudo</command>特権を持つユーザとしてログインします。
+      </para>
+    </step>
+    <step>
+      <para>
+        クラスター内のすべてのノードをチェックできる<literal>fence_kdump</literal>リソースを作成します。次に例を示します。
+      </para>
+<screen>&prompt.user;<command>sudo crm configure primitive <replaceable>RESOURCE-NAME</replaceable> fence_kdump \
+  params pcmk_host_list="<replaceable>NODE-LIST</replaceable>" timeout=<replaceable>INTEGER</replaceable></command></screen>
+      <para>
+        このリソースは、指定されたすべてのノード上の<systemitem>pacemaker-fenced</systemitem>デーモンに登録されます。このリソースのクローンを作成する必要はありません。
+      </para>
+      <para>
+        詳細については、<command>crm ra info fence_kdump</command>コマンドを実行してください。
+      </para>
+      <example xml:id="ha-fencing-preventing-during-kernel-dump-primitives">
+        <title>2ノード用の<literal>fence_kdump</literal>リソース</title>
+        <para>
+          この例では、<systemitem>&node1;</systemitem>と<systemitem>&node2;</systemitem>の2つのノードに対する基本的なリソース設定を示します。
+        </para>
+<screen>&prompt.user;<command>sudo crm configure primitive check-kdump fence_kdump \
+  params pcmk_host_list="&node1;,&node2;"</command><co xml:id="co-ha-fence-kdump-nodename"/> <command>timeout=60</command><co xml:id="co-ha-fence-kdump-timeout"/></screen>
+        <calloutlist>
+          <callout arearefs="co-ha-fence-kdump-nodename">
+            <para>
+              クラスターノードのコンマ区切りリスト。ノードをフェンシングする必要がある場合、このリソースはそのノード上の<systemitem>fence_kdump_send</systemitem>からのメッセージをリスンします。メッセージを受信した場合、そのノードはフェンシングされたとみなされます。メッセージを受信しなかった場合、物理フェンシングデバイスがそのノードをフェンシングする必要があります。
+            </para>
+          </callout>
+          <callout arearefs="co-ha-fence-kdump-timeout">
+            <para>
+              ノードからのメッセージを待つ時間。デフォルトは<literal>60</literal>秒です。
+            </para>
+          </callout>
+        </calloutlist>
+      </example>
+    </step>
+    <step>
+      <para>
+        すべてのノードで<literal>fence_kdump</literal>リソースが表示されることを確認します。
+      </para>
+<screen>&prompt.user;<command>sudo crm cluster run "sudo stonith_admin -L"</command></screen>
+      <para>
+        次のような出力が表示されます。
+      </para>
+<screen>INFO: [alice]
+check-kdump
+fence-rsa-bob
+2 fence devices found
+
+INFO: [bob]
+check-kdump
+fence-rsa-alice
+2 fence devices found
+</screen>
+    </step>
+    <step>
+      <para>
+        フェンシングデバイスの順序を指定します。これは、物理フェンシングデバイスを呼び出すかどうかを決定する<emphasis>前に</emphasis>、<systemitem>kdump</systemitem>が進行中かどうかを確認するようクラスターに指示します。1つのコマンドにすべてのノードを含めます。
+      </para>
+<screen>&prompt.user;<command>sudo crm configure fencing_topology \
+  <replaceable>NODE-NAME</replaceable>: <replaceable>KDUMP-RESOURCE</replaceable> <replaceable>FENCING-RESOURCE</replaceable> \
+  <replaceable>NODE-NAME</replaceable>: <replaceable>KDUMP-RESOURCE</replaceable> <replaceable>FENCING-RESOURCE</replaceable> \
+  [...]</command></screen>
+      <para>
+        詳細については、<command>crm configure help fencing_topology</command>コマンドを実行してください。
+      </para>
+      <example xml:id="ha-fencing-preventing-during-kernel-dump-topology">
+        <title>2ノードのフェンシングトポロジ</title>
+        <para>
+          この例は、<systemitem>&node1;</systemitem>および<systemitem>&node2;</systemitem>という2つのノードのフェンシングデバイスの順序を示しています。
+        </para>
+<screen>&prompt.user;<command>sudo crm configure fencing_topology \
+  &node1;: check-kdump fence-rsa-&node1; \
+  &node2;: check-kdump fence-rsa-&node2;</command></screen>
+        <para>
+          両方のノードに<systemitem>kdump</systemitem>と物理&ibm; RSAデバイスが設定されています。<systemitem>&node1;</systemitem>をフェンシングする必要がある場合、クラスターは最初にリソース<literal>check-kdump</literal>を呼び出して、<systemitem>&node1;</systemitem>が<systemitem>kdump</systemitem>を実行しているかどうかを確認します。そうでない場合、クラスターはリソース<literal>fence-rsa-&node1;</literal>を呼び出して<systemitem>&node1;</systemitem>をフェンシングします。
+        </para>
+      </example>
+    </step>
+    <step>
+      <para>
+        フェンシングアクションが完了する時間を確保するために、フェンシングタイムアウトを増やす必要がある場合があります。
+      </para>
+<screen>&prompt.user;<command>sudo crm configure property fencing-timeout=<replaceable>INTEGER</replaceable></command></screen>
+      <para>
+        適切な値は、特定のセットアップとインフラストラクチャによって異なります。
+      </para>
+    </step>
+    <step>
+      <para>
+        すべてのノードで<literal>kdump</literal>メッセージ用のファイアウォールポートを開きます。
+      </para>
+<screen>&prompt.user;<command>sudo crm cluster run "sudo firewall-cmd --add-port=7410/udp --permanent"</command>
+&prompt.user;<command>sudo crm cluster run "sudo firewall-cmd --reload"</command></screen>
+    </step>
+    <step>
+      <para>
+        <systemitem>kdump</systemitem>プロセスが完了したときにすべてのノードにメッセージを送信するように<systemitem>fence_kdump_send</systemitem>を設定します。<filename>/etc/sysconfig/kdump</filename>ファイルで、<literal>KDUMP_POSTSCRIPT</literal>行を編集します。
+      </para>
+<screen>KDUMP_POSTSCRIPT="/usr/lib/fence_kdump_send -c 5<co xml:id="co-fence-kdump-send-count"/> -i 10<co xml:id="co-fence-kdump-send-interval"/> -p 7410<co xml:id="co-fence-kdump-send-port"/> <replaceable>NODE-LIST</replaceable>"<co xml:id="co-fence-kdump-send-nodes"/></screen>
+      <calloutlist>
+        <callout arearefs="co-fence-kdump-send-count">
+          <para>
+            <literal>--count</literal>（または<literal>-c</literal>）を使用して、送信するメッセージ数を指定します。最初のメッセージの送信に失敗した場合に備えて、複数のメッセージを送信することをお勧めします。
+          </para>
+        </callout>
+        <callout arearefs="co-fence-kdump-send-interval">
+          <para>
+            <literal>--interval</literal>（または<literal>-i</literal>）を使用して、メッセージ間の間隔を指定します。デフォルトは<literal>10</literal>秒です。
+          </para>
+       </callout>
+       <callout arearefs="co-fence-kdump-send-port">
+          <para>
+            <literal>--port</literal>（または<literal>-p</literal>）を使用して、<literal>kdump</literal>メッセージ用のファイアウォールポートを指定します。
+          </para>
+        </callout>
+        <callout arearefs="co-fence-kdump-send-nodes">
+          <para>
+            <replaceable>NODE-LIST</replaceable>を、すべてのクラスターノードのスペース区切りのリストに置き換えます。
+          </para>
+        </callout>
+      </calloutlist>
+    </step>
+    <step>
+      <para>
+        <systemitem>kdump</systemitem><filename>/etc/sysconfig/kdump</filename>ファイルを残りのノードにコピーします。
+      </para>
+<screen>&prompt.user;<command>sudo crm cluster copy /etc/sysconfig/kdump</command></screen>
+    </step>
+    <step>
+      <para>
+        すべてのノードで<systemitem>kdump</systemitem> <filename>initrd</filename>を再生成します。
+      </para>
+<screen>&prompt.user;<command>sudo crm cluster run "sudo mkdumprd"</command></screen>
+    </step>
+  </procedure>
+</topic>

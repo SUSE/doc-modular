@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="selinux-troubleshooting"
+ role="concept" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>&selnx;のトラブルシューティング</title>
+    <!-- can be changed via merge in the assembly -->
+    <!--add author's email address-->
+    <meta name="maintainer" content="jsindelarova@suse.com" its:translate="no"/>
+  </info>
+    <para>
+    アプリケーションがその機能を実行するために必要な正当なアクションをセキュリティポリシーがブロックすると、&selnx;に関する問題が発生します。このトピックでは、これらの問題を解決するための体系的なワークフローを提供します。このプロセスには、&selnx;が原因であることを確認し、ログから証拠を収集し、根本的な問題を診断し、正しい解決策を実装することが含まれます。
+  </para>
+
+  <section xml:id="workflow-step1-triage">
+    <title>問題が&selnx;に関連していることを確認する</title>
+    <para>
+      最初の診断ステップは、予期しない動作の原因が&selnx;であるかどうかを判断することです。これは、システムを一時的に<emphasis role="bold">許容モード</emphasis>に設定することで行われます。このモードでは、アクセス拒否はログに記録されますが、実際には拒否されません。
+    </para>
+    <procedure>
+      <step>
+        <para>許容モードに切り替えます：</para>
+        <screen>&prompt.root;<command>setenforce 0</command></screen>
+      </step>
+      <step>
+        <para>以前に失敗したアクションを再試行します。</para>
+      </step>
+      <step>
+        <para>結果を分析します：</para>
+        <itemizedlist>
+          <listitem>
+            <para>アプリケーションが<emphasis role="bold">正常に動作した</emphasis>場合、問題は&selnx;ポリシーに関連していることが確認されます。次の手順に進みます。</para>
+          </listitem>
+          <listitem>
+            <para>アプリケーションが<emphasis role="bold">引き続き正常に動作しない</emphasis>場合、根本原因は&selnx;とは無関係である可能性が高く、通常のファイルのアクセス権、ファイアウォールのルール、アプリケーションの設定など、他の要因が関与している可能性があります。</para>
+          </listitem>
+        </itemizedlist>
+      </step>
+    </procedure>
+    <important>
+      <para>テストが完了したら、システムを強制モードに戻すことが重要です：</para>
+      <screen>&prompt.root;<command>setenforce 1</command></screen>
+    </important>
+  </section>
+
+  <section xml:id="workflow-step2-evidence">
+    <title>拒否を見つけるための証拠を収集する</title>
+    <para>
+        &selnx;が原因であることが確認されたら、次のステップは監査ログで特定の拒否メッセージを見つけることです。プライマリログファイルは<filename>/var/log/audit/audit.log</filename>にあります。<command>ausearch</command>ユーティリティを使用して、これらのログで最近のアクセスベクターキャッシュ（AVC）の拒否を検索します。
+    </para>
+<screen>&prompt.root;<command>ausearch -m avc -ts recent</command>
+ type=AVC msg=audit(1753703741.779:1779): avc:  denied  { getattr } for  pid=22212 comm="httpd-prefork" path="/srv/wwwcustom/vhosts/example.com/index.html" dev="vda3" ino=278 scontext=system_u:system_r:httpd_t:s0 tcontext=system_u:object_r:var_t:s0 tclass=file permissive=0
+</screen>
+    <para>
+        このログエントリには、ソースプロセスコンテキスト（<literal>scontext</literal>）、ターゲットオブジェクトのコンテキスト（<literal>tcontext</literal>）、および拒否された権限という重要な詳細が含まれています。ログファイルの解釈に関する詳細については、<xref linkend="selinux-logs"/>を参照してください。
+    </para>
+  </section>
+
+  <section xml:id="workflow-step3-diagnosis">
+    <title>拒否の原因を理解する</title>
+    <para>ログを確認したところ、拒否の原因は以下の一般的な問題のいずれかである可能性が高いです：</para>
+    <variablelist>
+      <varlistentry>
+        <term>不適切なファイルラベル</term>
+        <listitem>
+         <para>この拒否は通常、次のいずれかの場合に発生します。ファイルのラベルが現在の場所に対して正しくない場合、またはファイルが標準以外の場所にあり、ポリシーで適切なラベルを割り当てる必要がある場合です。</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>標準的ではないポートを使用しているサービス</term>
+        <listitem>
+          <para>サービスが&selnx;ポリシーで正しいポートタイプが割り当てられていないネットワークポートにバインドしようとすると、拒否が発生します。</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>ポリシー規則の欠落</term>
+        <listitem>
+          <para>システムの&selnx;ポリシーには、アプリケーションの動作に必要な特定の規則が欠落している可能性があります。これは、アプリケーションがディストリビューションにデフォルトで同梱されていない場合に発生します。この場合、結果として生じるAVC拒否は有効であり、ポリシーを拡張する必要があることを示しています。</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+
+  <section xml:id="workflow-step4-solution">
+    <title>適切な修正の適用</title>
+    <para>診断に基づいて、適切な解決策を適用してください。</para>
+    <variablelist>
+        <varlistentry>
+            <term>ファイルラベルが正しくない場合</term>
+            <listitem>
+              <para>解決策は、誤ったラベル付けの原因によって異なります。</para>
+              <itemizedlist>
+                <listitem>
+                 <para>
+                   <emphasis role="bold">ケース1：ファイルシステム内のファイルラベルが正しくありません。</emphasis>標準的な場所にあるファイルのラベルが間違っている場合（例えば、<command>-Z</command>フラグなしで<command>mv</command>または<command>cp</command>を使用した後に発生した場合など）、<command>restorecon</command>コマンドを使用してポリシーのデフォルトにリセットしてください。例えば、<filename>/srv/www/vhosts/example.com</filename>のコンテキストを復元するには、次のように実行します。
+                </para>
+                  <screen>&prompt.root;<command>restorecon -Rv /srv/www/vhosts/example.com</command></screen>
+                </listitem>
+                <listitem>
+                 <para><emphasis role="bold">ケース2：カスタムパスを&selnx;に登録します。</emphasis>ファイルに対して標準的ではない場所を意図的に選択した場合（例えば、<filename>/srv/wwwcustom</filename>からWebコンテンツを提供する場合など）、<command>semanage fcontext</command>コマンドを使用して&selnx;ポリシーに新しい規則を追加する必要があります。次に、<command>restorecon</command>コマンドを使用して新しい規則を適用します。</para>
+<screen>
+&prompt.root;<command>semanage fcontext -a -t httpd_sys_content_t "/srv/wwwcustom(/.*)?"</command>
+&prompt.root;<command>restorecon -Rv /srv/wwwcustom</command>
+</screen>
+                  <para>カスタムファイルパスの追加に関する詳細については、<xref linkend="modify-context-type"/>を参照してください。</para>
+                </listitem>
+              </itemizedlist>
+            </listitem>
+        </varlistentry>
+        <varlistentry>
+            <term>非標準ポートの場合</term>
+            <listitem>
+              <para>
+                <command>semanage port</command>コマンドを使用して、正しいタイプでカスタムポートをポリシーに追加します。例:
+              </para>
+              <screen>&prompt.root;<command>semanage port -a -t ssh_port_t -p tcp 2222</command></screen>
+              <para>カスタムファイルパスの追加に関する詳細については、<xref linkend="selinux-modify-port"/>を参照してください。</para>
+            </listitem>
+        </varlistentry>
+        <varlistentry>
+            <term>ポリシー規則が欠落している場合</term>
+            <listitem>
+              <para>
+                ポリシー規則が欠落していることが問題である場合は、対応するモジュールがロードされ、有効になっていることを確認してください：
+              </para>
+              <screen>&prompt.root;<command>semanage module -l | less</command></screen>
+              <para>
+                その場合、またはワークロードが高度にカスタマイズされていて対応するモジュールがない場合は、<xref linkend="selinux-creating-custom-module"/>で説明されているように、独自の規則を含むカスタムポリシーモジュールを作成して追加することを検討できます。
+              </para>
+              <para>
+                カスタムモジュールに取り組んでいる間、ワークロードのブロックを解除するには、<xref linkend="selinux-permissive-domains"/>で説明されているように、アクセスをブロックしているドメインを<literal>permissive</literal>モードに設定できます。
+              </para>
+            </listitem>
+        </varlistentry>
+    </variablelist>
+  </section>
+
+  <section xml:id="workflow-advanced">
+    <title>高度なシナリオと復旧</title>
+    <section xml:id="ts-dontaudit">
+        <title>欠落しているログエントリの処理</title>
+        <para>アプリケーションの実行に失敗しても拒否がログに記録されない場合は、<literal>dontaudit</literal>ルールによってログへの記録が抑制されている可能性があります。これらのルールを一時的に無効にして、すべての拒否を表示できるようにすることができます。</para>
+        <procedure>
+          <step><para>すべての<literal>dontaudit</literal>ルールを無効にします：</para>
+            <screen>&prompt.root;<command>semodule -DB</command></screen>
+          </step>
+          <step><para>失敗したアクションを再試行して、拒否ログを生成します。</para></step>
+          <step><para>ルールを再度有効にして、通常のログ記録動作を復元します：</para>
+            <screen>&prompt.root;<command>semanage -B</command></screen>
+          </step>
+        </procedure>
+    </section>
+    <section xml:id="ts-boot-recovery">
+        <title>&selnx;に関連する起動障害からの復旧</title>
+        <para>&selnx;ポリシーまたはラベル付けの問題によりシステムが起動できない場合、主な目的はシェルへのアクセスを回復して問題を診断および修正することです。これは、システムを<literal>permissive</literal>モードで起動することで実現できます。</para>
+        <orderedlist>
+          <listitem><para>マシンを再起動し、起動シーケンスを中断してGRUBメニューにアクセスします。</para></listitem>
+          <listitem><para>目的のカーネルを選択し、<keycap>e</keycap>を押して起動パラメータを編集します。</para></listitem>
+          <listitem><para>キーワード<literal>linux</literal>で始まる行を見つけます。</para></listitem>
+          <listitem><para>この行の末尾にパラメータ<literal>enforcing=0</literal>を追加します。これにより、このセッションに限り、カーネルに<literal>permissive</literal>モードで起動するよう指示します。</para></listitem>
+          <listitem><para>起動を続行するには、<keycombo><keycap>Ctrl</keycap><keycap>X</keycap></keycombo>または<keycap>F10</keycap>を押します。</para></listitem>
+          <listitem><para>システムが正常に起動したら、ログインし、本章で説明されている標準的なトラブルシューティングツールを使用して、拒否を特定し、適切な修正を適用します。</para></listitem>
+        </orderedlist>
+        <note>
+            <title>起動時の広範なラベル付けの問題の修正</title>
+            <para>システム全体でファイルラベルが正しくないことが原因で起動に失敗する特定のケースでは、完全な再ラベル付けをスケジュールするのが最も効果的な解決策です。上記の手順で<literal>permissive</literal>モードで起動した後、再起動する前に次のコマンドを実行します：</para>
+            <screen>&prompt.root;<command>touch /etc/selinux/.autorelabel</command>
+&prompt.root;<command>reboot</command></screen>
+            <para>システムが再起動し、ファイルシステムの包括的な再ラベル付けが開始されます。</para>
+        </note>
+    </section>
+  </section>
+</topic>

@@ -1,0 +1,535 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-dhcp-isc"
+ role="task" xml:lang="fr-fr"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Configuration d'un serveur DHCP avec DHCP ISC</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Cette section explique comment configurer le serveur DHCP ISC afin de fournir les informations de configuration réseau et de démarrage PXE. DHCP ISC reste entièrement pris en charge sur &productname; 15 (par exemple, SP7). Sur &productname; &productnumber;, le paquet <package>dhcp-server</package> n'est pas pris en charge et n'est disponible que via le dépôt PackageHub/Backports-16.0, et non via les dépôts de modules standard. DHCP ISC utilise la mise en correspondance des classes et des sous-classes pour prendre en charge les scénarios de démarrage PXE et HTTP dans différentes architectures de clients.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-dhcp-isc-intro">
+    <title>Prise en charge par DHCP ISC des environnements de démarrage PXE et HTTP</title>
+    <para>
+      DHCP ISC est le serveur DHCP traditionnel qui fournit les informations sur la configuration réseau et le fichier de démarrage aux clients PXE à l'aide d'un système de classes et de sous-classes. Bien qu'ISC ait annoncé la fin du service de ce serveur en 2022, il reste largement utilisé dans les déploiements existants et prend en charge les scénarios de démarrage PXE et HTTP avec identification de la classe du fournisseur.
+    </para>
+    <important>
+      <title>Statut de fin de vie de DHCP ISC</title>
+      <para>
+        DHCP ISC a été déclaré en fin de vie par ISC en 2022. Pour les nouveaux déploiements, envisagez d'utiliser &kea; ou dnsmasq à la place. Cette configuration est fournie pour assurer la compatibilité avec les installations DHCP ISC existantes.
+      </para>
+    </important>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-isc-reqs">
+    <title>Exigences pour la configuration des services DHCP ISC</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          Paquets DHCP ISC installés : <package>dhcp-server</package>. Sur &productname; &productnumber;, ce paquet nécessite le dépôt PackageHub/Backports-16.0, car il ne fait pas partie des dépôts de modules standard.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Fichiers de démarrage de l'environnement PXE correctement organisés sous <filename>/srv/tftpboot</filename>.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Interface réseau configurée pour le service DHCP.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Privilèges administratifs pour configurer les services DHCP.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-isc-dhcpv4">
+    <title>Configuration du serveur DHCPv4 ISC</title>
+    <para>
+      La configuration DHCPv4 ISC utilise des déclarations de classes et de sous-classes pour mettre en correspondance les types de clients PXE et HTTP et fournir des fichiers de démarrage appropriés pour différentes architectures.
+    </para>
+    <procedure xml:id="proc-configure-isc-dhcpv4">
+      <title>Configuration du serveur DHCPv4 Kea</title>
+      <step>
+        <para>
+          Configurez le serveur DHCPv4 ISC :
+        </para>
+<screen>&prompt.sudo;<command>cat > /etc/dhcpd.conf &lt;&lt; 'EOF'</command>
+# /etc/dhcpd.conf
+#
+# Sample configuration file for ISC dhcpd
+#
+# *** PLEASE CONFIGURE IT FIRST ***
+#
+# Don't forget to set the DHCPD_INTERFACE in the
+# /etc/sysconfig/dhcpd file.
+#
+
+# if you want to use dynamical DNS updates, you should first read
+# read /usr/share/doc/packages/dhcp-server/DDNS-howto.txt
+#
+ddns-updates off;
+
+# Use this to enable / disable dynamic dns updates globally.
+ddns-update-style none;
+
+# default lease time
+default-lease-time              3600;
+max-lease-time                  7200;
+
+##
+## PXE / HTTP boot option declarations
+##
+class "pxeclients" {
+        # PXEClient:Arch:00000:UNDI:002001
+        match substring (option vendor-class-identifier, 0, 20);
+}
+class "httpclients" {
+        # HTTPClient:Arch:00016:UNDI:003001
+        match substring (option vendor-class-identifier, 0, 21);
+}
+
+##
+## PXE / HTTP boot subclass request matches
+##
+subclass "pxeclients"   "PXEClient:Arch:00000" {
+        next-server     192.168.1.200;
+        filename        "/boot/grub2/i386-pc/core.0";
+}
+subclass "pxeclients"   "PXEClient:Arch:00007" {
+        next-server     192.168.1.200;
+        filename        "/boot/grub2/x86_64-efi/bootx64.efi";
+}
+subclass "pxeclients"   "PXEClient:Arch:0000e" {
+        next-server     192.168.1.200;
+        filename        "/boot/grub2/powerpc-ieee1275/core.elf";
+}<phrase os="sles">
+subclass "pxeclients"   "PXEClient:Arch:00011" {
+        next-server     192.168.1.200;
+        filename        "/boot/grub2/arm64-efi/bootaa64.efi";
+}</phrase>
+
+subclass "httpclients"  "HTTPClient:Arch:00016" {
+        option vendor-class-identifier "HTTPClient";
+        filename        "http://192.168.1.200/boot/grub2/x86_64-efi/bootx64.efi";
+}<phrase os="sles">
+subclass "httpclients"  "HTTPClient:Arch:00019" {
+        option vendor-class-identifier "HTTPClient";
+        filename        "http://192.168.1.200/boot/grub2/arm64-efi/bootaa64.efi";
+}</phrase>
+
+##
+## Subnet declaration for the pxe network
+##
+subnet 192.168.1.0 netmask 255.255.255.0 {
+        authoritative;
+
+        range  dynamic-bootp            192.168.1.100 192.168.1.199;
+
+        option subnet-mask              255.255.255.0;
+
+        option routers                  192.168.1.1;
+        option ntp-servers              192.168.1.1;
+        option domain-name-servers      192.168.1.200;
+        option domain-name              "example.net";
+        option domain-search            "example.net";
+}
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          Configurez l'interface DHCP dans sysconfig :
+        </para>
+<screen>&prompt.sudo;<command>echo 'DHCPD_INTERFACE="eno1"' > /etc/sysconfig/dhcpd</command></screen>
+      </step>
+      <step>
+        <para>
+          Testez la configuration DHCPv4 :
+        </para>
+<screen>&prompt.sudo;<command>dhcpd -t -cf /etc/dhcpd.conf</command></screen>
+      </step>
+      <step>
+        <para>
+          Activez et démarrez le service DHCPv4 ISC :
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable --now dhcpd</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-isc-dhcpv6">
+    <title>Configuration du serveur DHCPv6 ISC</title>
+    <para>
+      La configuration DHCPv6 ISC assure l'assignation d'adresses IPv6 et la fourniture des informations sur le fichier de démarrage à l'aide de la mise en correspondance de la classe de fournisseur avec la gestion adéquate des options DHCPv6.
+    </para>
+    <procedure xml:id="proc-configure-isc-dhcpv6">
+      <title>Configuration du serveur DHCPv6 ISC</title>
+      <step>
+        <para>
+          Configurez le serveur DHCPv6 ISC :
+        </para>
+<screen>&prompt.sudo;<command>cat > /etc/dhcpd6.conf &lt;&lt; 'EOF'</command>
+# /etc/dhcpd6.conf
+#
+# Sample DHCPv6 configuration file for ISC dhcpd
+#
+# *** PLEASE CONFIGURE IT FIRST ***
+#
+# Don't forget to set the DHCPD6_INTERFACE in the
+# /etc/sysconfig/dhcpd file.
+#
+
+# if you want to use dynamical DNS updates, you should first
+# read /usr/share/doc/packages/dhcp-server/DDNS-howto.txt
+ddns-updates off;
+
+# Use this to enable / disable dynamic dns updates globally.
+ddns-update-style none;
+
+# IPv6 address valid lifetime
+#  (at the end the address is no longer usable by the client)
+#  (set to 30 days, the usual IPv6 default)
+default-lease-time 7200;
+
+# IPv6 address preferred lifetime
+#  (at the end the address is deprecated, i.e., the client should use
+#   other addresses for new connections)
+#  (set to 7 days, the	usual IPv6 default)
+preferred-lifetime 3600;
+
+##
+## PXE / HTTP boot option declarations
+##
+
+# The dhcp6 option 16 is in fact an:
+#   { uint32 enterprise-number, array of { uint16 len, string tag} vendor-class-data }
+# this declaration is using the whole option data as string for substring match:
+option dhcp6.vendor-class-as-string code 16 = string;
+
+# this declaration is using the enterprise-number with 1st tag length and string:
+option dhcp6.vendor-class-en-len-tag code 16 = {integer 32, integer 16, string};
+
+class "pxeclients" {
+        # PXEClient:Arch:00000:UNDI:002001
+        # note: +6 to skip the enterprise-number+len until the PXEClient string
+        match substring (option dhcp6.vendor-class-as-string, 6, 20);
+}
+class "httpclients" {
+        # HTTPClient:Arch:00016:UNDI:003001
+        # note: +6 to skip the enterprise-number+len until the HTTPClient string
+        match substring (option dhcp6.vendor-class-as-string, 6, 21);
+}
+
+##
+## PXE / HTTP boot subclass request matches
+##
+subclass "pxeclients"   "PXEClient:Arch:00000" {
+        option dhcp6.bootfile-url "tftp://[2001:db8:0:1::200]/boot/grub2/i386-pc/core.0";
+}
+subclass "pxeclients"   "PXEClient:Arch:00007" {
+        option dhcp6.bootfile-url "tftp://[2001:db8:0:1::200]/boot/grub2/x86_64-efi/bootx64.efi";
+}
+subclass "pxeclients"   "PXEClient:Arch:0000e" {
+        option dhcp6.bootfile-url "tftp://[2001:db8:0:1::200]/boot/grub2/powerpc-ieee1275/core.elf";
+}<phrase os="sles">
+subclass "pxeclients"   "PXEClient:Arch:00011" {
+        option dhcp6.bootfile-url "tftp://[2001:db8:0:1::200]/boot/grub2/arm64-efi/bootaa64.efi";
+}</phrase>
+
+subclass "httpclients"  "HTTPClient:Arch:00016" {
+        option dhcp6.vendor-class-en-len-tag 343 10 "HTTPClient";
+        option dhcp6.bootfile-url "http://[2001:db8:0:1::200]/boot/grub2/x86_64-efi/bootx64.efi";
+}<phrase os="sles">
+subclass "httpclients"  "HTTPClient:Arch:00019" {
+        option dhcp6.vendor-class-en-len-tag 343 10 "HTTPClient";
+        option dhcp6.bootfile-url "http://[2001:db8:0:1::200]/boot/grub2/arm64-efi/bootaa64.efi";
+}</phrase>
+
+##
+## Subnet declaration for the pxe network
+##
+subnet6 2001:db8:0:1::/64 {
+       authoritative;
+
+       range6  2001:db8:0:1:d:: 2001:db8:0:1:d::ffff;
+
+       option dhcp6.sntp-servers       2001:db8:0:1::1;
+       option dhcp6.name-servers       2001:db8:0:1::200;
+       option dhcp6.domain-search      "example.net";
+}
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          Configurez l'interface DHCPv6 dans sysconfig :
+        </para>
+<screen>&prompt.sudo;<command>echo 'DHCPD6_INTERFACE="eno1"' >> /etc/sysconfig/dhcpd</command></screen>
+      </step>
+      <step>
+        <para>
+          Testez la configuration DHCPv6 :
+        </para>
+<screen>&prompt.sudo;<command>dhcpd -6 -t -cf /etc/dhcpd6.conf</command></screen>
+      </step>
+      <step>
+        <para>
+          Activez et démarrez le service DHCPv6 ISC :
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable --now dhcpd6</command></screen>
+      </step>
+    </procedure>
+    <note>
+      <title>Les chemins des fichiers de démarrage nécessitent l'étape optionnelle Secure Boot</title>
+      <para os="sles">
+        Les chemins d'accès aux fichiers de démarrage <filename>bootx64.efi</filename> et <filename>bootaa64.efi</filename> utilisés ci-dessus (dans la configuration DHCPv4 et DHCPv6) sont les fichiers signés issus de l'étape optionnelle de démarrage sécurisé (Secure Boot) dans <xref linkend="sles-pxe-server-netboot-directories-uefi-secure-boot-core-efi-fallback"/>. Si vous n'avez pas effectué cette étape, remplacez-les par <filename>core.efi</filename> (toujours sous le répertoire <filename>x86_64-efi</filename>/<filename>arm64-efi</filename> respectif), ce qui fonctionne tant que &uefisecboot; est désactivé sur le client.
+      </para>
+      <para os="sles4sap">
+        Le chemin d'accès au fichier de démarrage <filename>bootx64.efi</filename> utilisé ci-dessus (dans la configuration DHCPv4 et DHCPv6) est le fichier signé issu de l'étape optionnelle de démarrage sécurisé (Secure Boot) dans <xref linkend="sles-pxe-server-netboot-directories-uefi-secure-boot-core-efi-fallback"/>. Si vous n'avez pas effectué cette étape, remplacez-le par <filename>core.efi</filename> (toujours sous le répertoire <filename>x86_64-efi</filename>), ce qui fonctionne tant que &uefisecboot; est désactivé sur le client.
+      </para>
+    </note>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-isc-verify">
+    <title>Vérification de la configuration DHCP ISC</title>
+    <para>
+      Testez la fonctionnalité du serveur DHCP ISC pour vous assurer que la configuration réseau est correcte et que le fichier de démarrage adéquat est distribué aux clients PXE.
+    </para>
+    <procedure xml:id="proc-verify-dhcp-isc">
+      <title>Test des serveurs DHCP ISC</title>
+      <step>
+        <para>
+          Vérifiez le statut du service DHCPv4 ISC :
+        </para>
+<screen>&prompt.user;<command>systemctl status dhcpd</command></screen>
+      </step>
+      <step>
+        <para>
+          Vérifiez le statut du service DHCPv6 ISC :
+        </para>
+<screen>&prompt.user;<command>systemctl status dhcpd6</command></screen>
+      </step>
+      <step>
+        <para>
+          Vérifiez la liaison de port DHCP :
+        </para>
+<screen>&prompt.user;<command>ss -ulnp | grep -E ":67|:547"</command></screen>
+      </step>
+      <step>
+        <para>
+          Surveillez les journaux DHCP :
+        </para>
+<screen>&prompt.user;<command>journalctl -u dhcpd -f</command></screen>
+      </step>
+      <step>
+        <para>
+          Vérifiez les baux DHCP actifs :
+        </para>
+<screen>&prompt.user;<command>cat /var/lib/dhcp/dhcpd.leases</command></screen>
+      </step>
+      <step>
+        <para>
+          Surveillez l'activité DHCPv6 :
+        </para>
+<screen>&prompt.user;<command>journalctl -u dhcpd6 -f</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-isc-troubleshooting">
+    <title>Dépannage de la configuration DHCP ISC</title>
+    <para>
+      Cette section décrit les problèmes courants lors de la configuration des serveurs DHCP ISC pour les environnements de démarrage PXE.
+    </para>
+    <section xml:id="sles-pxe-server-dhcp-isc-troubleshoot-config">
+      <title>Problèmes de configuration et de service DHCP ISC</title>
+      <para>
+        Les services DHCP ISC peuvent ne pas démarrer en raison d'erreurs de syntaxe de la configuration ou de problèmes de liaison d'interface.
+      </para>
+      <procedure xml:id="proc-debug-isc-config">
+        <title>Résolution des problèmes de configuration DHCP ISC</title>
+        <step>
+          <para>
+            Testez la syntaxe de la configuration DHCPv4 :
+          </para>
+<screen>&prompt.sudo;<command>dhcpd -t -cf /etc/dhcpd.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Testez la syntaxe de la configuration DHCPv6 :
+          </para>
+<screen>&prompt.sudo;<command>dhcpd -6 -t -cf /etc/dhcpd6.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez la configuration de l'interface :
+          </para>
+<screen>&prompt.user;<command>cat /etc/sysconfig/dhcpd</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez le statut de l'interface réseau :
+          </para>
+<screen>&prompt.user;<command>ip addr show eno1</command></screen>
+        </step>
+        <step>
+          <para>
+            Recherchez les éventuels conflits de ports :
+          </para>
+<screen>&prompt.user;<command>ss -ulnp | grep :67</command></screen>
+        </step>
+        <step>
+          <para>
+            Affichez les journaux détaillés du service :
+          </para>
+<screen>&prompt.user;<command>journalctl -u dhcpd -xe</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-dhcp-isc-troubleshoot-leases">
+      <title>Problèmes liés aux assignations de baux DHCP</title>
+      <para>
+        Les clients peuvent ne pas recevoir d'adresses IP en raison de problèmes d'autorisation ou de configuration de sous-réseau.
+      </para>
+      <procedure xml:id="proc-debug-isc-leases">
+        <title>Diagnostic des problèmes liés aux baux DHCP ISC</title>
+        <step>
+          <para>
+            Vérifiez la configuration du sous-réseau et de la plage :
+          </para>
+<screen>&prompt.user;<command>grep -A 10 "subnet\|range" /etc/dhcpd.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez le paramètre faisant autorité :
+          </para>
+<screen>&prompt.user;<command>grep authoritative /etc/dhcpd.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Surveillez les assignations de baux en temps réel :
+          </para>
+<screen>&prompt.user;<command>tail -f /var/log/messages | grep dhcpd</command></screen>
+        </step>
+        <step>
+          <para>
+            Recherchez les éventuelles erreurs dans la base de données des baux :
+          </para>
+<screen>&prompt.user;<command>tail -20 /var/lib/dhcp/dhcpd.leases</command></screen>
+        </step>
+        <step>
+          <para>
+            Testez la réponse DHCP manuellement :
+          </para>
+<screen>&prompt.user;<command>dhcping -s 192.168.1.200 -h aa:bb:cc:dd:ee:ff</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-dhcp-isc-troubleshoot-classes">
+      <title>Problèmes de mise en correspondance des classes et sous-classes DHCP ISC</title>
+      <para>
+        Les clients PXE peuvent recevoir des adresses IP mais ne pas obtenir les fichiers de démarrage appropriés en raison de problèmes de configuration de la mise en correspondance des classes.
+      </para>
+      <procedure xml:id="proc-debug-isc-classes">
+        <title>Dépannage de la mise en correspondance des classes DHCP ISC</title>
+        <step>
+          <para>
+            Vérifiez les définitions de classe :
+          </para>
+<screen>&prompt.user;<command>grep -A 3 "class.*clients" /etc/dhcpd.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez les entrées de sous-classe :
+          </para>
+<screen>&prompt.user;<command>grep -A 5 "subclass" /etc/dhcpd.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Surveillez l'identification des classes de fournisseurs :
+          </para>
+<screen>&prompt.user;<command>tail -f /var/log/messages | grep -E "PXEClient|HTTPClient"</command></screen>
+        </step>
+        <step>
+          <para>
+            Testez l'accessibilité du fichier de démarrage :
+          </para>
+<screen>&prompt.user;<command>tftp 192.168.1.200 -c get /boot/grub2/x86_64-efi/bootx64.efi</command></screen>
+        </step>
+        <step>
+          <para>
+            Activez la journalisation détaillée :
+          </para>
+<screen>&prompt.sudo;<command>sed -i '1i\log-facility local7;' /etc/dhcpd.conf</command></screen>
+<screen>&prompt.sudo;<command>systemctl restart dhcpd</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-dhcp-isc-troubleshoot-ipv6">
+      <title>Problèmes liés à l'option de classe de fournisseur DHCPv6 ISC</title>
+      <para>
+        Les clients DHCP IPv6 présentent une gestion complexe de l'option de classe fournisseur qui peut nécessiter une configuration spécifique pour une prise en charge correcte du démarrage PXE.
+      </para>
+      <procedure xml:id="proc-debug-isc-ipv6">
+        <title>Résolution des problèmes DHCPv6 ISC</title>
+        <step>
+          <para>
+            Vérifiez les définitions des options DHCPv6 :
+          </para>
+<screen>&prompt.user;<command>grep -A 3 "option dhcp6" /etc/dhcpd6.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez l'analyse des chaînes de classes de fournisseurs :
+          </para>
+<screen>&prompt.user;<command>grep "substring.*6.*20\|21" /etc/dhcpd6.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez la correspondance de la classe de fournisseur DHCPv6 :
+          </para>
+<screen>&prompt.user;<command>journalctl -u dhcpd6 | grep -i vendor</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez le format de l'option bootfile-url IPv6 :
+          </para>
+<screen>&prompt.user;<command>grep "bootfile-url" /etc/dhcpd6.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez la dépendance des annonces de routeur :
+          </para>
+<screen>&prompt.user;<command>systemctl status radvd</command></screen>
+        </step>
+        <step>
+          <para>
+            Testez la connectivité IPv6 :
+          </para>
+<screen>&prompt.user;<command>ping6 2001:db8:0:1::200</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-isc-next-steps">
+    <title>Étapes suivantes</title>
+    <para>
+      DHCP ISC fournit désormais les informations sur la configuration réseau et le fichier de démarrage aux clients PXE à l'aide du système traditionnel de classes et de sous-classes. Bien que DHCP ISC soit en fin de service, cette configuration permet aux déploiements existants de continuer à fonctionner avec la prise en charge du démarrage PXE et HTTP sur plusieurs architectures client.
+    </para>
+  </section>
+</topic>

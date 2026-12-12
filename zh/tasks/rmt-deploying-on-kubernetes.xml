@@ -1,0 +1,278 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/rmt_install.xml -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="rmt-deploying-on-kubernetes"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>在 &kube; 群集上部署 &rmt;</title>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+       本节介绍如何在 &kube; 群集上部署 &rmt;。它使用 <productname>Helm</productname> 作为软件包管理器来与 &kube; 群集进行交互。有关使用 <productname>Helm</productname> 的详细信息，请参见 <link xlink:href="https://helm.sh/docs/intro/using_helm/"></link>。
+      </para>
+    </abstract>
+  </info>
+
+  <section xml:id="rmt-deploying-on-kubernetes-prerequisites">
+    <title>先决条件</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          正在运行的 &kube; 群集
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          配置为与群集交互的 <command>helm</command> 命令
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          用于 &rmt; 和 &mariadb; 持久卷的存储类。<xref linkend="rmt-deploying-on-kubernetes-values"/> 中的示例使用了 <literal>local-path</literal> 存储类，该类仅在 Rancher 工作负载中可用。在其他群集上，请安装 <literal>local-path</literal> 存储置备程序：
+        </para>
+<screen>&prompt.user;kubectl apply -f \
+https://raw.githubusercontent.com/rancher/local-path-provisioner/\
+v0.0.26/deploy/local-path-storage.yaml</screen>
+       <para>
+          或者，将 <literal>app.storage.class</literal> 和 <literal>db.storage.class</literal> 设置为群集中已存在的存储类。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+
+  <section xml:id="rmt-deploying-on-kubernetes-components">
+    <title>应用程序组件</title>
+    <para>
+      &rmt; 应用程序的每个组件都部署在各自的容器中。&rmt; 由以下组件组成：
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term>&rmt; 服务器</term>
+        <listitem>
+          <para>
+            &rmt; 应用程序服务器的容器化版本，能够通过 Helm 值传递其配置。数据存储在分配到 &kube; 群集的卷上。您需要根据所要镜像的代码仓库数量调整存储空间大小。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>&mariadb;</term>
+        <listitem>
+          <para>
+            &rmt; 的数据库后端。由于 &rmt; 会在启动时创建所需的数据库和表，因此无需执行安装后任务。如果未在 <filename>values.yaml</filename> 文件中指定口令，系统会自动生成口令。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>nginx</term>
+        <listitem>
+          <para>
+            为 &rmt; 路由配置的 Web 服务器。正确配置 Web 服务器后，您便可将 Ingress 流量（用于 &rmt;）直接定向到此 nginx 服务。您无需针对 &rmt; 的路径处理配置 Ingress，因为 nginx 会自动处理路径路由。
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+
+  <section xml:id="rmt-deploying-on-kubernetes-values">
+    <title><filename>values.yaml</filename> 文件</title>
+    <para>
+      &rmt; Chart 包含 <filename>values.yaml</filename> 文件，其中记录了所有参数并定义了它们的默认值。您可以通过提供自己的值文件来覆盖这些值，例如：
+    </para>
+<screen>&prompt.user;cat &lt;&lt; EOF &gt; rmt-config.yaml
+---
+app:
+  storage:
+    class: local-path<co xml:id="co-kubernetes-values-appstorage"/>
+  scc:
+    enabled: false
+    username: "UXXXXXXX"
+    password: "PASSXXXX"
+    products_enable:
+      - SLES/15.3/x86_64
+      - sle-module-python2/15.3/x86_64
+    products_disable:
+      - sle-module-legacy/15.3/x86_64
+      - sle-module-cap-tools/15.3/x86_64
+db:
+  storage:
+    class: local-path<co xml:id="co-kubernetes-values-dbstorage"/>
+ingress:
+  enabled: true
+  hosts:
+    - host: chart-example.local
+      paths:
+        - path: "/"
+          pathType: Prefix
+  tls:
+    - secretName: rmt-cert
+      hosts:
+        - chart-example.local
+EOF
+</screen>
+    <calloutlist>
+      <callout arearefs="co-kubernetes-values-appstorage co-kubernetes-values-dbstorage">
+        <para>
+          &rmt; 和 &mariadb; 持久卷的存储类。该存储类必须存在于群集中。有关详细信息，请访问 <xref linkend="rmt-deploying-on-kubernetes-prerequisites"/>。
+        </para>
+      </callout>
+    </calloutlist>
+    <para>
+      要安装 &rmt;，请运行以下命令：
+    </para>
+<screen>&prompt.user;helm install rmtsle oci://registry.suse.com/suse/rmt-helm -f rmt-config.yaml</screen>
+   <variablelist xml:id="rmt-deploying-on-kubernetes-required-values">
+            <title>必需的值</title>
+            <varlistentry>
+          <term><emphasis role="strong">键</emphasis>：app.scc.password</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">类型</emphasis>：字符串
+            </para>
+            <para>
+              <emphasis role="strong">默认值</emphasis>：<literal>nil</literal>
+            </para>
+            <para>
+              <emphasis role="strong">说明</emphasis>：<link xlink:href="&sccurl;">&scc;</link> 代理口令。口令字符串需要用引号括住。如果引号字符 <literal>"</literal> 是字符串的一部分，则必须使用 <literal>\</literal> 进行转义。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">键</emphasis>：app.scc.username</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">类型</emphasis>：字符串
+            </para>
+            <para>
+              <emphasis role="strong">默认值</emphasis>：<literal>nil</literal>
+            </para>
+            <para>
+              <emphasis role="strong">说明</emphasis>：<link xlink:href="&sccurl;">&scc;</link> 代理用户名。用户名字符串需要用引号括住。如果引号字符 <literal>"</literal> 是字符串的一部分，则必须使用 <literal>\</literal> 进行转义。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">键</emphasis>：app.scc.products_enable</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">类型</emphasis>：列表
+            </para>
+            <para>
+              <emphasis role="strong">默认值</emphasis>：<literal>[]</literal>
+            </para>
+            <para>
+              <emphasis role="strong">说明</emphasis>：要启用镜像的产品列表
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">键</emphasis>：app.scc.products_disable</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">类型</emphasis>：列表
+            </para>
+            <para>
+              <emphasis role="strong">默认值</emphasis>：<literal>[]</literal>
+            </para>
+            <para>
+              <emphasis role="strong">说明</emphasis>：要禁用镜像的产品列表
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">键</emphasis>：app.storage.class</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">类型</emphasis>：字符串
+            </para>
+            <para>
+              <emphasis role="strong">默认值</emphasis>：<literal>""</literal>
+            </para>
+            <para>
+              <emphasis role="strong">说明</emphasis>：Kubernetes <literal>storageclass</literal>。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">键</emphasis>：db.storage.class</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">类型</emphasis>：字符串
+            </para>
+            <para>
+              <emphasis role="strong">默认值</emphasis>：<literal>""</literal>
+            </para>
+            <para>
+              <emphasis role="strong">说明</emphasis>：Kubernetes <literal>storageclass</literal>。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">键</emphasis>：ingress.enabled</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">类型</emphasis>：布尔
+            </para>
+            <para>
+              <emphasis role="strong">默认值</emphasis>：<literal>false</literal>
+            </para>
+            <para>
+              <emphasis role="strong">说明</emphasis>：已启用 Ingress
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">键</emphasis>：ingress.hosts[0]</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">类型</emphasis>：对象
+            </para>
+            <para>
+              <emphasis role="strong">默认值</emphasis>：<literal>{"host":"chart-example.local","paths":[{"path":"/","pathType":"Prefix"}]}</literal>
+            </para>
+            <para>
+              <emphasis role="strong">说明</emphasis>：可用于从客户端访问 &rmt; 服务的 DNS 名称
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">键</emphasis>：ingress.tls[0].hosts[0]</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">类型</emphasis>：字符串
+            </para>
+            <para>
+              <emphasis role="strong">默认值</emphasis>：<literal>"chart-example.local"</literal>
+            </para>
+            <para>
+              <emphasis role="strong">说明</emphasis>：可用于从客户端访问 &rmt; 服务的 DNS 名称
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">键</emphasis>：ingress.tls[0].secretName</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">类型</emphasis>：字符串
+            </para>
+            <para>
+              <emphasis role="strong">默认值</emphasis>：<literal>"rmt-cert"</literal>
+            </para>
+            <para>
+              <emphasis role="strong">说明</emphasis>：TLS Ingress 证书
+            </para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+   </section>
+</topic>

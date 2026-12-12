@@ -1,0 +1,415 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-dhcp-dnsmasq"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>使用 dnsmasq 配置 DHCP 服务器</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        本节介绍如何使用 dnsmasq 配置 DHCP 服务，以提供安装 &productname; &productnumber; 时所需的网络配置和 PXE 引导信息。dnsmasq DHCP 服务器采用基于标签的配置，支持具备 UEFI 和 BIOS 引导能力的 IPv4 和 IPv6 PXE 客户端。
+      </para>
+    </abstract>
+  </info>
+
+  <section xml:id="sles-pxe-server-dhcp-dnsmasq-intro">
+    <title>简介</title>
+    <para>
+      dnsmasq DHCP 服务器通过基于标签的系统来匹配客户端类型和提供适当的引导加载程序，为 PXE 客户端提供网络配置和引导文件信息。此配置支持对 DHCPv4 和 DHCPv6 生效的 PXEClient 和 HTTPClient 匹配规则，可在多体系结构系统上实现 UEFI 和 BIOS 引导。
+    </para>
+    <important>
+      <title>dnsmasq 中 HTTPClient 的局限性</title>
+      <para>
+        dnsmasq 2.90 及更早版本不支持向 DHCPv6 客户端返回用于 HTTPClient 配置的 6:16 供应商类别选项。如果需要完整的 HTTPClient 支持，建议使用 &kea; 或 ISC DHCP 服务器。
+      </para>
+    </important>
+  </section>
+
+  <section xml:id="sles-pxe-server-dhcp-dnsmasq-reqs">
+    <title>要求</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          已安装 <package>dnsmasq</package> 软件包。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          已在 <filename>/srv/tftpboot</filename> 下正确整理 PXE 引导文件。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          已为 DHCP 服务配置网络接口。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          具备配置 DHCP 服务的管理员权限。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+
+  <section xml:id="sles-pxe-server-dhcp-dnsmasq-setup">
+    <title>配置 dnsmasq DHCP 服务</title>
+    <para>
+      dnsmasq DHCP 配置包括客户端类型匹配、网络范围，以及为 IPv4 和 IPv6 网络分配引导文件。
+    </para>
+
+    <procedure xml:id="proc-configure-dnsmasq-dhcp">
+      <title>设置 dnsmasq DHCP 服务器</title>
+      <step>
+        <para>
+          为 dnsmasq 创建 DHCP 配置文件：
+        </para>
+<screen>&prompt.sudo;<command>cat > /etc/dnsmasq.d/dhcp.conf &lt;&lt; 'EOF'</command>
+# DHCP configuration file for dnsmasq
+
+# Log DHCP processing
+log-dhcp
+
+# This is the only DHCP server, don't ignore unknown clients/send NAK
+dhcp-authoritative
+
+# Disable re-use of the DHCPv4 servername and filename fields as extra
+# option space, which may confuse old or broken clients
+dhcp-no-override
+
+# IPv4 PXE/HTTP boot client matches (no enterprise number)
+# Match client type in PXEClient:Arch and map to a tag
+dhcp-vendorclass=set:tftp_bios_x86_pc,PXEClient:Arch:00000
+dhcp-vendorclass=set:tftp_uefi_x86_64,PXEClient:Arch:00007
+dhcp-vendorclass=set:tftp_ieee_ppc_64,PXEClient:Arch:0000e<phrase os="sles">
+dhcp-vendorclass=set:tftp_uefi_arm_64,PXEClient:Arch:00011</phrase>
+# Match client type in HTTPClient:Arch and map to a tag
+dhcp-vendorclass=set:http_uefi_x86_64,HTTPClient:Arch:00016<phrase os="sles">
+dhcp-vendorclass=set:http_uefi_arm_64,HTTPClient:Arch:00019</phrase>
+
+# IPv6 PXE/HTTP boot client matches (enterprise:343 intel)
+# Match client type in PXEClient:Arch and map to a tag
+dhcp-vendorclass=set:tftp_bios_x86_pc,enterprise:343,PXEClient:Arch:00000
+dhcp-vendorclass=set:tftp_uefi_x86_64,enterprise:343,PXEClient:Arch:00007
+dhcp-vendorclass=set:tftp_ieee_ppc_64,enterprise:343,PXEClient:Arch:0000e<phrase os="sles">
+dhcp-vendorclass=set:tftp_uefi_arm_64,enterprise:343,PXEClient:Arch:00011</phrase>
+# Match client type in HTTPClient:Arch and map to a tag
+dhcp-vendorclass=set:http_uefi_x86_64,enterprise:343,HTTPClient:Arch:00016<phrase os="sles">
+dhcp-vendorclass=set:http_uefi_arm_64,enterprise:343,HTTPClient:Arch:00019</phrase>
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          配置 IPv4 DHCP 范围和选项：
+        </para>
+<screen>&prompt.sudo;<command>cat >> /etc/dnsmasq.d/dhcp.conf &lt;&lt; 'EOF'</command>
+
+# IPv4 range and options
+dhcp-range=set:net0v4,192.168.1.100,192.168.1.199,255.255.255.0,1h
+dhcp-option=tag:net0v4,option:domain-search,example.net
+dhcp-option=tag:net0v4,option:dns-server,192.168.1.200
+dhcp-option=tag:net0v4,option:ntp-server,192.168.1.1
+dhcp-option=tag:net0v4,option:router,192.168.1.1
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          配置 IPv4 PXE 引导选项：
+        </para>
+<screen>&prompt.sudo;<command>cat >> /etc/dnsmasq.d/dhcp.conf &lt;&lt; 'EOF'</command>
+
+# IPv4 PXEClient boot
+dhcp-boot=tag:net0v4,tag:tftp_bios_x86_pc,/boot/grub2/i386-pc/core.0,192.168.1.200
+dhcp-boot=tag:net0v4,tag:tftp_uefi_x86_64,/boot/grub2/x86_64-efi/bootx64.efi,192.168.1.200
+dhcp-boot=tag:net0v4,tag:tftp_ieee_ppc_64,/boot/grub2/powerpc-ieee1275/core.elf,192.168.1.200<phrase os="sles">
+dhcp-boot=tag:net0v4,tag:tftp_uefi_arm_64,/boot/grub2/arm64-efi/bootaa64.efi,192.168.1.200</phrase>
+
+# IPv4 HTTPClient boot
+dhcp-option-force=tag:net0v4,tag:http_uefi_x86_64,option:vendor-class,HTTPClient
+dhcp-boot=tag:net0v4,tag:http_uefi_x86_64,http://192.168.1.200/boot/grub2/x86_64-efi/bootx64.efi<phrase os="sles">
+dhcp-option-force=tag:net0v4,tag:http_uefi_arm_64,option:vendor-class,HTTPClient
+dhcp-boot=tag:net0v4,tag:http_uefi_arm_64,http://192.168.1.200/boot/grub2/arm64-efi/bootaa64.efi</phrase>
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          配置 IPv6 DHCP 范围和选项：
+        </para>
+<screen>&prompt.sudo;<command>cat >> /etc/dnsmasq.d/dhcp.conf &lt;&lt; 'EOF'</command>
+
+# IPv6 range and options
+dhcp-range=set:net0v6,2001:db8:0:1:d::,2001:db8:0:1:d::ffff,64,1h
+dhcp-option=tag:net0v6,option6:domain-search,example.net
+dhcp-option=tag:net0v6,option6:dns-server,[2001:db8:0:1::200]
+dhcp-option=tag:net0v6,option6:sntp-server,[2001:db8:0:1::1]
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          配置 IPv6 PXE 引导选项：
+        </para>
+<screen>&prompt.sudo;<command>cat >> /etc/dnsmasq.d/dhcp.conf &lt;&lt; 'EOF'</command>
+
+# IPv6 PXEClient boot
+dhcp-option=tag:net0v6,tag:tftp_bios_x86_pc,option6:bootfile-url,tftp://[2001:db8:0:1::200]/boot/grub2/i386-pc/core.0
+dhcp-option=tag:net0v6,tag:tftp_uefi_x86_64,option6:bootfile-url,tftp://[2001:db8:0:1::200]/boot/grub2/x86_64-efi/bootx64.efi
+dhcp-option=tag:net0v6,tag:tftp_ieee_ppc_64,option6:bootfile-url,tftp://[2001:db8:0:1::200]/boot/grub2/powerpc-ieee1275/core.elf<phrase os="sles">
+dhcp-option=tag:net0v6,tag:tftp_uefi_arm_64,option6:bootfile-url,tftp://[2001:db8:0:1::200]/boot/grub2/arm64-efi/bootaa64.efi</phrase>
+
+# IPv6 HTTPClient boot
+# Note: dnsmasq &lt;= 2.90 does not support sending vendor-class option6:16 back to client
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          测试 dnsmasq 配置：
+        </para>
+<screen>&prompt.sudo;<command>dnsmasq --test</command></screen>
+      </step>
+      <step>
+        <para>
+          启用并启动 dnsmasq 服务：
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable --now dnsmasq</command></screen>
+      </step>
+    </procedure>
+    <note>
+      <title>引导文件路径需要可选的“安全引导”步骤</title>
+      <para os="sles">
+        上述 <filename>bootx64.efi</filename> 和 <filename>bootaa64.efi</filename> 引导文件路径指向 <xref linkend="sles-pxe-server-netboot-directories-uefi-secure-boot-core-efi-fallback"/> 中可选安全引导步骤提供的签名文件。如果您未执行该步骤，请将其替换为 <filename>core.efi</filename>（仍位于相应的 <filename>x86_64-efi</filename>/<filename>arm64-efi</filename> 目录下），只要客户端上禁用了 &uefisecboot;，此方法即可生效。
+      </para>
+      <para os="sles4sap">
+        上述 <filename>bootx64.efi</filename> 引导文件路径指向 <xref linkend="sles-pxe-server-netboot-directories-uefi-secure-boot-core-efi-fallback"/> 中可选安全引导步骤提供的签名文件。如果您未执行该步骤，请将其替换为 <filename>core.efi</filename>（仍位于 <filename>x86_64-efi</filename> 目录下），只要客户端上禁用了 &uefisecboot;，此方法即可生效。
+      </para>
+    </note>
+  </section>
+
+  <section xml:id="sles-pxe-server-dhcp-dnsmasq-verify">
+    <title>验证 DHCP 配置</title>
+    <para>
+      测试 DHCP 服务器功能，确保能向 PXE 客户端提供正确的网络配置和引导文件。
+    </para>
+
+    <procedure xml:id="proc-verify-dhcp-dnsmasq">
+      <title>测试 dnsmasq DHCP 服务器</title>
+      <step>
+        <para>
+          检查 dnsmasq 服务状态：
+        </para>
+<screen>&prompt.user;<command>systemctl status dnsmasq</command></screen>
+      </step>
+      <step>
+        <para>
+          验证 DHCP 端口绑定：
+        </para>
+<screen>&prompt.user;<command>ss -ulnp | grep :67</command></screen>
+      </step>
+      <step>
+        <para>
+          监控 DHCP 租约分配：
+        </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq -f</command></screen>
+      </step>
+      <step>
+        <para>
+          查看有效的 DHCP 租约：
+        </para>
+<screen>&prompt.user;<command>cat /var/lib/misc/dnsmasq.leases</command></screen>
+      </step>
+    </procedure>
+  </section>
+
+  <section xml:id="sles-pxe-server-dhcp-dnsmasq-troubleshooting">
+    <title>dnsmasq DHCP 配置查错</title>
+    <para>
+      以下是为 PXE 环境配置 dnsmasq DHCP 服务时的常见问题。
+    </para>
+
+    <section xml:id="sles-pxe-server-dhcp-dnsmasq-troubleshoot-service">
+      <title>服务启动和配置问题</title>
+      <para>
+        dnsmasq 可能会因配置错误或与其他 DHCP 服务发生端口冲突而无法启动。
+      </para>
+
+      <procedure xml:id="proc-debug-dnsmasq-dhcp-service">
+        <title>解决 dnsmasq DHCP 服务问题</title>
+        <step>
+          <para>
+            测试 dnsmasq 配置语法：
+          </para>
+<screen>&prompt.sudo;<command>dnsmasq --test</command></screen>
+        </step>
+        <step>
+          <para>
+            检查是否存在 DHCP 端口冲突：
+          </para>
+<screen>&prompt.user;<command>ss -ulnp | grep :67</command></screen>
+        </step>
+        <step>
+          <para>
+            停止冲突的 DHCP 服务：
+          </para>
+<screen>&prompt.sudo;<command>systemctl stop dhcpd</command></screen>
+        </step>
+        <step>
+          <para>
+            查看详细服务日志：
+          </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq -f</command></screen>
+        </step>
+        <step>
+          <para>
+            解决冲突后重启 dnsmasq：
+          </para>
+<screen>&prompt.sudo;<command>systemctl restart dnsmasq</command></screen>
+        </step>
+      </procedure>
+    </section>
+
+    <section xml:id="sles-pxe-server-dhcp-dnsmasq-troubleshoot-leases">
+      <title>DHCP 租约分配问题</title>
+      <para>
+        客户端可能会因范围配置或网络连接问题而无法获取 IP 地址。
+      </para>
+
+      <procedure xml:id="proc-debug-dhcp-leases">
+        <title>诊断 DHCP 租约问题</title>
+        <step>
+          <para>
+            检查 DHCP 范围配置：
+          </para>
+<screen>&prompt.user;<command>grep dhcp-range /etc/dnsmasq.d/dhcp.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            实时监控 DHCP 请求：
+          </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq -f | grep DHCP</command></screen>
+        </step>
+        <step>
+          <para>
+            检查网络接口状态：
+          </para>
+<screen>&prompt.user;<command>ip addr show</command></screen>
+        </step>
+        <step>
+          <para>
+            验证 DHCP 权威服务器设置：
+          </para>
+<screen>&prompt.user;<command>grep dhcp-authoritative /etc/dnsmasq.d/dhcp.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            使用 dhcping 测试 DHCP 响应：
+          </para>
+<screen>&prompt.user;<command>dhcping -s 192.168.1.200</command></screen>
+        </step>
+      </procedure>
+    </section>
+
+    <section xml:id="sles-pxe-server-dhcp-dnsmasq-troubleshoot-pxe">
+      <title>PXE 引导文件分发问题</title>
+      <para>
+        PXE 客户端能获取 IP 地址，但因引导文件配置错误或客户端类型匹配问题而无法引导。
+      </para>
+
+      <procedure xml:id="proc-debug-pxe-boot">
+        <title>PXE 引导配置问题查错</title>
+        <step>
+          <para>
+            检查客户端供应商类别匹配：
+          </para>
+<screen>&prompt.user;<command>grep dhcp-vendorclass /etc/dnsmasq.d/dhcp.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            验证引导文件路径：
+          </para>
+<screen>&prompt.user;<command>grep dhcp-boot /etc/dnsmasq.d/dhcp.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            测试能否通过 TFTP 访问引导文件：
+          </para>
+<screen>&prompt.user;<command>tftp 192.168.1.200 -c get /boot/grub2/x86_64-efi/bootx64.efi</command></screen>
+        </step>
+        <step>
+          <para>
+            监控与 PXE 相关的 DHCP 日志：
+          </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq | grep -E "PXE|HTTP"</command></screen>
+        </step>
+        <step>
+          <para>
+            查看日志中的标签分配：
+          </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq | grep "tags:"</command></screen>
+        </step>
+      </procedure>
+    </section>
+
+    <section xml:id="sles-pxe-server-dhcp-dnsmasq-troubleshoot-ipv6">
+      <title>IPv6 DHCP 配置问题</title>
+      <para>
+        IPv6 DHCP 客户端需要正确的路由器通告配置，且其地址配置要求可能与 IPv4 不同。
+      </para>
+
+      <procedure xml:id="proc-debug-ipv6-dhcp">
+        <title>解决 IPv6 DHCP 问题</title>
+        <step>
+          <para>
+            验证 IPv6 DHCP 范围配置：
+          </para>
+<screen>&prompt.user;<command>grep "2001:db8" /etc/dnsmasq.d/dhcp.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            检查 IPv6 路由器通告状态：
+          </para>
+<screen>&prompt.user;<command>systemctl status radvd</command></screen>
+        </step>
+        <step>
+          <para>
+            监控 DHCPv6 请求：
+          </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq | grep "DHCPv6"</command></screen>
+        </step>
+        <step>
+          <para>
+            测试 IPv6 连接：
+          </para>
+<screen>&prompt.user;<command>ping6 2001:db8:0:1::200</command></screen>
+        </step>
+        <step>
+          <para>
+            检查 IPv6 选项配置：
+          </para>
+<screen>&prompt.user;<command>grep option6 /etc/dnsmasq.d/dhcp.conf</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+
+  <section xml:id="sles-pxe-server-dhcp-dnsmasq-next-steps">
+    <title>后续步骤</title>
+    <para>
+      dnsmasq 现在可以通过 IPv4 和 IPv6 为 PXE 客户端提供网络配置和引导文件信息。其基于标签的系统可为每个客户端架构和引导方法分配正确的引导文件。
+    </para>
+  </section>
+</topic>

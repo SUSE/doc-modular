@@ -1,0 +1,941 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="agama-advanced-storage-configuration"
+ role="reference" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>使用 &agama; 控制文件进行高级存储配置</title>
+    <!-- can be changed via merge in the assembly -->
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <!-- can be changed via merge in the assembly -->
+      <para>
+        &agama; 控制文件的 <literal>storage</literal> 部分允许您以声明方式定义目标磁盘布局，从简单的分区方案到分区、LVM 和软件 RAID 的复杂组合，所有这些都在系统首次启动之前完成。
+      </para>
+
+      <para>
+        本节通过示例说明了几个常见的用例。有关所有元素的详尽参考，请参阅模式 <link xlink:href="https://github.com/agama-project/agama/blob/master/rust/share/storage.schema.json"></link>。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="schema-basics-agama-storage">
+    <title><literal>storage</literal> 模式的基本结构</title>
+    <para>
+      本节以 <xref linkend="storage-configuration-agama-installation-profile"/> 中介绍的 <literal>storage</literal> 部分为基础，更详细地介绍如何描述设备、匹配现有硬件、设置卷大小以及控制启动。
+    </para>
+    <para>
+      在运行安装之前，请使用 &agama; 提供的工具验证配置。
+    </para>
+  </section>
+  <section xml:id="describe-devices-agama-storage">
+    <title>描述设备</title>
+    <para>
+      <literal>drives</literal> 集合包含几个可选字段，其中一些是互斥的。
+    </para>
+    <example>
+      <title><literal>drive</literal> 集合中的元素</title>
+<screen>
+{
+  "alias": "...",
+  "search": { ... },
+  "encryption": { ... },
+  "filesystem": { ... },
+  "partitions": [ ... ],
+  "ptableType": "..."
+}
+</screen>
+    </example>
+    <para>
+      通常，由 <literal>drive</literal> 条目表示的设备会被划分为多个分区。<literal>partitions</literal> 的每个条目都具有以下结构，并包含多个可选字段：
+    </para>
+    <example>
+      <title><literal>partitions</literal> 的结构</title>
+<screen>
+{
+  "alias": "...",
+  "search": { ... },
+  "id": "...",
+  "size": { ... },
+  "encryption": { ... },
+  "filesystem": { ... },
+  "delete": ...,
+  "deleteIfNeeded": ...
+}
+</screen>
+    </example>
+    <para>
+      可以组合驱动器和分区，使得一个磁盘用于创建分区，而另一个磁盘直接进行格式化。
+    </para>
+    <example>
+      <title>磁盘分区与直接格式化的组合</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        {
+          "filesystem": { "path": "/" },
+          "size": { "min": "10 GiB" }
+        },
+        {
+          "filesystem": { "path": "swap" },
+          "size": "2 GiB"
+        }
+      ]
+    },
+    {
+      "filesystem": { "path": "/home" }
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      <literal>volumeGroups</literal> 中的条目可以具有以下属性：
+    </para>
+    <example>
+      <title><literal>volumeGroups</literal> 的结构</title>
+<screen>
+{
+  "name": "...",
+  "search": { ... },
+  "extentSize": ...,
+  "physicalVolumes": [ ... ],
+  "logicalVolumes": [ ... ]
+}
+</screen>
+    </example>
+    <para>
+      <literal>logicalVolumes</literal> 的条目与用于描述分区的条目相对相似。
+    </para>
+    <example>
+      <title><literal>logicalVolumes</literal> 的结构</title>
+<screen>
+{
+  "alias": "...",
+  "search": { ... },
+  "name": "...",
+  "size": { ... },
+  "encryption": { ... },
+  "filesystem": { ... },
+  "pool": ...,
+  "usedPool": "...",
+  "stripes": ...,
+  "stripeSize": ...,
+  "delete": ...,
+  "deleteIfNeeded": ...
+}
+</screen>
+    </example>
+    <para>
+      为了理解之前描述的所有元素是如何组合在一起的，请考虑以下示例：系统中的第一个磁盘被分区，并在加密后在该分区之上创建了一个卷组，以分配两个文件系统。
+    </para>
+    <example>
+      <title>磁盘分区、卷组和文件系统的组合</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        {
+          "alias": "pv",
+          "id": "lvm",
+          "size": { "min": "12 GiB" },
+          "encryption": {
+            "luks2": { "password": "my secret passphrase" }
+          }
+        }
+      ]
+    }
+  ],
+  "volumeGroups": [
+    {
+      "name": "system",
+      "physicalVolumes": [ "pv" ],
+      "logicalVolumes": [
+        {
+          "size":   { "min": "10 GiB" },
+          "filesystem": { "path": "/", "type": "btrfs" }
+        },
+        {
+          "size":   "2 GiB",
+          "filesystem": { "path": "swap", "type": "swap" }
+        }
+      ]
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      &agama; 还可以管理在 <literal>mdRaids</literal> 集合中表示为条目的软件定义 MD RAID 阵列。
+    </para>
+    <example>
+      <title><literal>mdRaids</literal> 集合的结构</title>
+<screen>
+{
+  "alias": "...",
+  "name": "...",
+  "search": { ... },
+  "level": "...",
+  "parity": ...,
+  "chunkSize": ... ,
+  "devices": [ ... ],
+  "size": { ... },
+  "encryption": { ... },
+  "filesystem": { ... },
+  "partitions": [ ... ],
+  "ptableType": "...",
+}
+</screen>
+    </example>
+    <para>
+      <literal>devices</literal> 属性用于指定充当 RAID 成员的设备。
+    </para>
+    <example>
+      <title>包含 <literal>mdRaids</literal> 和 <literal>devices</literal> 的示例</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": "/dev/sda",
+      "partitions": [
+        { "alias": "sda-40", "size": "40 GiB" }
+      ]
+    },
+    {
+      "search": "/dev/sdb",
+      "partitions": [
+        { "alias": "sdb-40", "size": "40 GiB" }
+      ]
+    }
+  ],
+  "mdRaids": [
+    {
+      "devices": [ "sda-40", "sdb-40" ],
+      "level": "raid0"
+    }
+  ]
+}
+</screen>
+    </example>
+  </section>
+  <section xml:id="search-existing-devices-agama-storage">
+    <title>搜索现有设备</title>
+    <para>
+      当控制文件中的某个部分描述了设备的修改和删除时，该描述必须与系统中的一个或多个设备相匹配。如果描述匹配多个设备，则相同的操作将应用于所有这些设备。这种方法在多种情况下非常有用，例如将相同的分区方案应用于多块磁盘，或删除磁盘上所有符合给定条件的分区。
+    </para>
+    <para>
+      匹配是使用 <literal>search</literal> 子部分执行的，如下所示。默认情况下，范围内所有符合条件的设备都会被匹配。您可以使用 <literal>max</literal> 来限制匹配设备的数量。以下示例展示了如何使用多个搜索部分来查找系统中最大的三块磁盘，删除其中所有大于 1 GiB 的分区，并创建 RAID 类型的新分区。
+    </para>
+    <example>
+      <title><literal>search</literal> 部分的用法</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": {
+        "sort": { "size": "desc" },
+        "max": 3
+      },
+      "partitions": [
+        {
+          "search": {
+            "condition": { "size": { "greater": "1 GiB" } }
+          },
+          "delete": true
+        },
+        {
+          "alias": "newRaidPart",
+          "id": "raid",
+          "size": { "min": "1 GiB" }
+        }
+      ]
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      每次搜索的范围取决于 <literal>search</literal> 部分在控制文件中的位置。在该示例中，<literal>drives</literal> 部分中的搜索会考虑系统中的所有磁盘，而 <literal>partitions</literal> 子部分中的搜索仅考虑由外部搜索匹配到的磁盘的分区。MD RAID 描述内部的搜索部分仅匹配软件 RAID 设备。该 RAID 描述的 <literal>partitions</literal> 子部分内部的搜索部分仅匹配符合最外部搜索条件的 RAID 分区。
+    </para>
+    <para>
+      一个设备永远不能匹配 &agama; 控制文件的两个不同部分。当同一级别的多个部分包含搜索子部分时，设备会按照这些部分在控制文件中出现的顺序进行匹配。
+    </para>
+    <example>
+      <title>设备匹配顺序</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": {
+        "sort": { "size": "desc" },
+        "max": 1
+      },
+      "alias": "biggest"
+    },
+    {
+      "search": {
+        "sort": { "size": "desc" },
+        "max": 1
+      },
+      "alias": "secondBiggest"
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      空搜索匹配范围内的所有设备。例如，下面给出的配置会删除所选磁盘的所有分区，但前提是该磁盘包含分区。
+    </para>
+    <example>
+      <title>匹配范围内所有设备的空搜索</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        { "search": {}, "delete": true }
+      ]
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      如果没有任何系统设备符合给定搜索的范围和条件，则使用 <literal>ifNotFound</literal>。如果值为 <literal>skip</literal>，则忽略设备定义。如果值为 <literal>error</literal>，则中止整个处理过程。
+    </para>
+    <para>
+      磁盘驱动器的条目与其他描述设备的子部分不同，因为磁盘驱动器只能匹配现有设备。如果磁盘驱动器省略了搜索，则认为它包含以下配置：
+    </para>
+    <example>
+      <title>磁盘驱动器省略 <literal>search</literal> 时的行为</title>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{
+  "search": {
+    "sort": "name",
+    "max": 1,
+    "ifNotFound": "error"
+  }
+}
+<phrase role="hide">]}</phrase>
+</screen>
+    </example>
+    <para>
+      当搜索子部分的语法变得繁琐时，您可以使用简单字符串。
+    </para>
+    <para>
+      您可以使用 search 按名称查找设备。例如：
+    </para>
+    <example>
+      <title>使用设备名称进行搜索</title>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{ "search": "/dev/sda" }
+<phrase role="hide">]}</phrase>
+</screen>
+    </example>
+    <para>
+      字符串 <literal>*</literal> 允许您匹配当前上下文中的所有设备（如果有）。这对于匹配设备中的所有分区或逻辑卷特别有用，无论是否存在分区或逻辑卷。例如，以下两个搜索部分是等效的：
+    </para>
+    <example>
+      <title>等效搜索示例</title>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{ "search": "*" }
+<phrase role="hide">]}</phrase>
+</screen>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{ "search": { "ifNotFound": "skip" } }
+<phrase role="hide">]}</phrase>
+</screen>
+    </example>
+  </section>
+  <section xml:id="additional-search-conditions-agama-storage">
+    <title>附加搜索条件</title>
+    <para>
+      除了按名称、大小或分区号匹配外，<literal>search</literal> 部分的 <literal>condition</literal> 还接受以下条件。哪些项可用取决于设备类型：
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          <literal>driver</literal> 和 <literal>boss</literal> 仅适用于 <literal>drives</literal>。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <literal>id</literal> 仅适用于 <literal>partitions</literal>。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <literal>filesystem</literal> 适用于 <literal>drives</literal>、<literal>mdRaids</literal>、<literal>partitions</literal> 和 <literal>logicalVolumes</literal>。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <literal>partitions</literal> 适用于 <literal>drives</literal> 和 <literal>mdRaids</literal>。
+        </para>
+      </listitem>
+    </itemizedlist>
+    <variablelist>
+      <varlistentry>
+        <term><literal>filesystem</literal></term>
+        <listitem>
+          <para>
+            根据文件系统的存在、类型或标签进行匹配。使用快捷字符串 <literal>"any"</literal> 匹配已格式化的设备，或使用 <literal>"none"</literal> 匹配未格式化的设备；否则提供一个包含 <literal>type</literal> 或 <literal>label</literal> 的对象。
+          </para>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{ "search": { "condition": { "filesystem": "any" } } }
+<phrase role="hide">,</phrase>
+{ "search": { "condition": { "filesystem": { "type": "xfs" } } } }
+<phrase role="hide">,</phrase>
+{ "search": { "condition": { "filesystem": { "label": "DATA" } } } }
+<phrase role="hide">]}</phrase>
+</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>id</literal></term>
+        <listitem>
+          <para>
+            根据其 <literal>id</literal> 匹配分区。下表列出了每个已识别的值以及接受该值的分区表类型。
+          </para>
+          <table frame="all">
+            <title>分区 ID 值</title>
+            <tgroup cols="3">
+              <thead>
+                <row><entry>值</entry><entry>说明</entry><entry>分区表</entry></row>
+              </thead>
+              <tbody>
+                <row><entry><literal>dos12</literal></entry><entry>FAT12 分区</entry><entry>MS-DOS</entry></row>
+                <row><entry><literal>dos16</literal></entry><entry>FAT16 分区</entry><entry>MS-DOS</entry></row>
+                <row><entry><literal>ntfs</literal></entry><entry>NTFS 或 HPFS 分区</entry><entry>MS-DOS</entry></row>
+                <row><entry><literal>dos32</literal></entry><entry>FAT32 分区</entry><entry>MS-DOS</entry></row>
+                <row><entry><literal>extended</literal></entry><entry>扩展分区</entry><entry>MS-DOS</entry></row>
+                <row><entry><literal>diag</literal></entry><entry>诊断分区</entry><entry>MS-DOS、GPT</entry></row>
+                <row><entry><literal>prep</literal></entry><entry>PPC PReP 引导分区</entry><entry>MS-DOS、GPT</entry></row>
+                <row><entry><literal>swap</literal></entry><entry>交换分区</entry><entry>MS-DOS、GPT、DASD</entry></row>
+                <row><entry><literal>linux</literal></entry><entry>Linux 分区</entry><entry>MS-DOS、GPT、DASD、隐式</entry></row>
+                <row><entry><literal>irst</literal></entry><entry>Intel Rapid Start 技术分区</entry><entry>MS-DOS、GPT</entry></row>
+                <row><entry><literal>lvm</literal></entry><entry>LVM 分区</entry><entry>MS-DOS、GPT、DASD</entry></row>
+                <row><entry><literal>raid</literal></entry><entry>RAID 分区</entry><entry>MS-DOS、GPT、DASD</entry></row>
+                <row><entry><literal>xbootldr</literal></entry><entry>Boot Loader Specification 分区</entry><entry>MS-DOS、GPT</entry></row>
+                <row><entry><literal>esp</literal></entry><entry>EFI 系统分区</entry><entry>MS-DOS、GPT</entry></row>
+                <row><entry><literal>bios_boot</literal></entry><entry>BIOS 引导分区</entry><entry>GPT</entry></row>
+                <row><entry><literal>windows_basic_data</literal></entry><entry>Windows 基本数据分区</entry><entry>GPT</entry></row>
+                <row><entry><literal>microsoft_reserved</literal></entry><entry>Microsoft 保留分区</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_home</literal></entry><entry>Linux home 分区</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_server_data</literal></entry><entry>Linux 服务器数据分区</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_arm</literal></entry><entry>Linux 根分区（arm）</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_aarch64</literal></entry><entry>Linux 根分区（aarch64）</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_ppc32</literal></entry><entry>Linux 根分区（ppc）</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_ppc64be</literal></entry><entry>Linux 根分区（ppc64be）</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_ppc64le</literal></entry><entry>Linux 根分区（ppc64le）</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_riscv32</literal></entry><entry>Linux 根分区（riscv32）</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_riscv64</literal></entry><entry>Linux 根分区（riscv64）</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_s390</literal></entry><entry>Linux 根分区（s390）</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_s390x</literal></entry><entry>Linux 根分区（s390x）</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_x86</literal></entry><entry>Linux 根分区（x86）</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_x86_64</literal></entry><entry>Linux 根分区（x86_64）</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_arm</literal></entry><entry>Linux usr 分区（arm）</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_aarch64</literal></entry><entry>Linux usr 分区（aarch64）</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_ppc32</literal></entry><entry>Linux usr 分区（ppc）</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_ppc64be</literal></entry><entry>Linux usr 分区（ppc64be）</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_ppc64le</literal></entry><entry>Linux usr 分区（ppc64le）</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_riscv32</literal></entry><entry>Linux usr 分区（riscv32）</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_riscv64</literal></entry><entry>Linux usr 分区（riscv64）</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_s390</literal></entry><entry>Linux usr 分区（s390）</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_s390x</literal></entry><entry>Linux usr 分区（s390x）</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_x86</literal></entry><entry>Linux usr 分区（x86）</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_x86_64</literal></entry><entry>Linux usr 分区（x86_64）</entry><entry>GPT</entry></row>
+              </tbody>
+            </tgroup>
+          </table>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{ "partitions": [ { "search": { "condition": { "id": "esp" } } } ] }
+<phrase role="hide">]}</phrase>
+</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>driver</literal></term>
+        <listitem>
+          <para>
+            匹配由给定内核驱动程序处理的驱动器，如 <command>hwinfo</command> 所报告。一个驱动器可以由多个驱动程序处理；如果其中任何一个是给定的驱动程序，则条件匹配。
+          </para>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{ "search": { "condition": { "driver": "ahci" } } }
+<phrase role="hide">]}</phrase>
+</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>boss</literal></term>
+        <listitem>
+          <para>
+            布尔数据类型。驱动器是否为戴尔推出的 BOSS（启动优化存储解决方案）设备。使用 <literal>false</literal> 来匹配任何其他驱动器。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>partitions</literal></term>
+        <listitem>
+          <para>
+            通过分区是否存在或其属性来匹配驱动器或 MD RAID 阵列。仅针对存在性使用快捷字符串 <literal>"any"</literal> 或 <literal>"none"</literal>，或者使用包含 <literal>any</literal>、<literal>none</literal>、<literal>all</literal> 或 <literal>count</literal> 的对象来匹配嵌套条件。
+          </para>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{ "search": { "condition": { "partitions": "any" } } }
+<phrase role="hide">,</phrase>
+{ "search": { "condition": { "partitions": { "any": { "size": { "greater": "10 GiB" } } } } } }
+<phrase role="hide">,</phrase>
+{ "search": { "condition": { "partitions": { "count": { "min": 2, "max": 3 } } } } }
+<phrase role="hide">]}</phrase>
+</screen>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>
+      使用 <literal>and</literal>、<literal>or</literal> 和 <literal>not</literal> 运算符组合条件，每个运算符接受一个或多个嵌套条件：
+    </para>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{
+  "search": {
+    "condition": {
+      "and": [
+        { "boss": false },
+        { "size": { "greater": "100 GiB" } }
+      ]
+    }
+  }
+}
+<phrase role="hide">]}</phrase>
+</screen>
+  </section>
+  <section xml:id="reference-other-devices-agama-storage">
+    <title>引用其他设备</title>
+    <para>
+      在指定 LVM 卷组或独立磁盘冗余阵列时，有时需要引用其他设备。这些设备可以是现有的系统设备，也可以是根据 &agama; 控制文件中的另一个条目创建的设备。为此，您可以使用 <literal>alias</literal>。
+    </para>
+    <example>
+      <title>在存储配置中使用 <literal>alias</literal></title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        { "size": "50 GiB", "id": "lvm", "alias": "newPV" }
+      ]
+    }
+   ],
+   "volumeGroups": [
+    {
+      "name": "newVG",
+      "physicalVolumes": [ "newPV" ],
+      "logicalVolumes": [ { "name": "data", "size": "20 GiB" } ]
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      如果匹配多个现有设备的部分包含别名，则该别名被视为对所有这些设备的引用。考虑以下等效示例，假设系统中至少有两个磁盘：
+    </para>
+    <example>
+      <title>别名的等效示例</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": {
+        "sort": { "size": "desc" },
+        "max": 1
+      },
+      "alias": "biggest"
+    },
+    {
+      "search": {
+        "sort": { "size": "desc" },
+        "max": 1
+      },
+      "alias": "secondBiggest"
+    }
+  ],
+  "mdRaids": [
+    {
+      "devices": [ "biggest", "secondBiggest" ],
+      "level": "raid0"
+    }
+  ]
+}
+</screen>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": {
+        "sort": { "size": "desc" },
+        "max": 2
+      },
+      "alias": "big"
+    }
+  ],
+  "mdRaids": [
+    {
+      "devices": [ "big" ],
+      "level": "raid0"
+    }
+  ]
+}
+</screen>
+    </example>
+  </section>
+  <section xml:id="specify-device-size-agama-storage">
+    <title>指定设备的大小</title>
+    <para>
+      在 &agama; 控制文件中配置存储时，您必须为新设备指定所需大小，或在调整现有设备大小时指定目标大小。该模式允许灵活地指定大小。最常用的方法是使用可解析为有效大小的人类可读字符串。例如，<literal>10 GiB</literal>。或者，您可以将大小作为包含最小大小和可选最大大小的数组（元组）提供。最终大小将介于这两个阈值之间。如果省略最大值，设备将扩展以占用所有可用的连续空间，同时遵守其他指定的大小约束。
+    </para>
+    <para>
+      对于针对现有分区或逻辑卷（LV）的配置&mdash;（必须包含搜索部分）&mdash;，特殊关键字 <literal>current</literal> 可用作最小或最大大小限制。有关 <literal>current</literal> 的使用及其对调整相应设备大小的影响，请参阅 <xref linkend="delete-shrink-existing-devices-agama-storage"/>。
+    </para>
+    <para>
+      如果完全省略现有设备的大小属性（例如，结合搜索使用），&agama; 的行为就像最小和最大限制都设置为 <literal>current</literal> 一样。此特性意味着不会调整分区或逻辑卷的大小。如果要创建的设备包含指定安装点的文件系统条目，但未指定大小，&agama; 可以根据安装产品的设置确定大小限制。在 &agama; 术语中，产品是指正在安装的操作系统，它为其相关文件系统（例如 <filename>/</filename>、<filename>swap</filename> 和 <filename>/home</filename>）指定默认大小范围。
+    </para>
+  </section>
+  <section xml:id="partition-boot-agama-storage">
+    <title>引导所需的分区</title>
+    <para>
+      您可以使用 <literal>boot</literal> 条目来配置 &agama; 是否应计算并创建引导所需的额外分区。使用别名时行为相同。如果未指定设备，&agama; 将以根文件系统的位置作为参考。
+    </para>
+    <example>
+      <title>引导所需的分区</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": "/dev/sda",
+      "alias": "bootDisk"
+    },
+    {
+      "search": "/dev/sdb",
+      "partitions": [
+        { "filesystem": { "path": "/" } }
+      ]
+    }
+  ],
+  "boot": {
+    "configure": true,
+    "device": "bootDisk"
+  }
+}
+</screen>
+    </example>
+  </section>
+  <section xml:id="keep-existing-filesystem-encryption-agama-storage">
+    <title>保留现有文件系统或加密层</title>
+    <para>
+      <literal>filesystem</literal> 条目包含一个 <literal>reuseIfPossible</literal> 标志，其默认值为 <literal>false</literal>。您可以将其与 <literal>search</literal> 结合使用，以指定不得重新格式化该设备。
+    </para>
+  </section>
+  <section xml:id="delete-shrink-existing-devices-agama-storage">
+    <title>删除和缩小现有设备</title>
+    <para>
+      存储配置方案必须允许定义如何管理现有存储组件，包括分区、LVM 逻辑卷、MD 独立磁盘冗余阵列和 LVM 卷组。系统采用一种搜索机制，将分区或 LVM 逻辑卷定义与系统上已有的一个或多个设备进行匹配。一旦匹配成功，您就可以指定所需的操作。
+    </para>
+    <para>
+      可以将组件标记为无条件删除，或者在需要为新定义的设备释放空间时将其删除。它也可以被缩小到必要的大小，或者缩小或扩展到特定的大小或范围。甚至可以表示组合操作，例如先尝试缩小组件，仅在缩小无法释放足够空间时才继续执行删除操作。
+    </para>
+    <para>
+      删除操作通过相应的 <literal>delete</literal> 标志（用于无条件删除）或 <literal>deleteIfNeeded</literal> 标志（用于条件删除）来实现。如果分区的这些标志中任何一个处于活动状态，那么为其指定任何其他用途（例如声明文件系统）都是不合逻辑的。例如，您可以配置方案以无条件删除分区号 <literal>1</literal>，然后根据需要有条件地删除其他分区，以确保新 <literal>30 GiB</literal> 分区的空间。
+    </para>
+    <example>
+      <title>删除和缩小现有设备</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        {
+          "search": {
+            "condition": { "number": 1 }
+          },
+          "delete": true
+        },
+        { "search": {}, "deleteIfNeeded": true },
+        { "size": "30 GiB" }
+      ]
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      通常，缩小某些分区或逻辑卷只是为了给声明的设备腾出空间。但由于调整大小不是破坏性操作，您可以声明将给定的分区调整大小（缩小或扩展），然后进行格式化和/或挂载。
+    </para>
+    <note>
+      <title>调整大小的限制</title>
+      <para>
+        调整分区大小可能会受到其内容和文件系统类型的限制。
+      </para>
+    </note>
+    <para>
+      结合 <literal>search</literal> 和 <literal>resize</literal> 足以表明，如果可能的话，预期 &agama; 会调整给定分区的大小。关键字 <literal>current</literal> 可用作大小范围的 <literal>min</literal> 和/或 <literal>max</literal>，它始终等同于设备的原始确切大小。使用 <literal>current</literal> 的最简单方法是仅指定匹配的设备应保持其原始大小。如果完全省略大小，对于通过搜索找到的设备，默认会保持其原始大小。
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        {
+          "search": {
+            "condition": { "number": 1 }
+          },
+          "size": { "min": "current", "max": "current" }
+        }
+      ]
+    }
+  ]
+}
+</screen>
+    <para>
+      您可以使用其他组合来指定设备在可能的情况下如何调整大小。以下示例通过文件系统标签（预先使用 <command>e2label</command> 等工具或在之前的安装过程中设置）匹配现有分区，并使用 <literal>filesystem</literal> 搜索条件的 <literal>label</literal> 字段。
+    </para>
+    <example>
+      <title>删除和缩小按文件系统标签匹配的现有设备</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        {
+          "search": {
+            "condition": { "filesystem": { "label": "shrinkIfNeeded" } }
+          },
+          "size": { "min": 0, "max": "current" }
+        },
+        {
+          "search": {
+            "condition": { "filesystem": { "label": "resizeToFixedSize" } }
+          },
+          "size": "15 GiB"
+        },
+        {
+          "search": {
+            "condition": { "filesystem": { "label": "resizeByRange" } }
+          },
+          "size": { "min": "10 GiB", "max": "50 GiB" }
+        },
+        {
+          "search": {
+            "condition": { "filesystem": { "label": "growAsMuchAsPossible" } }
+          },
+          "size": { "min": "current" }
+        }
+      ]
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      当大小限制指定为 <literal>current</literal> 和固定值的组合时，请确保所得的 <literal>min</literal> 不大于所得的 <literal>max</literal>。
+    </para>
+    <para>
+      <literal>deleteIfNeeded</literal> 和大小范围可以结合使用，以表明 &agama; 应首先通过缩小分区来腾出空间，仅在缩小分区仍不足以腾出所需空间时才删除分区。
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        {
+          "search": {},
+          "size": { "min": 0, "max": "current" },
+          "deleteIfNeeded": true
+        }
+      ]
+    }
+  ]
+}
+</screen>
+  </section>
+  <section xml:id="generate-default-volumes-agama-storage">
+    <title>生成默认卷</title>
+    <para>
+      每个产品都提供了一个定义存储卷的配置，例如默认创建的分区以及每个分区所支持的文件系统。可以通过在 <literal>partitions</literal> 或 <literal>logicalVolumes</literal> 部分中使用 <literal>generate</literal> 部分来自动生成默认或强制性的产品卷。
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        { "generate": "default" }
+      ]
+    }
+  ]
+}
+</screen>
+    <para>
+      <literal>generate</literal> 部分允许创建产品卷，而无需显式地写出所有卷。上述配置等同于以下内容：
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        { "filesystem": { "path": "/" } },
+        { "filesystem": { "path": "/home" } },
+        { "filesystem": { "path": "swap" } }
+      ]
+    }
+  ]
+}
+</screen>
+    <para>
+      如果显式定义了任何路径，<literal>generate</literal> 部分将不会为其生成卷。例如，使用以下配置，只会自动添加 root 和 swap。
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        { "generate": "default" },
+        { "filesystem": { "path": "/home" } }
+      ]
+    }
+  ]
+}
+</screen>
+    <para>
+      自动生成的卷也可以进行配置。例如，用于加密分区：
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        {
+          "generate": {
+            "partitions": "default",
+            "encryption": {
+              "luks1": { "password": "12345" }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
+</screen>
+    <para>
+      <literal>mandatory</literal> 关键字可用于仅生成强制性分区或逻辑卷：
+    </para>
+<screen language="agama-json">
+"storage": {
+  "volumeGroups": [
+    {
+      "name": "system",
+      "logicalVolumes": [
+        { "generate": "mandatory" }
+      ]
+    }
+  ]
+}
+</screen>
+  </section>
+  <section xml:id="generate-physical-volumes-agama-storage">
+    <title>生成物理卷</title>
+    <para>
+      您可以配置卷组，以明确使用一组设备作为物理卷。要使用的设备的别名会被添加到物理卷列表中：
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": "/dev/vda",
+      "partitions": [
+        { "alias": "pv2", "size": "100 GiB" },
+        { "alias": "pv1", "size": "20 GiB" }
+      ]
+    }
+  ],
+  "volumeGroups": [
+    {
+      "name": "system",
+      "physicalVolumes": ["pv1", "pv2"]
+    }
+  ]
+}
+</screen>
+    <para>
+      物理卷也可以自动生成，只需指定要在其中创建分区的目标设备即可。为此，需要将一个 <literal>generate</literal> 部分添加到物理卷列表中：
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": "/dev/vda",
+      "alias": "pvs-disk"
+    }
+  ],
+  "volumeGroups": [
+    {
+      "name": "system",
+      "physicalVolumes": [
+        { "generate": ["pvs-disk"] }
+      ]
+    }
+  ]
+}
+</screen>
+    <para>
+      如果需要对自动生成的物理卷进行加密，则将加密配置添加到生成部分中：
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": "/dev/vda",
+      "alias": "pvs-disk"
+    }
+  ],
+  "volumeGroups": [
+    {
+      "name": "system",
+      "physicalVolumes": [
+        {
+          "generate": {
+            "targetDevices": ["pvs-disk"],
+            "encryption": {
+              "luks2": { "password": "12345" }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
+</screen>
+  </section>
+</topic>

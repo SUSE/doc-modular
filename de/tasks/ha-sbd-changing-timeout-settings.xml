@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<!-- partially refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_storage_protection.xml -->
+
+<topic xml:id="ha-sbd-changing-timeout-settings"
+ role="task" xml:lang="de-de"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Ändern der &sbd;-Timeout-Einstellungen</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        &sbd; stützt sich auf mehrere verschiedene Timeout-Einstellungen, um das Node-Fencing zu verwalten. Wenn Sie &sbd; mit &crmshell; konfigurieren, werden diese Timeouts automatisch berechnet und angepasst. Die automatischen Werte sind für die meisten Anwendungsfälle ausreichend, aber wenn Sie sie ändern müssen, können Sie den Befehl <command>crm sbd configure</command> verwenden.
+    </para>
+    </abstract>
+  </info>
+
+  <xi:include href="../snippets/ha-cluster-restart-warning.xml"/>
+  <xi:include href="../snippets/ha-dlm-warning.xml"/>
+
+  <itemizedlist>
+    <title>Voraussetzungen</title>
+    <listitem>
+      <para>
+        &sbd; ist bereits konfiguriert und wird ausgeführt.
+      </para>
+    </listitem>
+  </itemizedlist>
+  <para>
+    Führen Sie dieses Verfahren nur auf einem Knoten im Cluster aus:
+  </para>
+<procedure>
+    <step>
+      <para>
+        Melden Sie sich entweder als &rootuser;-Benutzer oder als Benutzer mit <command>sudo</command>-Rechten an.
+      </para>
+    </step>
+    <step>
+      <para>
+        Prüfen Sie, ob Ressourcen ausgeführt werden:
+      </para>
+<screen>&prompt.user;<command>sudo crm status</command></screen>
+    </step>
+    <xi:include href="../snippets/ha-dlm-stop.xml"/>
+    <xi:include href="../snippets/ha-maintenance-mode-on.xml"/>
+    <step>
+      <para>
+        Überprüfen Sie die aktuellen Timeout-Einstellungen:
+      </para>
+<screen>&prompt.user;<command>sudo crm sbd configure show</command></screen>
+    </step>
+    <step>
+      <para>
+        Ändern Sie bei Bedarf einen oder beide der folgenden Timeout-Werte:
+      </para>
+<screen>&prompt.user;<command>sudo crm sbd configure \</command>
+  <command>watchdog-timeout=<replaceable>INTEGER_IN_SECONDS</replaceable> \</command><co xml:id="co-sbd-watchdog-timeout"/>
+  <command>msgwait-timeout=<replaceable>INTEGER_IN_SECONDS</replaceable> \</command><co xml:id="co-sbd-msgwait-timeout"/></screen>
+      <para>
+        Wenn Sie einen Timeout ändern, wird der andere Timeout automatisch so angepasst, dass der <literal>msgwait-timeout</literal> das Doppelte des <literal>watchdog-timeout</literal> beträgt. Sie müssen beide Timeouts nur dann manuell ändern, wenn der <literal>msgwait-timeout</literal> <emphasis>mehr</emphasis> als das Doppelte des <literal>watchdog-timeout</literal> betragen soll. Wenn Sie versuchen, den <literal>msgwait-timeout</literal> auf <emphasis>weniger</emphasis> als das Doppelte des <literal>watchdog-timeout</literal> festzulegen, schlägt der Befehl mit einer Warnung fehl.
+      </para>
+      <calloutlist>
+        <callout arearefs="co-sbd-watchdog-timeout">
+          <para>
+            Der <literal>watchdog-timeout</literal> definiert, wie lange der Watchdog auf eine Antwort von &sbd; wartet, bevor er das Fencing des Knotens durchführt. Festplattenloses &sbd; liest diesen Timeout aus <filename>/etc/sysconfig/sbd</filename>, aber festplattenbasiertes &sbd; liest ihn aus den Gerätemetadaten, die Vorrang vor den Einstellungen in <filename>/etc/sysconfig/sbd</filename> haben.
+          </para>
+          <para>
+            Bei festplattenbasiertem &sbd; in einem Multipfad-Setup muss dieser Timeout länger sein als der <literal>max_polling_interval</literal> in <filename>/etc/multipath.conf</filename>, damit genügend Zeit bleibt, einen Pfadfehler zu erkennen und auf den nächsten Pfad umzuschalten.
+         </para>
+        </callout>
+        <callout arearefs="co-sbd-msgwait-timeout">
+          <para>
+            <emphasis>Nur für festplattenbasiertes &sbd; verwendet.</emphasis> Nachdem der <literal>msgwait-timeout</literal> erreicht ist, geht &sbd; davon aus, dass eine Nachricht, die in den Slot des Knotens auf dem &sbd;-Gerät geschrieben wurde, erfolgreich zugestellt wurde. Der Timeout muss lang genug sein, damit der Knoten erkennen kann, dass er ein Fencing gegen sich selbst durchführen muss.
+          </para>
+          <para>
+            Wenn Sie diesen Timeout erhöhen, passt das Skript auch automatisch die <literal>SBD_DELAY_START</literal>-Einstellung an. Dies hilft, eine Situation zu vermeiden, in der ein Knoten zu schnell neu startet und dem Cluster wieder beitritt, bevor die Fencing-Aktion als abgeschlossen gilt, was zu einem Split-Brain-Szenario führen kann.
+          </para>
+        </callout>
+      </calloutlist>
+      <tip role="compact">
+        <para>
+          Die <literal>allocate-timeout</literal> oder der <literal>loop-timeout</literal> müssen in der Regel nicht geändert werden.
+        </para>
+      </tip>
+      <para>
+        Das Skript passt automatisch alle anderen zugehörigen Timeouts im Cluster an und startet dann die Cluster-Dienste neu.
+      </para>
+    </step>
+    <xi:include href="../snippets/ha-maintenance-mode-off.xml"/>
+    <xi:include href="../snippets/ha-dlm-start.xml"/>
+    <step>
+      <para>
+        Wenn Sie ein Timeout mit <command>crm sbd configure</command> ändern, werden die globalen Fencing-Timeouts ebenfalls automatisch angepasst. Die automatischen Werte sind für die meisten Anwendungsfälle ausreichend, aber wenn Sie diese ändern müssen, können Sie den Befehl <command>crm configure property</command> verwenden:
+      </para>
+<screen>&prompt.user;<command>sudo crm configure property fencing-timeout=<replaceable>INTEGER_IN_SECONDS</replaceable></command><co xml:id="co-fencing-timeout"/>
+&prompt.user;<command>sudo crm configure property fencing-watchdog-timeout=<replaceable>INTEGER_IN_SECONDS</replaceable></command><co xml:id="co-fencing-watchdog-timeout"/></screen>
+      <para>
+        Dieser Befehl passt andere Timeouts <emphasis>nicht</emphasis> automatisch an, und diese Einstellungen könnten überschrieben werden, wenn Sie die &sbd;-Konfiguration erneut ändern.
+      </para>
+      <calloutlist>
+        <callout arearefs="co-fencing-timeout">
+          <para>
+            Das <literal>fencing-timeout</literal> definiert, wie lange auf den Abschluss der Fencing-Aktion gewartet werden soll.
+          </para>
+       </callout>
+       <callout arearefs="co-fencing-watchdog-timeout">
+          <para>
+            <emphasis>Nur für festplattenloses &sbd; verwendet.</emphasis> Das <literal>fencing-watchdog-timeout</literal> definiert, wie lange gewartet werden soll, bis der Watchdog das Fencing des Knotens durchführt.
+          </para>
+        </callout>
+      </calloutlist>
+    </step>
+    <step>
+      <para>
+        Überprüfen Sie, ob sich die Timeout-Einstellungen geändert haben:
+      </para>
+<screen>&prompt.user;<command>sudo crm sbd configure show</command></screen>
+      <para>
+        Dieser Befehl listet auch alle Konfigurationsprobleme auf und zeigt Ihnen, wie Sie diese beheben können.
+      </para>
+    </step>
+  </procedure>
+
+  <para>
+    Wenn Sie Timeouts manuell berechnen müssen, können Sie für die meisten Anwendungsfälle diese grundlegenden Formeln verwenden:
+  </para>
+  <variablelist xml:id="ha-sbd-calculating-timeouts">
+    <varlistentry>
+      <term>Festplattenbasiertes &sbd;</term>
+      <listitem>
+        <para>
+          <literal>msgwait-timeout >= (watchdog-timeout * 2)</literal>
+        </para>
+        <para>
+          <literal>fencing-timeout >= msgwait-timeout + 20%</literal>
+        </para>
+      </listitem>
+    </varlistentry>
+    <varlistentry>
+      <term>Festplattenloses &sbd;</term>
+      <listitem>
+        <para>
+          <literal>fencing-watchdog-timeout >= (watchdog-timeout * 2)</literal>
+        </para>
+        <para>
+          <literal>fencing-timeout >= fencing-watchdog-timeout + 20%</literal>
+        </para>
+      </listitem>
+    </varlistentry>
+  </variablelist>
+  <para>
+    Führen Sie für weitere Informationen den Befehl <command>crm help TimeoutFormulas</command> aus.
+  </para>
+</topic>

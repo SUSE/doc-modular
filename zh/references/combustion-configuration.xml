@@ -1,0 +1,354 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<?xml-stylesheet href="urn:x-suse:xslt:profiling:docbook51-profile.xsl"
+ type="text/xml"
+ title="Profiling step"?>
+<!DOCTYPE article
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="deployment-combustion-configuration" xml:lang="zh-cn"
+ role="reference"
+ xmlns="http://docbook.org/ns/docbook" version="5.1"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink">
+  <info>
+    <meta name="maintainer" content="tbazant@suse.com" its:translate="no"/>
+    <title>&combustion; 配置示例</title>
+  </info>
+  <section xml:id="configuring-combustion-script">
+    <title><filename>script</filename> 配置文件</title>
+    <para>
+      <filename>script</filename> 配置文件是一组由 &combustion; 在 &tr-up; shell 中解析并执行的命令。本文提供了由 &combustion; 执行的配置任务示例。
+    </para>
+    <tip>
+      <title>使用 Fuel Ignition 生成 &combustion; 脚本</title>
+      <para>
+        要创建 &combustion; 脚本，您可以使用 &fuelignition; Web 应用程序。您可以在其中选择适当的参数，应用程序即会生成一个可以下载的 &combustion; 脚本。
+      </para>
+    </tip>
+    <important>
+      <title>包含解释器声明</title>
+      <para>
+        <filename>script</filename> 文件由外壳解释，所以请务必在文件的第一行以解释器声明开头。例如，对于 Bash：
+      </para>
+<screen>#!/bin/<replaceable>bash</replaceable></screen>
+    </important>
+    <para>
+      为了登录系统，请至少包含 &rootuser; 口令，但建议使用 SSH 密钥建立身份验证。如果您需要使用 &rootuser; 口令，请务必配置安全口令。对于随机生成的口令，请至少包含 10 个字符。如果您要手动创建口令，请包含 10 个以上的字符，并结合使用大写与小写字母和数字。
+    </para>
+    <xi:include href="../snippets/deployment-raw-partitioning.xml"/>
+    <section xml:id="deployment-combustion-network">
+      <title>网络配置</title>
+      <para>
+        要在首次引导期间配置并使用网络连接，请在 <filename>script</filename> 中添加以下语句：
+      </para>
+<screen># combustion: network</screen>
+      <para>
+        使用此语句会将 <literal>rd.neednet=1</literal> 参数传递给 dracut。网络配置默认设为使用 DHCP。如果需要使用不同的网络配置，请按照<xref linkend="combustion-prepare-statement"/>中所述操作。
+      </para>
+      <para>
+        如果不使用该语句，将不会为系统配置任何网络连接。
+      </para>
+    </section>
+    <section xml:id="combustion-prepare-statement">
+      <title>在 initramfs 中进行修改</title>
+      <para>
+        您可能需要对 initramfs 环境进行更改，例如，将 &nm; 的自定义网络配置写入 <filename>/etc/NetworkManager/system-connections/</filename> 中。要执行此操作，请使用 <literal>prepare</literal> 语句。
+      </para>
+      <para>
+        例如，要使用静态 IP 地址创建连接并配置 DNS，请使用以下代码：
+      </para>
+<screen>
+#!/bin/bash
+# combustion: network prepare
+set -euxo pipefail
+          
+nm_config() {
+  umask 077 # Required for NM config
+  mkdir -p /etc/NetworkManager/system-connections/
+  cat &gt;/etc/NetworkManager/system-connections/static.nmconnection &lt;&lt;-EOF
+  [connection]
+  id=static
+  type=ethernet
+  autoconnect=true
+          
+  [ipv4]
+  method=manual
+  dns=192.168.100.1
+  address1=192.168.100.42/24,192.168.100.1
+EOF
+}
+          
+if [ "${1-}" = "--prepare" ]; then
+  nm_config # Configure NM in the initrd
+  exit 0
+fi
+          
+# Redirect output to the console
+exec &gt; &gt;(exec tee -a /dev/tty0) 2&gt;&amp;1
+          
+  nm_config # Configure NM in the system
+  curl example.com
+
+# Close outputs and wait for tee to finish
+exec 1&gt;&amp;- 2&gt;&amp;-; wait;
+
+# Leave a marker
+echo "Configured with combustion" &gt; /etc/issue.d/combustion</screen>
+    </section>
+
+    <section xml:id="combustion-script-wait">
+      <title>等待任务完成</title>
+      <para>
+        后台可能会运行一些进程，例如将输出重定向到终端的 <command>tee</command> 进程。要确保所有正在运行的进程在 <filename>script</filename> 执行完毕前均已完成，请添加以下一行内容：
+      </para>
+      <screen>exec 1&gt;&amp;- 2&gt;&amp;-; wait;</screen>
+    </section>
+
+    <section xml:id="combustion-script-partitioning">
+      <title>分区</title>
+      <para>
+        &productnameshort; 原始映像附带默认分区方案。您可能希望使用不同的分区方式。下面一组示例代码段会将 <filename>/home</filename> 移至另一个分区。
+      </para>
+      <important>
+        <title>某些目录必须位于与 / 相同的分区上 </title>
+        <para>
+        更改分区时，请勿将以下目录放置在与根文件系统不同的分区上：<filename>/boot</filename>、<filename>/usr</filename>、<filename>/etc</filename>、<filename>/dev</filename>。
+        </para>
+        </important>
+      <note>
+        <title>在快照中包含的目录外部进行更改</title>
+        <para>
+          以下脚本会执行快照中未包含的更改。如果脚本失败且快照被丢弃，那么某些更改将仍然可见且无法还原，例如对 <literal>/dev/vdb</literal> 设备的更改。
+        </para>
+      </note>
+      <para>
+        以下代码段会在 <literal>/dev/vdb</literal> 设备上创建仅含一个分区的 GPT 分区方案：
+      </para>
+<screen>
+sfdisk /dev/vdb &lt;&lt;EOF
+sleep 1
+label: gpt
+type=linux
+EOF
+
+partition=/dev/vdb1
+</screen>
+<para>
+  由于 <command>sfdisk</command> 命令可能需要较长时间才能完成，因此在 <command>sfdisk</command> 后使用 <command>sleep</command> 命令推迟 <command>label</command>。
+</para>
+      <para>
+        该分区为 Btrfs 格式：
+      </para>
+<screen>
+wipefs --all ${partition}
+mkfs.btrfs ${partition}
+</screen>
+      <para>
+        以下代码段会将 <filename>/home</filename> 中可能包含的内容移到新的 <filename>/home</filename> 文件夹位置：
+      </para>
+<screen>
+mount /home
+mount ${partition} /mnt
+rsync -aAXP /home/ /mnt/
+umount /home /mnt
+</screen>
+      <para>
+        下面的代码段会去除 <filename>/etc/fstab</filename> 中的旧项并创建新项：
+      </para>
+<screen>
+awk -i inplace '$2 != "/home"' /etc/fstab
+echo "$(blkid -o export ${partition} | grep ^UUID=) /home btrfs defaults 0 0" >>/etc/fstab
+</screen>
+    </section>
+    <section xml:id="combustion-adding-users">
+      <title>创建新用户</title>
+      <para>
+        由于某些服务（例如 &cockpit;）要求使用非 root 用户身份登录，因此请在此处至少定义一个非特权用户。或者，您可以按<xref linkend="deployment-postinstall-adding-users"/>中所述在正在运行的系统中创建此类用户。
+      </para>
+      <para>
+        要添加新用户帐户，请先创建一个代表用户口令的哈希字符串。使用 <command>openssl passwd -6</command> 命令。
+      </para>
+      <para>
+        获取口令哈希后，在 <filename>script</filename> 中添加以下几行内容：
+      </para>
+<screen>mount /home
+useradd -m <replaceable>EXAMPLE_USER</replaceable>
+echo '<replaceable>EXAMPLE_USER</replaceable>:<replaceable>PASSWORD_HASH</replaceable>' | chpasswd -e</screen>
+    </section>
+    <section xml:id="combustion-script-security">
+      <title>设置 &rootuser; 的口令</title>
+      <para>
+        在设置 &rootuser; 口令前，请先生成口令的哈希，例如，使用 <command>openssl passwd
+        -6</command> 来生成。要设置口令，请在 <filename>script</filename> 中添加以下几行内容：
+      </para>
+<screen>echo 'root:<replaceable>PASSWORD_HASH</replaceable>' | chpasswd -e</screen>
+    </section>
+    <section xml:id="combustion-script-sshkeys">
+      <title>添加 SSH 密钥</title>
+      <para>
+        以下代码段会创建用于存储 &rootuser; 的 SSH 密钥的目录，然后将位于配置设备上的公共 SSH 密钥复制到 <filename>authorized_keys</filename> 文件中。
+      </para>
+<screen>
+mkdir -pm700 /root/.ssh/
+cat id_rsa_new.pub >> /root/.ssh/authorized_keys
+</screen>
+      <note>
+        <para>
+          如果您需要通过 SSH 进行远程登录，则必须启用 SSH 服务。有关细节，请参见 <xref linkend="combustion-script-services"/>。
+        </para>
+      </note>
+    </section>
+    <section xml:id="combustion-script-services">
+      <title>启用服务</title>
+      <para>
+        要启用系统服务（例如 SSH 服务），请将下面一行添加到 <filename>script</filename> 中：
+      </para>
+<screen>systemctl enable sshd.service</screen>
+    </section>
+    <section xml:id="combustion-script-install">
+      <title>安装软件包</title>
+      <important>
+        <title>可能需要注册您的系统并能连接网络</title>
+        <para>
+          由于您可能需要额外订阅特定的软件包，因此可能需事先注册系统。此外，安装额外的软件包可能还需要有网络连接。
+        </para>
+      </important>
+      <para>
+        在首次引导配置期间，可以在系统上安装额外的软件包。例如，可以通过添加以下命令安装 <literal>vim</literal> 编辑器：
+      </para>
+<screen>zypper --non-interactive install vim-small</screen>
+      <note>
+        <para>
+          请注意，在配置完毕并引导到配置的系统前，您将无法使用 <command>zypper</command>。如果想要在稍后进行更改，则必须使用 <command>transactional-update</command> 命令创建已更改快照。
+        </para>
+      </note>
+    </section>
+  </section>
+  <section arch="zseries" xml:id="combustion-script-example-ibmz">
+    <title><filename>script</filename> 文件的完整示例</title>
+    <para>
+      下面的 <filename>script</filename> 提供了完整的设置，可作为您编写自己的 &combustion; 配置时的参考。该示例不需要对 &ignition; 进行进一步配置。
+    </para>
+<screen>
+    #!/bin/bash
+    # combustion: network prepare
+    
+    
+    set -euxo pipefail
+    
+    ## The OSA subchannels to enable
+    ZNET_SUBCHANNELS=0.0.1000,0.0.1001,0.0.1002
+    
+    ## Network information to configure
+    IPADDRESS="10.144.64.155/24" ## Formet is ipaddress/cidr
+    GATEWAY="10.144.64.254"
+    NAMESERVERS="10.144.53.53;10.144.53.54" ## A semicolon-separated list of name servers
+    
+    ## Hostname information
+    NODE_HOSTNAME="micro6"
+    
+    ## Add password for root user
+    ## Use either 'openssl passwd -6' or 'mkpasswd --method=sha-512' to encrypt the password.
+    ROOT_USER_PASSWORD='<replaceable>PASSWORD_HASH</replaceable>'
+    SSH_ROOT_PUBLIC_KEY=ssh_key.pub
+    
+    ## Add a regular user, because root login may be disallowed in some services.
+    CREATE_NORMAL_USER=user ## Replace the "user" with a desired username here.
+    NORMAL_USER_PASSWORD='<replaceable>PASSWORD_HASH</replaceable>'
+    SSH_USER_PUBLIC_KEY=ssh_key.pub
+    
+    ## Register to SUSE Customer Center and install additional packages
+    REG_EMAIL='tux@suse.com' ## Email address for product registration
+    SLMICRO_REGCODE='<replaceable>REGISTRATIONCODE</replaceable>' ## A registration code required to install additional packages
+    ADDITIONAL_PACKAGES='' ## A space separated list of additional packages to install
+    
+    
+    nm_config() {
+      umask 077 # Required for Network Manager configuration
+      mkdir -p /etc/NetworkManager/system-connections/
+      cat &gt;'/etc/NetworkManager/system-connections/Wired connection 1.nmconnection' &lt;&lt;EOF
+      [connection]
+      id=static
+      type=ethernet
+      autoconnect=true
+    
+      [ipv4]
+      method=manual
+      address1=$IPADDRESS
+      gateway=$GATEWAY
+      dns=$NAMESERVERS
+    EOF
+    }
+    
+    if [ "${1-}" = "--prepare" ]; then
+      # Configure Network Manager in the initrd
+      nm_config
+      # Enable OSA network devices
+      chzdev qeth $ZNET_SUBCHANNELS -ep
+      chzdev qeth $ZNET_SUBCHANNELS -e    
+      exit 0
+    fi
+    
+    
+    
+    ## Post output on stdout
+    exec &gt; &gt;(exec tee -a /dev/ttyS0) 2&gt;&amp;1
+    
+    ## Set hostname
+    echo $NODE_HOSTNAME &gt; /etc/hostname
+    
+    ## Set root password
+    echo root:$ROOT_USER_PASSWORD | chpasswd -e
+    ## Add ssh public key as authorized key for the root user
+    mkdir -pm700 /root/.ssh/
+    cat $SSH_ROOT_PUBLIC_KEY &gt;&gt; /root/.ssh/authorized_keys
+    
+    ## Mount /var and /home so user can be created smoothly
+    if [ "$CREATE_NORMAL_USER" ]
+    then
+      mount /var &amp;&amp; mount /home
+    fi
+    ## User creation
+    if [ "$CREATE_NORMAL_USER" ]
+    then
+      echo "User creation is requested, creating user."
+      useradd -m $CREATE_NORMAL_USER -s /bin/bash -g users
+      echo $CREATE_NORMAL_USER:$NORMAL_USER_PASSWORD | chpasswd -e
+      echo $CREATE_NORMAL_USER "ALL=(ALL) NOPASSWD: ALL" &gt;&gt; /etc/sudoers.d/adminusers
+      mkdir -pm700 /home/$CREATE_NORMAL_USER/.ssh/
+      chown -R $CREATE_NORMAL_USER:users /home/$CREATE_NORMAL_USER/.ssh/
+      cat $SSH_USER_PUBLIC_KEY &gt;&gt; /home/$CREATE_NORMAL_USER/.ssh/authorized_keys
+      echo "Requested user has been created, requested password has been set."
+    else
+      echo "No user will be created"
+    fi
+    
+    # Configure NM in the system
+    nm_config
+    # Enable OSA network device
+    chzdev qeth $ZNET_SUBCHANNELS -ep
+    chzdev qeth $ZNET_SUBCHANNELS -e
+    
+    ## Enable services
+    echo "Enabling services."
+    systemctl enable cockpit.socket
+    systemctl enable sshd
+    
+    ## Unmount var and home
+    if [ "$CREATE_NORMAL_USER" ]
+    then
+      umount /var &amp;&amp; umount /home
+    fi  
+    
+    # Close outputs and wait for tee to finish
+    exec 1&gt;&amp;- 2&gt;&amp;-; wait;
+    
+    echo "Configured with Combustion at $(date)" &gt; /etc/issue.d/combustion
+     </screen>
+  </section>
+</topic>

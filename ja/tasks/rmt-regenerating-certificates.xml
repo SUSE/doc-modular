@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/rmt_certificates.xml -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="rmt-regenerating-certificates"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>TLS/SSL証明書の管理</title>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        &rmt;サーバーのTLS/SSL証明書の有効期限が切れたら、&ansible;プレイブックを使用して再生成します。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="rmt-configuration-files-ssl">
+    <title>SSL証明書とHTTPS</title>
+    <para>
+      デフォルトでは、<command>&suse;Connect</command>が利用するAPIエンドポイントへのアクセスはHTTPSのみに制限されています。nginxは、以下の場所にあるSSL証明書と秘密鍵を使用するように構成されています。
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>証明書：<filename>/etc/rmt/ssl/rmt-server.crt</filename></para>
+      </listitem>
+      <listitem>
+        <para>秘密鍵：<filename>/etc/rmt/ssl/rmt-server.key</filename></para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      &ansible;プレイブックは、HTTPS証明書の署名に使用されるカスタム認証局を生成します。登録するには、クライアントマシンがその認証局を信頼する必要があります。
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          メディアからのインストール中、または&yast;登録モジュールを使用した登録の際には、サーバー証明書を信頼するように求めるメッセージが表示されます。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          クライアントシステムをコマンドラインで登録するには、<command>rmt-client-setup</command>スクリプトを使用します。</para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="rmt-regenerating-certificates-https">
+    <title>HTTPS証明書の再生成</title>
+
+    <para>
+      HTTPS証明書は、有効期限が切れる前に再生成する必要があります。HTTPS証明書のみが再生成される場合、&rmt;サーバーに登録されているクライアントマシンで追加のアクションは必要ありません。
+    </para>
+
+    <note>
+      <title>プレイブックによって生成された証明書は自己署名されています</title>
+      <para>
+        このプレイブックは、共通名もサブジェクト代替名も持たず、<filename>/etc/rmt/ssl/rmt-ca.crt</filename>のCA証明書によって署名されていない自己署名サーバー証明書を生成します。ホスト名を検証するクライアントは、そのような証明書を拒否します。クライアントがサーバー証明書を検証する場合は、共通名と必要なサブジェクト代替名を含み、CAによって署名された証明書を自分で発行し、その証明書を<filename>/etc/rmt/ssl/rmt-server.crt</filename>として、秘密鍵を<filename>/etc/rmt/ssl/rmt-server.key</filename>に保存してください。</para>
+    </note>
+    <warning>
+      <title>既存の証明書の上書き</title>
+      <para>
+        以降、プレイブックを実行するたびに、既存のサーバー証明書が上書きされます。
+      </para>
+    </warning>
+
+    <procedure>
+      <step>
+        <para>
+          nginxおよびrmt-serverサービスを停止します。
+        </para>
+<screen>&prompt.root;<command>systemctl stop nginx</command>
+&prompt.root;<command>systemctl stop rmt-server</command></screen>
+      </step>
+      <step>
+        <para>
+          以前に生成された証明書を削除します。
+        </para>
+<screen>&prompt.root;<command>rm /etc/rmt/ssl/rmt-server.*</command></screen>
+      </step>
+      <step>
+        <para>
+          &ansible;プレイブックを使用して証明書を再生成します：
+        </para>
+<screen>&prompt.root;<command>cd /usr/share/ansible/rmt</command>
+&prompt.root;<command>ansible-playbook site.yml</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="rmt-regenerating-certificates-ca">
+    <title>CA証明書およびHTTPS証明書の再生成</title>
+
+    <para>
+      CA証明書は、有効期限が切れた後、またはセキュリティ上の問題が発生した場合に再生成できます。
+    </para>
+
+    <warning>
+      <title>すべてのクライアントにCA証明書をインポートします</title>
+      <para>
+        新しく生成されたCA証明書は、&rmt;サーバーに登録されているすべてのクライアントにインポートする必要があります。証明書がインポートされない場合、クライアントは&rmt;サーバーへの安全な接続を確立できず、その後のすべてのパッケージ更新および登録要求はSSL/TLS検証エラーで失敗します。</para>
+   <para>
+        証明書をインポートするには、クライアントマシンで<command>rmt-client-setup</command>スクリプトを実行します。</para>
+    </warning>
+    <procedure>
+      <step>
+        <para>
+          nginxサービスとrmt-serverサービスを停止します。
+        </para>
+<screen>&prompt.root;<command>systemctl stop nginx</command></screen>
+</step>
+<step>
+<para>rmt-serverサービスを停止します。</para>
+<screen>&prompt.root;<command>systemctl stop rmt-server</command></screen>
+      </step>
+      <step>
+        <para>
+          以前に生成されたCA証明書およびHTTPS証明書を削除します。
+        </para>
+<screen>&prompt.root;<command>rm /etc/rmt/ssl/rmt-ca.*
+  rm /etc/rmt/ssl/rmt-server.*</command>
+</screen>
+      </step>
+      <step>
+        <para>
+          &ansible;プレイブックを使用して証明書を再生成します：
+        </para>
+<screen>&prompt.root;<command>cd /usr/share/ansible/rmt</command>
+&prompt.root;<command>ansible-playbook site.yml</command></screen>
+      </step>
+    </procedure>
+  </section>
+</topic>

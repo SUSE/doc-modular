@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="systemd-mailto"
+       role="task" xml:lang="es-es"
+       xmlns="http://docbook.org/ns/docbook" version="5.2"
+       xmlns:its="http://www.w3.org/2005/11/its"
+       xmlns:xi="http://www.w3.org/2001/XInclude"
+       xmlns:xlink="http://www.w3.org/1999/xlink"
+       xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Configuración de la notificación por correo electrónico para &systemd;</title>
+    <meta name="maintainer" content="fs@suse.com" its:translate="no"/>
+  </info>
+  <para>
+    Para configurar las notificaciones por correo electrónico para los servicios de systemd que fallan, se requieren varios componentes:
+  </para>
+  <orderedlist>
+    <listitem>
+      <para>
+        Un servidor de correo electrónico correctamente configurado (Postfix, por ejemplo) en el sistema que ejecuta el servicio (no cubierto en este artículo). 
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        Un guion que envíe un mensaje de correo electrónico.
+      </para>
+    </listitem>  
+    <listitem>
+      <para>
+        Un servicio de systemd que ejecute el guion de correo electrónico.
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        Una modificación del archivo de servicio para el que se debe enviar la notificación de fallo (añadiendo una opción <literal>OnFailure</literal> y los destinatarios del correo electrónico).
+      </para>
+    </listitem>
+  </orderedlist>
+  <section>
+    <title>El guion de correo electrónico</title>
+    <para>
+      El guion requiere el nombre del servicio como parámetro de entrada. Obtiene una o más direcciones de correo electrónico del entorno del servicio. Esto le permite utilizar un único guion y un único servicio para gestionar los fallos de todo el sistema. Cada archivo de servicio especifica sus propios destinatarios para el aviso de fallo.
+    </para>
+    <procedure>
+      <step>
+        <para>
+          Crear el guion <filename>/usr/local/bin/send_service_failure_email.sh</filename>.
+        </para>
+<screen>#!/bin/sh
+
+# Send an alert email when a systemd service fails (via failure_email@.service)
+# Parameter: Service name (via %i from the service file)
+#
+# Email address(es) (comma separated, no spaces) must be configured in
+# the service file as environment ALERT_EMAILS:
+# Environment="ALERT_EMAILS=mail1@DOMAIN,mail2@DOMAIN"
+#
+
+UNIT="$1"
+
+# Fetch the environment variables from the failing unit
+ENV_VARS=$(systemctl show -p Environment --value "$UNIT")
+# Extract the value of ALERT_EMAILS
+EMAILS=\
+$(printf '%s\n' "$ENV_VARS" | tr ' ' '\n' | grep '^ALERT_EMAILS=' | cut -d= -f2)
+
+
+# Set fallback email address
+if [ -z "$EMAILS" ]; then
+    EMAILS="root@DOMAIN"
+fi
+
+/usr/sbin/sendmail -t &lt;&lt;EOF
+From: $(hostname)@DOMAIN
+To: $EMAILS
+Subject: [ALERT] Systemd service failure for: $UNIT
+
+The systemd service for $UNIT failed to execute on $(hostname) at $(date).
+
+Check journalctl -u $UNIT for details.
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          Sustituya <replaceable>DOMAIN</replaceable> por el nombre de dominio correcto. Verifique también que <command>hostname</command> proporcione el resultado deseado. Si no es así, sustitúyalo por una cadena de texto fija. Por último, considere cambiar la dirección de correo electrónico de reserva.
+        </para>
+      </step>  
+      <step>
+        <para>
+          Haga que el guion sea ejecutable:
+        </para>
+<screen>&prompt.sudo;chmod 755 /usr/local/bin/send_service_failure_email.sh</screen>
+      </step>
+    </procedure>
+  </section>
+  <section>
+    <title>El servicio de systemd que ejecuta el guion de correo electrónico</title>
+    <para>
+      Para activar un evento en caso de fallo, systemd requiere un archivo de servicio al que llamar en dicho evento.
+    </para>
+    <procedure>
+      <step>
+      <para>
+        Cree el archivo de servicio <filename>/etc/systemd/system/failure_email@.service</filename>.
+      </para>
+<screen>[Unit]
+Description=Send email notification on service failure for %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/send_service_failure_email.sh %i
+</screen>
+      </step>
+      <step>
+        <para>
+          Verifique el archivo de servicio y solucione los problemas notificados:
+        </para>
+<screen>&prompt.user;systemd-analyze verify /etc/systemd/system/failure_email@.service</screen>
+        <para>
+        Si el comando no devuelve ningún resultado, el archivo ha pasado la verificación correctamente.
+        </para>
+      </step>
+      <step>
+        <para>
+          Pruebe el procedimiento. Inicie el servicio utilizando la instancia <systemitem>dbus</systemitem> para realizar pruebas. (Puede usar cualquier otro servicio que se esté ejecutando actualmente. En este ejemplo se usa dbus porque se garantiza que el servicio se ejecutará en cualquier instalación &suse;.)
+        </para>
+<screen>&prompt.sudo;systemctl start failure_email@dbus.service</screen>
+        <para>
+          Si la prueba se realiza correctamente, la dirección de correo electrónico de reserva del <filename>send_service_failure_email.sh</filename> recibe un correo electrónico con el asunto <literal>[ALERT] Systemd service failure for:
+          dbus</literal>. (Esto es solo una prueba; no hay ningún problema con el servicio <systemitem>dbus</systemitem>. Puede eliminar el correo electrónico sin riesgo y no es necesario realizar ninguna acción).
+        </para>
+        <para>
+          Además, inspeccione el registro:
+        </para>
+<screen>&prompt.user;journalctl -u failure_email@dbus.service</screen>
+        <para>
+          Si la prueba se ha superado correctamente, continúe con el último paso para realizar los cambios necesarios en sus archivos de servicio.
+        </para>
+      </step>
+    </procedure>
+  </section>
+  <section>
+    <title>Edición de archivos de servicio</title>
+  <procedure>
+    <step>
+      <para>
+        Para recibir una notificación de fallo por correo electrónico de un servicio, añada una opción <literal>OnFailure</literal> al archivo de servicio y especifique los destinatarios del correo electrónico.
+      </para>
+<screen>[Unit]
+Description="Hello World script"
+OnFailure<co xml:id="systemd-mailto-onfailure"/>=failure-email@<co xml:id="systemd-mailto-unit"/>%N.service
+
+[Service]
+Environment<co xml:id="systemd-mailto-user"/>="ALERT_EMAILS=mail1@DOMAIN,mail2@DOMAIN"
+ExecStart=/usr/local/bin/helloworld.sh
+</screen>
+      <calloutlist>
+        <callout arearefs="systemd-mailto-onfailure">
+          <para>
+            La opción <literal>OnFailure</literal> toma un servicio como argumento.
+          </para>
+        </callout>
+        <callout arearefs="systemd-mailto-unit">
+          <para>
+            <literal>%N</literal> especifica el nombre base del archivo de servicio (sin el sufijo del nombre de archivo) (<literal>helloworld</literal> en este ejemplo). Esto es igual al nombre del servicio y se pasa al guion como <literal>%i</literal> en el archivo <literal>failure_email@.service</literal>.
+          </para>
+        </callout>
+        <callout arearefs="systemd-mailto-user">
+          <para>
+            La opción <literal>Environment</literal> le permite definir o establecer variables de entorno para el servicio respectivo. Este parámetro define la variable <varname>ALERT_EMAILS</varname> y establece su valor en las direcciones de correo electrónico deseadas. Si especifica más de una dirección de correo electrónico, utilice una coma como separador (sin espacios en blanco).       
+          </para>
+        </callout>
+      </calloutlist>
+    </step>
+    <step>
+      <para>
+        Verifique el archivo de servicio y solucione los problemas notificados:
+      </para>
+      <screen>&prompt.user;systemd-analyze verify /etc/systemd/system/helloworld.service</screen>
+    </step>
+    <result>
+      <para>
+        Ha configurado correctamente la notificación de fallos para los servicios &systemd;.
+      </para>
+    </result>
+  </procedure>
+  </section>
+</topic>

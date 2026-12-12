@@ -1,0 +1,391 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="deploy-sap-hana-ansible-hosts-ha"
+ role="task" xml:lang="de-de"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Bereitstellung eines &ha; &hana;-Clusters auf vorhandenen Hosts</title>
+    <!-- can be changed via merge in the assembly -->
+    <!--add author's email address-->
+    <meta name="maintainer" content="eliska.romanova@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Stellen Sie ein hochverfügbares (HA) &hana;-Scale-up-System auf vorhandenen Hosts bereit, indem Sie &ansible; für die Automatisierung verwenden. Mit &ansible; können Sie mit minimalem manuellem Aufwand eine ausfallsichere, skalierbare und unternehmenstaugliche Umgebung schaffen, die für geschäftskritische Workloads geeignet ist. Dieses Verfahren ist für Systemadministratoren, DevOps-Ingenieure und &sap;-Basis-Berater gedacht, die über praktische Kenntnisse von &ansible; und &sap;-Prinzipien verfügen.
+      </para>
+    </abstract>
+  </info>
+  <para>
+    Das resultierende Setup besteht aus zwei &hana;-Datenbank-Scale-up-Servern. Sie sind in einem HA-Cluster mit Systemreplikation konfiguriert.
+  </para>
+  <procedure><title>Bereitstellung auf vorhandenen Hosts</title>
+    <para>
+      Stellen Sie vor der Implementierung sicher, dass zwei Hosts bereitgestellt wurden und &productnameshort; 16 ausführen.
+    </para>
+    <step>
+      <para>
+        Konfigurieren Sie den passwortlosen SSH-Zugriff von Ihrem Kontrollknoten aus, um sicher mit den vorhandenen Hosts zu kommunizieren.
+      </para>
+      <substeps>
+        <step>
+          <para>
+            Generieren Sie einen SSH-Schlüssel, falls Sie noch keinen haben. Lassen Sie die Passphrase für den passwortlosen Zugriff leer.
+          </para>
+<screen>&prompt.user;<command>ssh-keygen -t rsa -b 4096 -f ~/.ssh/sap_rsa -N ""</command></screen>
+        </step>
+        <step>
+          <para>
+            Kopieren Sie den öffentlichen SSH-Schlüssel auf Ihre vorhandenen Ziel-Hosts.
+          </para>
+<screen>&prompt.user;<command>ssh-copy-id -i ~/.ssh/sap_rsa.pub root@<replaceable>HOST_IP</replaceable></command></screen>
+        </step>
+        <step>
+          <para>
+            Fügen Sie die Ziel-Hosts zu Ihrer <filename>known_hosts</filename>-Datei hinzu, um manuelle SSH-Verifizierungsaufforderungen zu vermeiden.
+          </para>
+<screen>&prompt.user;<command>ssh-keyscan -H <replaceable>HOST_IP</replaceable> >> ~/.ssh/known_hosts</command></screen>
+        </step>
+      </substeps>
+    </step>
+    <step>
+      <para>
+        Installieren Sie das Schema <package>sles_sap_automation</package>. Das Schema stellt &ansible; und die erforderlichen &sap;-Rollen und -Playbooks zusammen bereit, um Abhängigkeitsprobleme zu vermeiden.
+      </para>
+<screen>&prompt.sudo;<command>zypper install --type pattern sles_sap_automation</command></screen>
+      <substeps>
+        <step>
+          <para>
+            Überprüfen Sie, ob das Schema mit allen seinen Komponenten installiert ist.
+          </para>
+<screen>&prompt.sudo; <command>zypper info --type pattern sles_sap_automation</command>
+
+Refreshing service 'SUSE_Linux_Enterprise_Server_for_SAP_applications_16.0_x86_64'.
+Retrieving repository 'SLE-Product-SLES_SAP-16.0' metadata ...[done]
+Building repository 'SLE-Product-SLES_SAP-16.0' cache ...[done]
+Loading repository data...
+Reading installed packages...
+
+Information for pattern sles_sap_automation:
+--------------------------------------------
+Repository      : SLE-Product-SLES_SAP-16.0
+Name            : sles_sap_automation
+Version         : 16.0-160000.5.1
+Arch            : x86_64
+Vendor          : SUSE LLC &lt;https://www.suse.com/>
+Buddy Package   : patterns-sap-automation-16.0-160000.5.1.x86_64
+Installed       : Yes
+Visible to User : Yes
+Summary         : Automation deployment for SAP systems
+Description     : 
+    Ansible playbooks and roles
+Contents        : 
+    S  | Name                             | Type    | Dependency
+    ---+----------------------------------+---------+-----------
+    i+ | pattern:sles_sap_automation      | pattern | Required
+    i  | pattern:sles_sap_base_sap_server | pattern | Required
+    i  | ansible                          | package | Required
+    i  | ansible-linux-system-roles       | package | Required
+    i  | ansible-sap-infrastructure       | package | Required
+    i  | ansible-sap-install              | package | Required
+    i  | ansible-sap-operations           | package | Required
+    i  | ansible-sap-playbooks            | package | Required
+    i  | ansible-trento                   | package | Required</screen>
+        </step>
+      </substeps>
+    </step>
+    <step>
+      <para>
+        Erstellen Sie einen dedizierten Arbeitsbereich für Ihre Implementierung.
+      </para>
+      <important>
+        <title>Ändern Sie keine Standard-Playbooks</title>
+        <para>
+          Ändern Sie die Standarddateien in <filename>/usr/share/ansible/playbooks/</filename> nicht direkt. Zukünftige Paketaktualisierungen überschreiben Ihre Änderungen.
+        </para>
+      </important>
+      <substeps>
+        <step>
+          <para>
+            Erstellen Sie ein Verzeichnis, um Ihre Konfigurationsdateien zu isolieren. Beispiel:
+          </para>
+<screen>&prompt.user;<command>mkdir -p playbooks/H01</command></screen>
+        </step>
+        <step>
+          <para>
+            Kopieren Sie die folgenden Standardvariablen- und Inventardateien aus dem <filename>sap_hana_ha</filename>-Szenario in Ihr neues Verzeichnis:
+          </para>
+          <itemizedlist>
+            <listitem>
+              <para>
+                <filename>ansible_extravars.yml</filename> enthält szenariospezifische Variablen.
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                <filename>optional/ansible_extravars_existing_hosts.yml</filename> enthält plattformspezifische Variablen.
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                <filename>optional/ansible_inventory_noninteractive.yml</filename> enthält die Inventardefinition vorhandener Hosts.
+              </para>
+            </listitem>
+          </itemizedlist>
+<screen>&prompt.user;<command>cp /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_hana_ha/ansible_extravars.yml playbooks/H01/</command></screen>
+<screen>&prompt.user;<command>cp /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_hana_ha/optional/ansible_extravars_existing_hosts.yml playbooks/H01/</command></screen>
+<screen>&prompt.user;<command>cp /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_hana_ha/optional/ansible_inventory_noninteractive.yml playbooks/H01/</command></screen>
+        </step>
+      </substeps>
+    </step>
+    <step>
+      <para>
+        Aktualisieren Sie die Variablendatei <filename>ansible_extravars.yml</filename>.
+      </para>
+      <important>
+        <title>Variablenplatzhalter ersetzen</title>
+        <para>
+          In den Variablendateien gibt es einen Platzhalter <literal>ENTER_STRING_VALUE_HERE</literal>. Sie müssen alle Instanzen dieses Platzhalters durch die tatsächlichen Werte aus Ihrer Umgebung ersetzen. Die folgenden Schritte enthalten nur zu bestimmten Variablen zusätzliche Informationen.
+        </para>
+      </important>
+      <substeps>
+        <step>
+          <para>
+            Setzen Sie die folgende Variable auf die Topologie, die in <filename>ansible_extravars_existing_hosts.yml</filename> unter <varname>sap_vm_provision_existing_hosts_host_specifications_dictionary</varname> definiert ist.
+          </para>
+<screen language="yaml">sap_vm_provision_host_specification_plan: "xsmall_256gb"</screen>
+        </step>
+        <step>
+          <para>
+            Definieren Sie das SAP-Produkt und die Installationsquelle. Setzen Sie die Variable <varname>sap_software_product</varname> auf das Produkt, das in <filename>ansible_extravars.yml</filename> unter <varname>sap_software_install_dictionary</varname> definiert ist.
+          </para>
+<screen language="yaml">sap_software_product: "sap_hana_2_sps08_install"
+sap_install_media_detect_source_directory: "/software"
+</screen>
+          <note>
+            <title>Optionen für den Software-Download</title>
+            <para>
+              <emphasis role="bold">Manueller Download (Standard)</emphasis>
+            </para>
+            <para>
+              Standardmäßig erwartet das Playbook, dass Sie alle erforderlichen &sap;-Installationsdateien manuell herunterladen und in dem Verzeichnis ablegen, das durch die Variable <varname>sap_install_media_detect_source_directory</varname> definiert ist.
+            </para>
+            <para>
+              <emphasis role="bold">Automatisierter Download</emphasis>
+            </para>
+            <para>
+              Für eine automatisiertere Einrichtung können Sie das optionale <package>ansible-sap-launchpad</package>-Paket von &ph; installieren. Wenn dieses Paket vorhanden ist, kann das Playbook die Software automatisch vom &sap;-Launchpad herunterladen. Um dies zu aktivieren, müssen Sie Ihre S-User-Anmeldedaten in den Variablen <varname>sap_id_user</varname> und <varname>sap_id_user_password</varname> angeben.
+            </para>
+          </note>
+        </step>
+        <step>
+          <para>
+            Aktivieren und definieren Sie Ihr Master-Passwort.
+          </para>
+<screen language="yaml"># Use a master password for SAP HANA installation (y/n) (String).
+sap_hana_install_use_master_password: "y"  
+
+# The master password for SAP HANA (String).
+sap_hana_install_master_password: '<replaceable>YOUR_SECURE_PASSWORD</replaceable>'
+</screen>
+        </step>
+        <step>
+          <para>
+            Setzen Sie die Variable für virtuelle Overlay-IP-Adressen. Die Variable muss einer bestimmten Konvention für eine gegebene Plattform folgen. Beispiel:
+          </para>
+<screen language="yaml">sap_vm_provision_ha_vip_hana_primary: "10.10.10.90"
+</screen>
+        </step>
+      </substeps>
+    </step>
+    <step>
+      <para>
+        Aktualisieren Sie die Variablendatei <filename>ansible_extravars_existing_hosts.yml</filename>.
+      </para>
+      <substeps>
+        <step>
+          <para>
+            &ansible; erkennt die Domäne automatisch aus der <filename>/etc/hosts</filename>-Datei, aber die folgende Variable kann dies überschreiben:
+          </para>
+<screen language="yaml">sap_general_preconfigure_domain: "{{ ansible_facts['domain'] }}"</screen>
+        </step>
+        <step>
+          <para>
+            Aktualisieren Sie die folgende Variable mit dem Pfad zum SSH-Schlüssel, der auf dem Kontrollknoten vorhanden ist und in <filename>authorized_keys</filename> auf den vorhandenen Hosts aktualisiert wird. Beispiel:
+          </para>
+<screen language="yaml">sap_vm_provision_ssh_host_private_key_file_path: "/root/.ssh/sap_rsa"</screen>
+        </step>
+      </substeps>
+    </step>
+    <step>
+      <para>
+        Aktualisieren Sie die <filename>ansible_inventory_noninteractive.yml</filename>-Inventardatei mit den Verbindungsdetails Ihrer Hosts. Beispiel:
+      </para>
+      <itemizedlist>
+        <listitem>
+          <para>
+            Primärer Datenbank-Host: <literal>hana01</literal>
+          </para>
+          <itemizedlist>
+            <listitem>
+              <para>
+                IP: 10.10.10.10
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                SSH-Schlüsselpfad: <filename>/root/.ssh/sap_rsa</filename>
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                Vereinfachte SSH-Argumente ohne Bastion-Host.
+              </para>
+            </listitem>
+          </itemizedlist>
+        </listitem>
+        <listitem>
+          <para>
+            Sekundärer Datenbank-Host: <literal>hana02</literal>
+          </para>
+          <itemizedlist>
+            <listitem>
+              <para>
+                IP: 10.10.10.11
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                SSH-Schlüsselpfad: <filename>/root/.ssh/sap_rsa</filename>
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                Vereinfachte SSH-Argumente ohne Bastion-Host.
+              </para>
+            </listitem>
+          </itemizedlist>
+        </listitem>
+      </itemizedlist>
+<screen language="yaml">---
+
+hana_primary:
+  hosts:
+    hana01:
+      ansible_host: "10.10.10.10"
+      ansible_port: 22
+      ansible_user: root
+      ansible_ssh_private_key_file: "/root/.ssh/sap_rsa"
+      ansible_ssh_common_args: >-
+        -o ConnectTimeout=180 -o ControlMaster=auto -o ControlPersist=3600s
+        -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ForwardX11=no
+
+hana_secondary:
+  hosts:
+    hana02:
+      ansible_host: "10.10.10.11"
+      ansible_port: 22
+      ansible_user: root
+      ansible_ssh_private_key_file: "/root/.ssh/sap_rsa"
+      ansible_ssh_common_args: >-
+        -o ConnectTimeout=180 -o ControlMaster=auto -o ControlPersist=3600s
+        -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ForwardX11=no
+</screen>
+      <note>
+        <title>Inventargruppennamen</title>
+        <para>
+          Vermeiden Sie es, die Gruppennamen (<varname>hana_primary</varname>, <varname>hana_secondary</varname>) in der Inventardatei zu ändern. Diese Namen werden im Implementierungs-Playbook verwendet. Eine Umbenennung würde eine Anpassung des Playbooks erfordern, um alle Host-Einträge zu ändern.
+        </para>
+      </note>
+    </step>
+    <step>
+      <para>
+        Testen Sie die &ansible;-Verbindung. Überprüfen Sie, ob &ansible; erfolgreich eine Verbindung zu Ihren Ziel-Hosts herstellen kann, indem Sie das Inventar und die von Ihnen konfigurierten SSH-Schlüssel verwenden.
+      </para>
+<screen>&prompt.sudo;<command>ansible -i playbooks/H01/ansible_inventory_noninteractive.yml all -m ansible.builtin.ping</command>
+
+hana02 | SUCCESS => {
+    "ansible_facts": {
+        "discovered_interpreter_python": "/usr/bin/python3.13"
+    },
+    "changed": false,
+    "ping": "pong"
+}
+
+hana01 | SUCCESS => {
+    "ansible_facts": {
+        "discovered_interpreter_python": "/usr/bin/python3.13"
+    },
+    "changed": false,
+    "ping": "pong"
+}
+</screen>
+    </step>
+    <step>
+      <para>
+        Verschlüsseln Sie die Dateien mit &ansible; Vault. Dateien können entweder über eine Eingabeaufforderung oder mit einer Passwortdatei verschlüsselt werden. Die Passwortdatei-Methode ist in größeren Umgebungen aufgrund der Wiederverwendbarkeit einfacher.
+      </para>
+<screen>&prompt.user;<command>echo "<replaceable>YOUR_SECURE_VAULT_PASSWORD</replaceable>" > password.key</command></screen>
+<screen>&prompt.user;<command>chmod 600 password.key</command></screen>
+<screen>&prompt.sudo;<command>ansible-vault encrypt --vault-password-file password.key \
+  playbooks/H01/ansible_extravars.yml \
+  playbooks/H01/ansible_extravars_existing_hosts.yml</command>
+
+Encryption successful</screen>
+    </step>
+    <step>
+      <para>
+        Führen Sie das Haupt-Playbook aus Ihrem Arbeitsverzeichnis aus (zum Beispiel <filename>playbooks/H01/</filename>). Es startet den automatisierten Prozess der Installation der SAP-Software.
+      </para>
+<screen>&prompt.sudo;<command>ansible-playbook /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_hana_ha/ansible_playbook.yml \
+  --extra-vars "@./ansible_extravars.yml" \
+  --extra-vars "@./ansible_extravars_existing_hosts.yml" \
+  --inventory "./ansible_inventory_noninteractive.yml" \
+  --vault-password-file password.key
+</command></screen>
+      <para>
+        Die Option <literal>--vault-password-file</literal> entschlüsselt Ihre sensiblen Variablen während des Laufs.
+      </para>
+    </step>
+  </procedure>
+  <para>
+    <emphasis role="bold">Nächste Schritte</emphasis>
+  </para>
+  <para>
+    Sie können nun mit den Aufgaben nach der Installation fortfahren, wie zum Beispiel:
+  </para>
+  <itemizedlist>
+    <listitem>
+      <para>
+        <emphasis role="bold">Systemvalidierung:</emphasis> Durchführung von Zustandsprüfungen und Überprüfung der Funktionalität.
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        <emphasis role="bold">&sap;-Konfiguration:</emphasis> Anwendung der anfänglichen &hana;-Datenbankkonfigurationen.
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        <emphasis role="bold">Datensicherung und -wiederherstellung:</emphasis> Umsetzung einer Strategie zur Datensicherung und -wiederherstellung.
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        <emphasis role="bold">Überwachung:</emphasis> Integration der neuen Landschaft in Ihre bestehenden Überwachungslösungen.
+      </para>
+    </listitem>
+  </itemizedlist>
+</topic>

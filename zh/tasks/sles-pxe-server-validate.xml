@@ -1,0 +1,650 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-validate"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>验证 PXE 服务器设置</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        本节介绍如何验证和测试完整的 PXE 服务器设置，确保所有组件均能正常工作，以支持 &productname; &productnumber; 的网络安装。内容涵盖服务验证、网络连接测试及端到端 PXE 引导验证。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-validate-intro">
+    <title>PXE 服务器验证流程</title>
+    <para>
+      当包括 TFTP、HTTP、DNS、DHCP 和 &grub; 引导加载程序服务在内的所有 PXE 服务器组件均配置完毕后，请验证整个系统是否能正常运行。此验证过程可确保 PXE 客户端能成功引导至 &agama; 安装程序，并可通过网络执行 &productname; &productnumber; 安装。
+    </para>
+    <note>
+      <title>引导文件路径需要可选的“安全引导”步骤</title>
+      <para os="sles">
+        本节提及 <filename>bootx64.efi</filename> 和 <filename>bootaa64.efi</filename>，即 <xref linkend="sles-pxe-server-netboot-directories-uefi-secure-boot-core-efi-fallback"/> 中可选安全引导步骤生成的签名文件。如果您未执行该步骤，则凡是本节引用这些文件的地方，请替换为 <filename>core.efi</filename>（仍位于相应的 <filename>x86_64-efi</filename>/<filename>arm64-efi</filename> 目录下）。
+      </para>
+      <para os="sles4sap">
+        本节提及 <filename>bootx64.efi</filename>，即 <xref linkend="sles-pxe-server-netboot-directories-uefi-secure-boot-core-efi-fallback"/> 中可选安全引导步骤生成的签名文件。如果您未执行该步骤，则凡是本节引用该文件的地方，请替换为 <filename>core.efi</filename>（仍位于 <filename>x86_64-efi</filename> 目录下）。
+      </para>
+    </note>
+  </section>
+  <section xml:id="sles-pxe-server-validate-reqs">
+    <title>PXE 服务器验证要求</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          所有 PXE 服务器组件均已配置且处于运行状态。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          具备 PXE 引导能力的测试客户端系统。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          PXE 服务器与客户端之间的网络连接。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          具备监控服务器服务的管理员权限。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-validate-services">
+    <title>验证 PXE 服务器服务和组件状态</title>
+    <para>
+      在使用 PXE 客户端测试前，先验证所有必要的 PXE 服务器服务是否正常运行且配置正确。
+    </para>
+    <procedure xml:id="proc-validate-services">
+      <title>检查 PXE 服务器服务状态</title>
+      <step>
+        <para>
+          验证 TFTP 服务状态：
+        </para>
+<screen>&prompt.user;<command>systemctl status tftp.socket</command></screen>
+        <para>
+          预期结果：服务处于活跃状态，且在 69 端口侦听。
+        </para>
+      </step>
+      <step>
+        <para>
+          检查 nginx HTTP 服务：
+        </para>
+<screen>&prompt.user;<command>systemctl status nginx</command></screen>
+        <para>
+          预期结果：服务处于活跃状态，且在 80 端口侦听。
+        </para>
+      </step>
+      <step>
+        <para>
+          验证 DNS 服务（如果使用 dnsmasq）：
+        </para>
+<screen>&prompt.user;<command>systemctl status dnsmasq</command></screen>
+        <para>
+          预期结果：服务处于活跃状态，且在 53 端口侦听。
+        </para>
+      </step>
+      <step>
+        <para>
+          检查所选 DHCP 服务器的 DHCP 服务状态：
+        </para>
+        <stepalternatives>
+          <step>
+            <para>
+              对于 ISC DHCP：
+            </para>
+<screen>&prompt.user;<command>systemctl status dhcpd</command></screen>
+          </step>
+          <step>
+            <para>
+              如果使用 dnsmasq DHCP：
+            </para>
+<screen>&prompt.user;<command>systemctl status dnsmasq</command></screen>
+          </step>
+          <step>
+            <para>
+              对于 &kea; DHCP：
+            </para>
+<screen>&prompt.user;<command>systemctl status kea-dhcp4 kea-dhcp6</command></screen>
+          </step>
+        </stepalternatives>
+        <para>
+          预期结果：DHCP 服务处于活跃状态，且在适当的端口侦听。
+        </para>
+      </step>
+      <step>
+        <para>
+          验证 IPv6 路由器通告（如果已配置）：
+        </para>
+<screen>&prompt.user;<command>systemctl status radvd</command></screen>
+        <para>
+          预期结果：服务处于活跃状态（适用于 IPv6 环境）。
+        </para>
+      </step>
+      <step>
+        <para>
+          检查 NTP 服务：
+        </para>
+<screen>&prompt.user;<command>systemctl status chronyd</command></screen>
+        <para>
+          预期结果：服务处于活跃状态且已完成时间同步。
+        </para>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-validate-network">
+    <title>测试网络连接和文件访问</title>
+    <para>
+      验证 PXE 客户端能否通过 TFTP 和 HTTP 两种协议访问网络中的引导文件和安装内容。
+    </para>
+    <procedure xml:id="proc-validate-network">
+      <title>测试网络文件访问</title>
+      <step>
+        <para>
+          测试能否通过 TFTP 访问引导加载程序文件：
+        </para>
+<screen>&prompt.user;<command>tftp localhost -c get /boot/grub2/x86_64-efi/bootx64.efi /tmp/test-bootx64.efi</command></screen>
+        <para>
+          验证是否成功检索了文件：
+        </para>
+<screen>&prompt.user;<command>file /tmp/test-bootx64.efi</command></screen>
+        <para>
+          清理测试文件：
+        </para>
+<screen>&prompt.user;<command>rm /tmp/test-bootx64.efi</command></screen>
+      </step>
+      <step>
+        <para>
+          测试能否通过 HTTP 访问 &grub; 配置：
+        </para>
+<screen>&prompt.user;<command>curl -I http://localhost/boot/grub2/grub.cfg</command></screen>
+        <para>
+          预期结果：返回 HTTP 200 OK 响应。
+        </para>
+      </step>
+      <step>
+        <para>
+          验证能否通过 HTTP 访问安装程序文件：
+        </para>
+<screen>&prompt.user;<command>curl -I http://localhost/boot/images/SLES-16.0/x86_64/liveiso/LiveOS/squashfs.img</command></screen>
+        <para>
+          预期结果：返回 HTTP 200 OK 响应，并包含正确的内容长度。
+        </para>
+      </step>
+      <step>
+        <para>
+          测试 DNS 解析（如果配置了本地 DNS）：
+        </para>
+<screen>&prompt.user;<command>nslookup pxe.example.net localhost</command></screen>
+        <para>
+          预期结果：能正确解析出 A 记录和 AAAA 记录。
+        </para>
+      </step>
+      <step>
+        <para>
+          验证自动索引目录的浏览功能：
+        </para>
+<screen>&prompt.user;<command>curl http://localhost/boot/</command></screen>
+        <para>
+          预期结果：显示目录列表，包含引导文件。
+        </para>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-validate-dhcp">
+    <title>验证 DHCP 功能</title>
+    <para>
+      测试 DHCP 服务器的响应，确认其能为不同类型的客户端提供正确的引导信息。
+    </para>
+    <procedure xml:id="proc-validate-dhcp">
+      <title>测试 DHCP 服务器响应</title>
+      <step>
+        <para>
+          检查 DHCP 端口绑定：
+        </para>
+<screen>&prompt.user;<command>ss -ulnp | grep -E ":67|:547"</command></screen>
+        <para>
+          预期结果：DHCP 服务在 67 端口 (IPv4) 和 547 端口 (IPv6) 侦听。
+        </para>
+      </step>
+      <step>
+        <para>
+          实时监控所选 DHCP 服务器的 DHCP 请求：
+        </para>
+        <stepalternatives>
+          <step>
+            <para>
+              对于 ISC DHCP：
+            </para>
+<screen>&prompt.user;<command>journalctl -u dhcpd -f</command></screen>
+          </step>
+          <step>
+            <para>
+              对于 dnsmasq：
+            </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq -f</command></screen>
+          </step>
+        </stepalternatives>
+        <para>
+          使此命令保持运行状态，以便在测试期间观察 DHCP 活动。
+        </para>
+      </step>
+      <step>
+        <para>
+          使用 dhcping（如果可用）测试 DHCP 响应：
+        </para>
+<screen>&prompt.user;<command>dhcping -s 192.168.1.200</command></screen>
+        <para>
+          预期结果：从服务器收到成功的 DHCP 响应。
+        </para>
+      </step>
+      <step>
+        <para>
+          检查所选 DHCP 服务器的活动 DHCP 租约：
+        </para>
+        <stepalternatives>
+          <step>
+            <para>
+              对于 ISC DHCP：
+            </para>
+<screen>&prompt.user;<command>cat /var/lib/dhcp/dhcpd.leases</command></screen>
+          </step>
+          <step>
+            <para>
+              对于&kea;：
+            </para>
+<screen>&prompt.user;<command>cat /var/lib/kea/dhcp4.leases</command></screen>
+          </step>
+        </stepalternatives>
+        <para>
+          预期结果：测试客户端的租约条目存在。
+        </para>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-validate-pxe-boot">
+    <title>端到端 PXE 引导测试</title>
+    <para>
+      使用实际客户端系统执行完整的 PXE 引导测试，验证从 DHCP 到 &agama; 安装程序启动的整个引导过程。
+    </para>
+    <procedure xml:id="proc-validate-pxe-boot">
+      <title>测试完整的 PXE 引导流程</title>
+      <step>
+        <para>
+          准备测试客户端系统：
+        </para>
+        <itemizedlist>
+          <listitem>
+            <para>
+              配置 BIOS/UEFI 以启用网络引导功能。
+            </para>
+          </listitem>
+          <listitem>
+            <para>
+              将网络引导设置为第一引导优先级。
+            </para>
+          </listitem>
+          <listitem>
+            <para>
+              将客户端连接到 PXE 服务器所在的同一网络。
+            </para>
+          </listitem>
+        </itemizedlist>
+      </step>
+      <step>
+        <para>
+          在客户端引导期间监控 PXE 服务器日志：
+        </para>
+<screen>&prompt.user;<command>journalctl -f | grep -E "dhcp|tftp|nginx"</command></screen>
+      </step>
+      <step>
+        <para>
+          引导测试客户端，并观察以下流程是否正常：
+        </para>
+        <orderedlist>
+          <listitem>
+            <para>
+              客户端应通过 DHCP 获取 IP 地址。
+            </para>
+          </listitem>
+          <listitem>
+            <para>
+              客户端应通过 TFTP 下载引导加载程序。
+            </para>
+          </listitem>
+          <listitem>
+            <para>
+              应显示包含安装选项的 &grub; 菜单。
+            </para>
+          </listitem>
+          <listitem>
+            <para>
+              内核和 initrd 应通过 HTTP 加载。
+            </para>
+          </listitem>
+          <listitem>
+            <para>
+              &agama; 安装程序应成功启动。
+            </para>
+          </listitem>
+        </orderedlist>
+      </step>
+      <step>
+        <para>
+          通过测试不同类型的客户端，验证客户端体系结构检测功能：
+        </para>
+        <itemizedlist>
+          <listitem>
+            <para>
+              传统 BIOS x86_64 系统（应获取 <filename>core.0</filename>）。
+            </para>
+          </listitem>
+          <listitem>
+            <para>
+              UEFI x86_64 系统（应获取 <filename>bootx64.efi</filename>）。
+            </para>
+          </listitem>
+          <listitem os="sles">
+            <para>
+              UEFI aarch64 系统（应获取 <filename>bootaa64.efi</filename>）。
+            </para>
+          </listitem>
+        </itemizedlist>
+      </step>
+      <step>
+        <para>
+          测试 IPv6 PXE 引导（如果已配置 IPv6）：
+        </para>
+        <itemizedlist>
+          <listitem>
+            <para>
+              在测试客户端上启用仅限 IPv6 的网络配置。
+            </para>
+          </listitem>
+          <listitem>
+            <para>
+              验证 DHCPv6 地址分配。
+            </para>
+          </listitem>
+          <listitem>
+            <para>
+              确认 IPv6 bootfile-url 已正确分发。
+            </para>
+          </listitem>
+        </itemizedlist>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-validate-installation">
+    <title>验证 &agama; 安装程序功能</title>
+    <para>
+      验证 &agama; 安装程序是否能正确启动，并能访问安装源以完成 &productname; &productnumber; 安装。
+    </para>
+    <procedure xml:id="proc-validate-agama">
+      <title>测试 &agama; 安装程序启动</title>
+      <step>
+        <para>
+          验证 &agama; Web 界面的可访问性：
+        </para>
+        <para>
+          在客户端引导过程中，记录分配到的 IP 地址，通过以下方式访问：
+        </para>
+<screen>http://<replaceable>CLIENT_IP_ADDRESS</replaceable></screen>
+        <para>
+          预期结果：&agama; Web 界面能成功加载。
+        </para>
+      </step>
+      <step>
+        <para>
+          在客户端上检查 &agama; 安装程序日志：
+        </para>
+        <para>
+          切换到控制台（按 Alt+F2），运行以下命令：
+        </para>
+<screen>&prompt.root;<command>journalctl -u agama-web-server -f</command></screen>
+        <para>
+          预期结果：&agama; 启动过程中无严重错误。
+        </para>
+      </step>
+      <step>
+        <para>
+          验证安装源的可访问性：
+        </para>
+        <para>
+          对于完整 ISO 安装，检查储存库的访问情况：
+        </para>
+<screen>&prompt.root;<command>curl -I http://192.168.1.200/install/SLES-16.0/x86_64/</command></screen>
+        <para>
+          预期结果：HTTP 403 禁止访问。此位置特意未启用目录列表；403 响应表明 nginx 正在处理对该路径的请求。&agama; 和 <command>zypper</command> 直接访问储存库中的特定文件，无需目录列表。
+        </para>
+      </step>
+      <step>
+        <para>
+          测试软件包安装能力：
+        </para>
+        <para>
+          在 &agama; 界面中，验证以下各项：
+        </para>
+        <itemizedlist>
+          <listitem>
+            <para>
+              系统能检测到可用磁盘。
+            </para>
+          </listitem>
+          <listitem>
+            <para>
+              网络配置得以保留。
+            </para>
+          </listitem>
+          <listitem>
+            <para>
+              软件包储存库可访问。
+            </para>
+          </listitem>
+          <listitem>
+            <para>
+              安装流程能正常执行至完成。
+            </para>
+          </listitem>
+        </itemizedlist>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-validate-troubleshooting">
+    <title>排查 PXE 服务器验证失败问题</title>
+    <para>
+      本节介绍了 PXE 服务器验证过程中的常见问题及其解决步骤。
+    </para>
+    <section xml:id="sles-pxe-server-validate-troubleshoot-dhcp">
+      <title>DHCP 分配失败</title>
+      <para>
+        客户端在 PXE 引导过程中无法获取 IP 地址。
+      </para>
+      <procedure xml:id="proc-troubleshoot-dhcp-validation">
+        <title>解决 DHCP 验证问题</title>
+        <step>
+          <para>
+            检查 DHCP 服务冲突：
+          </para>
+<screen>&prompt.user;<command>ss -ulnp | grep :67</command></screen>
+        </step>
+        <step>
+          <para>
+            验证网络接口是否已启用：
+          </para>
+<screen>&prompt.user;<command>ip addr show eno1</command></screen>
+        </step>
+        <step>
+          <para>
+            检查 DHCP 地址范围可用性：
+          </para>
+<screen>&prompt.user;<command>nmap -sn 192.168.1.100-199</command></screen>
+        </step>
+        <step>
+          <para>
+            监控 DHCP 日志中的错误：
+          </para>
+<screen>&prompt.user;<command>journalctl -u dhcpd | tail -50</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-validate-troubleshoot-boot">
+      <title>引导文件分发失败</title>
+      <para>
+        客户端能获取 IP 地址，但无法下载引导文件。
+      </para>
+      <procedure xml:id="proc-troubleshoot-boot-validation">
+        <title>解决引导文件问题</title>
+        <step>
+          <para>
+            验证 TFTP 服务可访问性：
+          </para>
+<screen>&prompt.user;<command>tftp 192.168.1.200 -c get /boot/grub2/x86_64-efi/bootx64.efi</command></screen>
+        </step>
+        <step>
+          <para>
+            检查文件权限：
+          </para>
+<screen>&prompt.user;<command>ls -la /srv/tftpboot/boot/grub2/x86_64-efi/</command></screen>
+        </step>
+        <step>
+          <para>
+            监控 TFTP 访问日志：
+          </para>
+<screen>&prompt.user;<command>journalctl -u tftp.socket -f</command></screen>
+        </step>
+        <step>
+          <para>
+            验证客户端体系结构检测：
+          </para>
+<screen>&prompt.user;<command>grep -E "PXEClient|HTTPClient" /var/log/messages</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-validate-troubleshoot-installer">
+      <title>&agama; 安装程序启动失败</title>
+      <para>
+        引导文件已成功加载，但 &agama; 安装程序无法启动。
+      </para>
+      <procedure xml:id="proc-troubleshoot-installer-validation">
+        <title>解决 &agama; 启动问题</title>
+        <step>
+          <para>
+            检查能否通过 HTTP 访问安装程序文件：
+          </para>
+<screen>&prompt.user;<command>curl -I http://192.168.1.200/boot/images/SLES-16.0/x86_64/liveiso/LiveOS/squashfs.img</command></screen>
+        </step>
+        <step>
+          <para>
+            验证 &grub; 配置中的内核参数语法：
+          </para>
+<screen>&prompt.user;<command>grep "root=live:" /srv/tftpboot/boot/grub2/menu.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            监控客户端引导过程：
+          </para>
+<screen>&prompt.user;<command>journalctl -f | grep -E "kernel|initrd|agama"</command></screen>
+        </step>
+        <step>
+          <para>
+            检查网络配置持久性：
+          </para>
+<screen>&prompt.root;<command>ip addr show</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+  <section xml:id="sles-pxe-server-validate-checklist">
+    <title>PXE 服务器验证清单</title>
+    <para>
+      使用以下清单系统性地验证 PXE 服务器配置的所有方面。
+    </para>
+    <table xml:id="table-pxe-validation-checklist">
+      <title>PXE 服务器验证清单</title>
+      <tgroup cols="3">
+        <colspec colnum="1" colname="col1" colwidth="30*"/>
+        <colspec colnum="2" colname="col2" colwidth="50*"/>
+        <colspec colnum="3" colname="col3" colwidth="20*"/>
+        <thead>
+          <row>
+            <entry>组件</entry>
+            <entry>验证步骤</entry>
+            <entry>状态</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>TFTP 服务</entry>
+            <entry>服务处于活跃状态、在 69 端口侦听、文件可访问</entry>
+            <entry>☐</entry>
+          </row>
+          <row>
+            <entry>HTTP 服务</entry>
+            <entry>nginx 处于活跃状态、在 80 端口侦听、安装程序文件可访问</entry>
+            <entry>☐</entry>
+          </row>
+          <row>
+            <entry>DNS 服务</entry>
+            <entry>主机名解析正常、在 53 端口侦听</entry>
+            <entry>☐</entry>
+          </row>
+          <row>
+            <entry>DHCP 服务</entry>
+            <entry>IP 分配正常、引导选项已传递</entry>
+            <entry>☐</entry>
+          </row>
+          <row>
+            <entry>&grub; 配置</entry>
+            <entry>菜单加载正常、体系结构检测正常</entry>
+            <entry>☐</entry>
+          </row>
+          <row>
+            <entry>IPv6 支持</entry>
+            <entry>路由器通告处于活跃状态、DHCPv6 功能正常</entry>
+            <entry>☐</entry>
+          </row>
+          <row>
+            <entry>PXE 引导</entry>
+            <entry>客户端成功引导、获取了正确的引导加载程序</entry>
+            <entry>☐</entry>
+          </row>
+          <row>
+            <entry>&agama; 安装程序</entry>
+            <entry>安装程序启动、Web 界面可访问</entry>
+            <entry>☐</entry>
+          </row>
+          <row>
+            <entry>安装源</entry>
+            <entry>储存库可访问、软件包可安装</entry>
+            <entry>☐</entry>
+          </row>
+          <row>
+            <entry>网络持久性</entry>
+            <entry>安装过程中网络配置保持正常</entry>
+            <entry>☐</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </table>
+  </section>
+  <section xml:id="sles-pxe-server-validate-conclusion">
+    <title>验证总结</title>
+    <para>
+      经过充分验证的 PXE 服务器应能展现完整的端到端功能——从客户端网络引导到 &agama; 安装程序启动的整个流程均可成功完成。所有服务需无错误运行，且客户端应能通过网络完成 &productname; &productnumber; 安装。定期执行验证测试可确保 PXE 基础架构在自动化部署场景中持续可靠运行。
+    </para>
+  </section>
+</topic>

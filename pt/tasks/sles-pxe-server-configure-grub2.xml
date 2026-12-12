@@ -1,0 +1,721 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-configure-grub2"
+ role="task" xml:lang="pt-br"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Configurando o &grub; para inicialização PXE</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Esta seção descreve como configurar o carregador de boot &grub; para inicialização baseada em PXE no &productname; &productnumber;. Ela aborda a criação da estrutura de diretórios de inicialização de rede, a configuração de carregadores de boot específicos da arquitetura e a criação de um menu de inicialização com suporte a várias arquiteturas e tipos de instalação.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-configure-grub2-intro">
+    <title>Estrutura de configuração de inicialização PXE do &grub;</title>
+    <para>
+      O &grub; atua como carregador de boot de rede para clientes PXE, carregando o kernel e os arquivos initrd para iniciar o instalador &agama;. Esta seção mostra como criar uma configuração &grub; que detecta a arquitetura do cliente, seleciona a interface de rede correta e fornece um menu de inicialização que abrange vários tipos de instalação e arquiteturas de destino.
+    </para>
+    <para>
+      A configuração é dividida em arquivos separados para detecção de arquitetura, definições de variáveis e entradas do menu de inicialização. Essa divisão permite adicionar configurações específicas da máquina e arquivos de controle de instalação automática sem duplicar a configuração compartilhada.
+    </para>
+  </section>
+  <section xml:id="sles-pxe-server-configure-grub2-reqs">
+    <title>Requisitos para a configuração de inicialização PXE do &grub;</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          Garanta que a estrutura de diretórios de inicialização de rede do &grub; já esteja pronta, conforme descrito nas seções anteriores.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Certifique-se de que os arquivos do instalador estejam devidamente organizados, conforme descrito nas seções anteriores.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Os pacotes &grub; para todas as arquiteturas de destino devem ser instalados: <package>grub2-x86_64-efi</package>, <package>grub2-i386-pc</package>, <package os="sles">grub2-arm64-efi</package> e <package>grub2-powerpc-ieee1275</package>
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          O pacote <package>shim</package> para suporte a &uefisecboot; (opcional).
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Acesso administrativo ao <filename>/srv/tftpboot</filename> ou à raiz do PXE equivalente.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-configure-grub2-main-config">
+    <title>Criando a configuração do &grub;</title>
+    <para>
+      O arquivo de configuração do &grub; executa três tarefas principais: detectar a arquitetura do cliente, gerenciar as interfaces de rede e carregar outros arquivos de configuração. Esta abordagem modular oferece flexibilidade para diversos cenários de implantação.
+    </para>
+    <procedure xml:id="proc-create-main-grub-config">
+      <title>Configurando o arquivo <filename>grub.cfg</filename> principal</title>
+      <step>
+        <para>
+          Crie o arquivo de configuração principal do &grub; em <filename>/srv/tftpboot/boot/grub2/grub.cfg</filename>:
+        </para>
+<screen>&prompt.sudo;<command>cat > /srv/tftpboot/boot/grub2/grub.cfg &lt;&lt; 'EOF'</command>
+# Architecture detection and mapping
+if [ "$grub_cpu" == "i386" ]; then
+  set arch='x86_64'
+elif [ "$grub_cpu" == "x86_64" ]; then
+  set arch='x86_64'<phrase os="sles">
+elif [ "$grub_cpu" == "arm64" ]; then
+  set arch='aarch64'</phrase>
+elif [ "$grub_cpu" == "powerpc" ]; then
+  set arch='ppc64le'
+fi
+
+if [ "X$arch" == "X" ]; then
+  echo "ERROR: No architecture found for ${grub_cpu}"
+  exit
+else
+  echo "Running on $arch CPU architecture"
+fi
+export arch
+
+
+# Network interface configuration for PXE-selected NIC
+# - dracut based images on SLE-16:
+set ipcfg="ifname=pxe0:${net_default_mac} ip=pxe0:dhcp"
+export ipcfg
+# - linuxrc installer on SLE-15:
+set ifcfg="ifcfg=${net_default_mac}=dhcp"
+export ifcfg
+
+# Define typical serial console kernel parameter
+#set sconsole="console=tty0 console=ttyS0,115200n8"
+#export sconsole
+
+# Load machine-specific configuration if available
+set config="/boot/config"
+export config
+if [ -s "${config}/${net_default_mac}/grub.cfg" ]; then
+  ## Source a host specific configuration of grub menu:
+  source "${config}/${net_default_mac}/grub.cfg"
+else
+  ## Source default grub boot menu:
+  source "${prefix}/menu.cfg"
+fi
+EOF
+</screen>
+      </step>
+    </procedure>
+    <variablelist>
+      <title>Principais elementos da configuração</title>
+      <varlistentry>
+        <term>Detecção de arquitetura</term>
+        <listitem>
+          <para>
+            Mapeia os tipos de CPU do &grub; para as arquiteturas de distribuição, permitindo entradas de menu unificadas que funcionam em plataformas de hardware diferentes.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Gerenciamento de interface de rede</term>
+        <listitem>
+          <para>
+            Define uma variável <varname>${ipcfg}</varname> usando a variável grub2 <varname>${net_default_mac}</varname> para ativar o DHCP apenas na interface de inicialização PXE chamada <literal>pxe0</literal>, o que evita problemas de sondagem de rede em sistemas com várias interfaces.
+            </para>
+          <note>
+            <title>Selecionando uma interface de rede específica em uma máquina com múltiplas NICs</title>
+            <para>
+              A configuração padrão acima nunca precisa saber o nome real de uma interface: ela vincula um nome personalizado (<literal>pxe0</literal>) à NIC que de fato realizou a inicialização PXE, usando a sintaxe <literal>ifname=&lt;name>:&lt;MAC></literal> do dracut. O exemplo específico da máquina mais adiante neste tópico, em vez disso, define diretamente um nome de interface literal (<literal>eno1</literal>). Se uma máquina de destino tiver múltiplas NICs e você precisar inicializar a partir de uma específica, por exemplo a terceira, identifique primeiro o nome real da interface ou o endereço MAC nessa máquina (por exemplo, com <command>ip link show</command>, ou a partir da documentação do fabricante do hardware), então referencie esse nome diretamente em <literal>ip=&lt;interface>:dhcp</literal>, ou vincule um nome personalizado ao seu endereço MAC com <literal>ifname=</literal> da mesma forma que a configuração padrão faz. O dracut também aceita múltiplos parâmetros <literal>ip=</literal> de uma vez, mas então requer <literal>bootdev=&lt;interface></literal> para especificar qual deles fornece informações de roteamento e netroot.
+            </para>
+          </note>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Definições de utilitários</term>
+        <listitem>
+          <para>
+            Define uma variável <varname>${sconsole}</varname> típica com parâmetros de console serial.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Configuração específica da máquina</term>
+        <listitem>
+          <para>
+            Carrega arquivos de configuração opcionais por máquina com base no endereço MAC, permitindo parâmetros de inicialização personalizados por máquina e arquivos de controle de instalação automática.
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+  <section xml:id="sles-pxe-server-configure-grub2-menu">
+    <title>Criando o menu de inicialização unificado para múltiplas instalações PXE</title>
+    <para>
+      O menu de inicialização usa variáveis da configuração principal para fornecer entradas de menu independentes da arquitetura, que se adaptam automaticamente a diferentes plataformas de hardware e tipos de instalação.
+    </para>
+    <procedure xml:id="proc-create-grub-menu">
+      <title>Configurando o arquivo menu.cfg</title>
+      <step>
+        <para>
+          Crie o menu de inicialização unificado em <filename>/srv/tftpboot/boot/grub2/menu.cfg</filename>:
+        </para>
+<screen>&prompt.sudo;<command>cat > /srv/tftpboot/boot/grub2/menu.cfg &lt;&lt; 'EOF'</command>
+menuentry 'SLES-16.0 Online Installation' {
+  linux  /boot/images/SLES-16.0/${arch}/linux showopts root=live:http://pxe.example.net/boot/images/SLES-16.0/${arch}/squashfs.img ${ipcfg} ${sconsole} ${autoinstall}
+  initrd /boot/images/SLES-16.0/${arch}/initrd
+}
+
+menuentry 'SLES-16.0 Local Installation' {
+  linux  /boot/images/SLES-16.0/${arch}/linux showopts root=live:http://pxe.example.net/boot/images/SLES-16.0/${arch}/squashfs.img inst.install_url=http://pxe.example.net/install/SLES-16.0/${arch} ${ipcfg} ${sconsole} ${autoinstall}
+  initrd /boot/images/SLES-16.0/${arch}/initrd
+}
+EOF
+</screen>
+      </step>
+    </procedure>
+    <note>
+      <title>Flexibilidade de entrada de menu</title>
+      <para>
+        As entradas de menu usam variáveis que são automaticamente preenchidas com base na arquitetura e na configuração do cliente. A variável <varname>${arch}</varname> garante que os arquivos corretos sejam carregados.
+       </para>
+       <para>
+        A variável <varname>${ipcfg}</varname> opcional faz com que apenas a interface de rede selecionada pelo PXE seja configurada.
+       </para>
+       <para>
+        A variável <varname>${sconsole}</varname> opcional habilita um console serial no sistema do instalador.
+       </para>
+    </note>
+    <note>
+     <title>Misturando protocolos para carregamento de kernel e initrd</title>
+     <para>
+      O &grub; antepõe automaticamente o protocolo e o servidor a partir do qual foi inicializado a cada caminho que carrega, incluindo os caminhos nas linhas <literal>linux</literal> e <literal>initrd</literal>. Portanto, normalmente você não precisa especificar um protocolo explicitamente. Especifique-o apenas se desejar que o &grub; carregue esses arquivos específicos por meio de um protocolo <emphasis>diferente</emphasis> daquele com o qual foi inicializado, por exemplo, inicializando via TFTP, mas buscando <filename>linux</filename> e <filename>initrd</filename> via HTTP:
+     </para>
+<screen>menuentry 'SLES-16.0 Online Installation' {
+linux  (http,192.168.1.200)/boot/images/SLES-16.0/${arch}/linux showopts root=live:http://pxe.example.net/boot/images/SLES-16.0/${arch}/squashfs.img ${ipcfg} ${sconsole} ${autoinstall}
+initrd (http,192.168.1.200)/boot/images/SLES-16.0/${arch}/initrd
+}</screen>
+     <para>
+      Use um endereço IP em vez de um nome de host no prefixo do protocolo. O próprio &grub; resolve o servidor de inicialização como um endereço IP, e usar um nome de host aqui acionaria uma pesquisa DNS separada para cada caminho.
+     </para>
+    </note>
+  </section>
+  <section xml:id="sles-pxe-server-configure-grub2-machine-specific">
+    <title>Configurações específicas da máquina</title>
+    <para>
+      Em implantações avançadas, você pode criar arquivos de configuração específicos da máquina para substituir as configurações padrão ou fornecer parâmetros de instalação automatizados.
+    </para>
+    <procedure xml:id="proc-machine-specific-config">
+      <title>Criando uma configuração específica da máquina</title>
+      <step>
+        <para>
+          Crie um diretório para configurações específicas da máquina:
+        </para>
+<screen>&prompt.sudo;<command>mkdir -p /srv/tftpboot/boot/config</command></screen>
+      </step>
+      <step>
+        <para>
+          Para uma máquina com o endereço MAC <literal>aa:bb:cc:dd:ee:ff</literal>, crie uma configuração específica:
+        </para>
+<screen>&prompt.sudo;<command>mkdir -p /srv/tftpboot/boot/config/aa:bb:cc:dd:ee:ff</command></screen>
+      </step>
+      <step>
+        <para>
+          Crie o <filename>grub.cfg</filename> específico da máquina:
+        </para>
+<screen>&prompt.sudo;<command>cat > /srv/tftpboot/boot/config/aa:bb:cc:dd:ee:ff/grub.cfg &lt;&lt; 'EOF'</command>
+# Machine-specific configuration for aa:bb:cc:dd:ee:ff
+set default='SLES-16.0 Local Installation'
+
+# Activate the menu-entry after 5sec timeout
+set timeout=5
+
+# Use know predictable network interface name
+set ipcfg="ip=eno1:dhcp"
+
+# Set the autoinstall variable for this machine
+set autoinstall="inst.auto=http://pxe.example.net/install/profiles/aa:bb:cc:dd:ee:ff/sles16.json"
+export autoinstall
+
+# Load the default menu
+source "/boot/grub2/menu.cfg"
+EOF
+</screen>
+        <para>
+          Se preferir, forneça uma entrada de menu própria no <filename>grub.cfg</filename> específico do host, por exemplo, gerada para uma tentativa de inicialização específica:
+        </para>
+<screen>&prompt.sudo;<command>cat > /srv/tftpboot/boot/config/aa:bb:cc:dd:ee:ff/grub.cfg &lt;&lt; 'EOF'</command>
+set default='SLES-16.0 Auto-Installation'
+set timeout=5
+
+menuentry 'SLES-16.0 Auto-Installation' {
+  linux  /boot/images/SLES-16.0/${arch}/linux showopts root=live:http://pxe.example.net/boot/images/SLES-16.0/${arch}/squashfs.img inst.install_url=http://pxe.example.net/install/SLES-16.0/${arch} inst.auto=http://pxe.example.net/install/profiles/${net_default_mac}/sles16.json ip=eno1:dhcp
+  initrd /boot/images/SLES-16.0/${arch}/initrd
+}
+EOF
+</screen>
+      </step>
+    </procedure>
+    <example xml:id="ex-machine-specific-parameters">
+      <title>Parâmetros comuns específicos da máquina</title>
+      <variablelist>
+        <varlistentry>
+          <term><varname>default</varname></term>
+          <listitem>
+            <para>
+              Especifica qual entrada de menu deve ser inicializada automaticamente.
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><varname>timeout</varname></term>
+          <listitem>
+            <para>
+              Define o tempo de espera de inicialização em segundos.
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><varname>ipcfg</varname></term>
+          <listitem>
+            <para>
+              Substitui a configuração da interface de rede para um hardware específico.
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><varname>autoinstall</varname></term>
+          <listitem>
+            <para>
+              Fornece URLs de arquivos de controle de instalação automática específicos de cada máquina, usando o parâmetro do kernel <literal>inst.auto</literal>. Para obter uma lista completa de <literal>inst.*</literal> e outros parâmetros de inicialização &agama;, incluindo quais são obrigatórios, sua sintaxe exata e padrões, consulte <link os="sles" xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SLES-x86-64-agama-automated-installation/index.html#agama-boot-options">Opções de inicialização do Agama</link><link os="sles4sap" xlink:href="https://documentation.suse.com/sles-sap/&productnumber;/html/SAP-x86-64-agama-automated-installation/index.html#agama-boot-options">Opções de inicialização do Agama</link>.
+            </para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+    </example>
+  </section>
+  <section xml:id="sles-pxe-server-configure-grub2-verify">
+    <title>Verificando a configuração do &grub;</title>
+    <para>
+      Depois de criar os arquivos de configuração, verifique se a configuração está correta e se todos os arquivos necessários estão disponíveis.
+    </para>
+    <procedure xml:id="proc-verify-grub-config">
+      <title>Etapas de verificação</title>
+      <step>
+        <para>
+          Verifique a estrutura de diretórios do &grub;:
+        </para>
+<screen>&prompt.user;<command>find /srv/tftpboot/boot/grub2 -type f -name "*.cfg" -o -name "*.efi" -o -name "core.*"</command></screen>
+      </step>
+      <step>
+        <para>
+          Verifique a sintaxe do arquivo de configuração fazendo um teste com as ferramentas do &grub;:
+        </para>
+<screen>&prompt.user;<command>grub2-script-check /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+<screen>&prompt.user;<command>grub2-script-check /srv/tftpboot/boot/grub2/menu.cfg</command></screen>
+      </step>
+      <step>
+        <para>
+          Garanta as permissões de arquivo apropriadas:
+        </para>
+<screen>&prompt.sudo;<command>chmod -R 644 /srv/tftpboot/boot/grub2/*.cfg</command></screen>
+<screen>&prompt.sudo;<command>find /srv/tftpboot/boot/grub2 -type d -exec chmod 0755 {} \;</command></screen>
+      </step>
+    </procedure>
+    <important>
+      <title>Teste da configuração</title>
+      <para>
+        Teste a configuração do &grub; com clientes PXE reais para garantir a detecção da arquitetura e a funcionalidade de menu apropriadas. A variável <varname>${net_default_mac}</varname> está disponível apenas durante cenários de inicialização de rede reais.
+      </para>
+    </important>
+  </section>
+  <section xml:id="sles-pxe-server-configure-grub2-troubleshooting">
+    <title>Solucionando problemas da configuração do &grub;</title>
+    <para>
+      Problemas comuns e suas soluções ao trabalhar com configurações PXE do &grub;. Cada problema inclui as etapas de diagnóstico e os comandos específicos para resolvê-lo.
+    </para>
+    <section xml:id="sles-pxe-server-grub2-troubleshoot-arch">
+      <title>Falha na detecção de arquitetura</title>
+      <para>
+        Quando o &grub; não consegue detectar a arquitetura correta, os clientes podem inicializar com binários incorretos ou não conseguir inicializar.
+      </para>
+      <procedure xml:id="proc-debug-arch-detection">
+        <title>Depurando a detecção de arquitetura</title>
+        <step>
+          <para>
+            Adicione saída de depuração à configuração do &grub; para ver os valores detectados:
+          </para>
+<screen>&prompt.sudo;<command>cat >> /srv/tftpboot/boot/grub2/grub.cfg &lt;&lt; 'EOF'</command>
+# Debug architecture detection
+echo "Detected grub_cpu: ${grub_cpu}"
+echo "Mapped arch: ${arch}"
+sleep 3
+EOF</screen>
+        </step>
+        <step>
+          <para>
+            Teste a sintaxe da configuração:
+          </para>
+<screen>&prompt.user;<command>grub2-script-check /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            Se o mapeamento da arquitetura estiver incompleto, estenda a lógica de detecção:
+          </para>
+<screen>&prompt.sudo;<command>sed -i '/elif \[ "$grub_cpu" == "powerpc" \]/a\\nelif [ "$grub_cpu" == "riscv64" ]; then\n  set arch='\''riscv64'\''\\' /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            Verifique se os diretórios específicos da arquitetura existem:
+          </para>
+<screen>&prompt.user;<command>ls -la /srv/tftpboot/boot/grub2/</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-grub2-troubleshoot-network">
+      <title>Interface de rede não encontrada</title>
+      <para>
+        Algumas implementações de firmware podem não definir a variável <varname>${net_default_mac}</varname> corretamente, causando falhas na configuração de rede.
+      </para>
+      <procedure xml:id="proc-debug-network-interface">
+        <title>Diagnosticando problemas na interface de rede</title>
+        <step>
+          <para>
+            Adicione a saída da depuração para verificar as variáveis de rede:
+          </para>
+<screen>&prompt.sudo;<command>sed -i '/set ipcfg=/i\\necho "Default MAC: ${net_default_mac}"\necho "Network variables set"\nsleep 2' /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            Crie uma configuração de rede de fallback:
+          </para>
+<screen>&prompt.sudo;<command>cat >> /srv/tftpboot/boot/grub2/grub.cfg &lt;&lt; 'EOF'</command>
+
+# Fallback network configuration if net_default_mac is empty
+if [ "X${net_default_mac}" == "X" ]; then
+  set ipcfg="ip=dhcp"
+  set ifcfg="ifcfg=*=dhcp"
+  echo "WARNING: Using fallback network configuration"
+  sleep 2
+fi
+EOF
+</screen>
+        </step>
+        <step>
+          <para>
+            Teste a configuração de rede com uma interface específica:
+          </para>
+<screen>&prompt.sudo;<command>echo 'set ipcfg="ip=eno1:dhcp"' > /srv/tftpboot/boot/config/test-network.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            Verifique os nomes das interfaces de rede no sistema de destino:
+          </para>
+<screen>&prompt.user;<command>ip link show</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-grub2-troubleshoot-file-paths">
+      <title>Caminhos de arquivo não encontrados</title>
+      <para>
+        Caminhos de arquivos incorretos impedem o &grub; de carregar o kernel e os arquivos initrd, causando falhas na inicialização.
+      </para>
+      <procedure xml:id="proc-debug-file-paths">
+        <title>Verificando a acessibilidade dos caminhos de arquivos</title>
+        <step>
+          <para>
+            Verifique se os arquivos do instalador existem nos locais esperados:
+          </para>
+<screen>&prompt.user;<command>find /srv/tftpboot/boot/images -name "linux" -o -name "initrd" -o -name "squashfs.img"</command></screen>
+        </step>
+        <step>
+          <para>
+            Verifique o acesso por TFTP aos arquivos de inicialização:
+          </para>
+<screen>&prompt.user;<command>tftp localhost -c get /boot/grub2/grub.cfg /tmp/test-grub.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            Teste o acesso por HTTP aos arquivos do instalador:
+          </para>
+<screen>&prompt.user;<command>curl -I http://localhost/boot/images/SLES-16.0/x86_64/linux</command></screen>
+        </step>
+        <step>
+          <para>
+            Verifique as permissões e a propriedade dos arquivos:
+          </para>
+<screen>&prompt.user;<command>ls -la /srv/tftpboot/boot/images/SLES-16.0/*/</command></screen>
+        </step>
+        <step>
+          <para>
+            Corrija as permissões, se necessário:
+          </para>
+<screen>&prompt.sudo;<command>chmod -R 644 /srv/tftpboot/boot/images/</command></screen>
+<screen>&prompt.sudo;<command>find /srv/tftpboot/boot/images/ -type d -exec chmod 755 {} \;</command></screen>
+        </step>
+        <step>
+          <para>
+            Verifique se os links simbólicos não estão corrompidos:
+          </para>
+<screen>&prompt.user;<command>find /srv/tftpboot/boot/images/ -type l -exec ls -la {} \;</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-grub2-troubleshoot-efi">
+      <title>Falhas na inicialização EFI</title>
+      <para>
+        Problemas com EFI e Boot Seguro podem impedir a inicialização adequada do carregador de boot ou causar falhas na autenticação.
+      </para>
+      <procedure xml:id="proc-debug-efi-boot">
+        <title>Diagnosticando problemas na inicialização EFI</title>
+        <step>
+          <para>
+            Verifique se os arquivos do Boot Seguro estão presentes:
+          </para>
+<screen>&prompt.user;<command>ls -la /srv/tftpboot/boot/grub2/x86_64-efi/*.efi</command></screen>
+        </step>
+        <step>
+          <para>
+            Verifique se o arquivo shim (seja <filename>bootx64.efi</filename> ou <filename>shim.efi</filename>), <filename>grub.efi</filename> e <filename>MokManager.efi</filename> foram copiados corretamente:
+          </para>
+<screen>&prompt.user;<command>file /srv/tftpboot/boot/grub2/x86_64-efi/bootx64.efi</command></screen>
+        </step>
+        <step>
+          <para>
+            Verifique a integridade do arquivo EFI:
+          </para>
+<screen>&prompt.user;<command>sha256sum /srv/tftpboot/boot/grub2/x86_64-efi/*.efi</command></screen>
+        </step>
+        <step>
+          <para>
+            Teste se os arquivos são acessíveis por TFTP:
+          </para>
+<screen>&prompt.user;<command>tftp localhost -c get /boot/grub2/x86_64-efi/bootx64.efi /tmp/test-shim.efi</command></screen>
+        </step>
+        <step os="sles">
+          <para>
+            Para sistemas aarch64, verifique os arquivos EFI ARM64:
+          </para>
+<screen>&prompt.user;<command>ls -la /srv/tftpboot/boot/grub2/arm64-efi/*.efi</command></screen>
+        </step>
+        <step>
+          <para>
+            Verifique se a configuração do DHCP fornece os caminhos corretos do carregador de boot:
+          </para>
+<screen>&prompt.user;<command>grep -n "bootx64.efi\|shim.efi<phrase os="sles">\|bootaa64.efi</phrase>"
+/etc/dnsmasq.d/dhcp.conf /etc/kea/kea-dhcp?.conf /etc/dhcpd?.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Se os arquivos estiverem ausentes, copie-os novamente da ISO montada em <filename>/mnt</filename> ou dos arquivos do pacote <package>shim</package>:
+          </para>
+<screen>&prompt.sudo;<command>cp -v /mnt/EFI/BOOT/*.efi /srv/tftpboot/boot/grub2/x86_64-efi/</command></screen>
+<screen>&prompt.sudo;<command>cp -pL /usr/share/efi/x86_64/*.efi /srv/tftpboot/boot/grub2/x86_64-efi/</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-grub2-troubleshoot-menu">
+      <title>Entradas de menu não carregadas</title>
+      <para>
+        Quando o &grub; faz o carregamento, mas as entradas de menu falham ou exibem erros, o problema costuma estar relacionado à expansão de variáveis ou às referências de arquivos.
+      </para>
+      <procedure xml:id="proc-debug-menu-entries">
+        <title>Depurando problemas de entradas de menu</title>
+        <step>
+          <para>
+            Teste a sintaxe da configuração do menu:
+          </para>
+<screen>&prompt.user;<command>grub2-script-check /srv/tftpboot/boot/grub2/menu.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            Adicione a saída da depuração às entradas de menu:
+          </para>
+<screen>&prompt.sudo;<command>sed -i '/linux_kernel.*{images}/i\\necho "Loading: ${images}/SLES-16.0/${arch}/linux"\necho "Architecture: ${arch}"' /srv/tftpboot/boot/grub2/menu.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            Verifique se a expansão da variável funciona corretamente:
+          </para>
+<screen>&prompt.sudo;<command>cat > /srv/tftpboot/boot/grub2/debug-menu.cfg &lt;&lt; 'EOF'</command>
+menuentry 'Debug Variables' {
+  echo "arch = ${arch}"
+  echo "images = ${images}"
+  echo "ipcfg = ${ipcfg}"
+  sleep 5
+}
+EOF
+</screen>
+        </step>
+        <step>
+          <para>
+            Faça o teste uma entrada de menu simplificada:
+          </para>
+<screen>&prompt.sudo;<command>cat > /srv/tftpboot/boot/grub2/simple-menu.cfg &lt;&lt; 'EOF'</command>
+menuentry 'Simple Test' {
+  linux /boot/images/SLES-16.0/x86_64/linux
+  initrd /boot/images/SLES-16.0/x86_64/initrd
+}
+EOF
+</screen>
+        </step>
+        <step>
+          <para>
+            Carregue o menu de teste temporariamente:
+          </para>
+<screen>&prompt.sudo;<command>sed -i 's|source "${prefix}/menu.cfg"|source "${prefix}/simple-menu.cfg"|' /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            Restaure o menu original após o teste:
+          </para>
+<screen>&prompt.sudo;<command>sed -i 's|source "${prefix}/simple-menu.cfg"|source "${prefix}/menu.cfg"|' /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-grub2-troubleshoot-logging">
+      <title>Habilitando o registro detalhado</title>
+      <para>
+        Para problemas persistentes, habilite o registro para capturar informações detalhadas sobre o processo de inicialização.
+      </para>
+      <procedure xml:id="proc-enable-grub-logging">
+        <title>Configurando o registro de depuração do &grub;</title>
+        <step>
+          <para>
+            Crie uma versão de depuração da configuração principal:
+          </para>
+<screen>&prompt.sudo;<command>cp /srv/tftpboot/boot/grub2/grub.cfg /srv/tftpboot/boot/grub2/grub.cfg.backup</command></screen>
+        </step>
+        <step>
+          <para>
+            Adicione saída de depuração:
+          </para>
+<screen>&prompt.sudo;<command>cat > /srv/tftpboot/boot/grub2/debug.cfg &lt;&lt; 'EOF'</command>
+# Debug configuration for GRUB troubleshooting
+set debug=all
+set pager=1
+
+echo "=== GRUB Debug Information ==="
+echo "grub_cpu: ${grub_cpu}"
+echo "grub_platform: ${grub_platform}"
+echo "net_default_mac: ${net_default_mac}"
+echo "net_default_server: ${net_default_server}"
+echo "============================="
+sleep 5
+EOF
+</screen>
+        </step>
+        <step>
+          <para>
+            Inclua a configuração de depuração no arquivo principal:
+          </para>
+<screen>&prompt.sudo;<command>sed -i '1i\source "${prefix}/debug.cfg"' /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            Monitore os registros do TFTP durante as tentativas de inicialização:
+          </para>
+<screen>&prompt.user;<command>sudo journalctl -f -u tftp.socket</command></screen>
+        </step>
+        <step>
+          <para>
+            Monitore os registros do DHCP para solicitações de PXE:
+          </para>
+<screen>&prompt.user;<command>sudo journalctl -f -u dhcpd</command></screen>
+        </step>
+        <step>
+          <para>
+            Desabilite o modo de depuração após a solução de problemas:
+          </para>
+<screen>&prompt.sudo;<command>sed -i '/source "${prefix}\/debug.cfg"/d' /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+  <section xml:id="sles-pxe-server-grub2-troubleshoot-multi-env">
+   <title>Configurações de subdiretórios para múltiplos ambientes</title>
+   <para>
+    Se você deseja servir múltiplos ambientes PXE independentes a partir de subdiretórios sob uma raiz TFTP (por exemplo, <filename>/srv/tftpboot/<replaceable>ENV1</replaceable>/boot/...</filename> e <filename>/srv/tftpboot/<replaceable>ENV2</replaceable>/boot/...</filename>), o prefixo padrão <filename>/boot</filename> usado ao longo deste guia deve ser substituído pelo seu prefixo personalizado de forma consistente em todos os locais a seguir. Deixar de atualizar até mesmo um desses locais causará falhas na inicialização.
+   </para>
+   <itemizedlist>
+    <listitem>
+     <para>
+       <emphasis role="bold">Nome do arquivo de inicialização do DHCP:</emphasis> o nome do arquivo de inicialização entregue ao cliente deve incluir o prefixo personalizado. Por exemplo, <filename>/<replaceable>ENV1</replaceable>/boot/grub2/x86_64-efi/bootx64.efi</filename>.
+     </para>
+    </listitem>
+    <listitem>
+     <para>
+      <emphasis role="bold">Álias de localização do nginx:</emphasis> atualize o bloco <literal>location /boot</literal> em <filename>/etc/nginx/nginx.conf</filename> para expor o caminho do prefixo personalizado.
+     </para>
+     </listitem>
+     <listitem>
+      <para>
+       <emphasis role="bold">Caminhos de origem de <filename>grub.cfg</filename>:</emphasis> atualize os caminhos absolutos codificados dentro de <filename>/srv/tftpboot/boot/grub2/grub.cfg</filename>:
+      </para>
+<screen>source "${config}/${net_default_mac}/grub.cfg"</screen>
+<screen>source "${prefix}/menu.cfg"</screen>
+      <para>
+       Ambos devem usar o prefixo personalizado.
+      </para>
+     </listitem>
+     <listitem>
+      <para>
+       <emphasis role="bold">Caminhos de <filename>menu.cfg</filename>:</emphasis> atualize todos os caminhos <filename>/boot/images/...</filename> dentro de <filename>menu.cfg</filename> para usar o prefixo personalizado.
+      </para>
+     </listitem>
+     <listitem>
+      <para>
+       <emphasis role="bold">Configurações de host por MAC:</emphasis> se você usar configurações específicas da máquina, atualize também a linha <literal>source "/boot/grub2/menu.cfg"</literal> dentro de cada <filename>grub.cfg</filename> por MAC para usar o prefixo personalizado.
+      </para>
+     </listitem>
+     <listitem>
+      <para>
+       <emphasis role="bold">Contexto de arquivo de &selnx;:</emphasis> execute <command>restorecon</command> em seu caminho personalizado:
+      </para>
+<screen>&prompt.sudo;<command>restorecon -Rv /srv/tftpboot/<replaceable>ENV1</replaceable></command></screen>
+     </listitem>
+     <listitem>
+      <para>
+       <emphasis role="bold">Política de &selnx;:</emphasis> a execução de <command>setsebool -P
+       httpd_serve_cobbler_files=1</command> cobre apenas o caminho padrão <filename>/boot</filename>. Uma política &selnx; personalizada é necessária para um prefixo não padrão. Use <command>ausearch -m avc -ts recent</command> para identificar negações e criar o módulo de política apropriado.
+      </para>
+     </listitem>
+   </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-configure-grub2-next-steps">
+    <title>Próximas etapas: Concluindo a configuração de inicialização PXE</title>
+    <para>
+      &grub; agora está configurado. As tarefas restantes são:
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          Configurar os serviços HTTP e TFTP para disponibilizar os arquivos de inicialização e o conteúdo do instalador.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Configurar os serviços DHCP para direcionar os clientes PXE aos carregadores de boot apropriados.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Testar o processo de inicialização PXE completo no hardware de destino.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+</topic>

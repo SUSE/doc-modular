@@ -1,0 +1,255 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="minimal-vm-cloud-init"
+role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title><literal>cloud-init</literal>を使用してイメージをデプロイする</title>
+    <meta name="maintainer" content="eliska.romanova@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        <filename>user-data</filename>設定ファイルを作成し、それをデータソースとして提供して<literal>cloud-init</literal>で&minimalvm;イメージをデプロイする方法を学びます。
+      </para>
+    </abstract>
+  </info>
+  <para>
+    クラウド、&vmware;、および&ppc64le; &minimalvm;イメージは、<filename>user-data</filename>ファイルから初回起動時にシステムを設定するために<literal>cloud-init</literal>を使用できます。<literal>cloud-init</literal>を使用したデプロイには、設定の作成と、データソースを通じて仮想マシンがそれを利用できるようにするという2つの部分があります。
+  </para>
+  <para>
+    データソースが提供されない場合、システムは初回起動時にデフォルトで&jeosfirstboot;を使用します。
+  </para>
+  <note>
+    <title><literal>cloud-init</literal>セクションの適用範囲</title>
+    <para>
+      このセクションは、<literal>cloud-init</literal>が<literal>NoCloud</literal>データソースを使用するローカルハイパーバイザー上のイメージに適用されます。
+    </para>
+    <para>
+      &vmware;や、&ostack;などのクラウドプラットフォームでは、プラットフォームのインターフェースを通じて<filename>user-data</filename>を提供します。<literal>cloud-init</literal>がサポートするデータソースについては、<link xlink:href="https://docs.cloud-init.io/en/latest/reference/datasources.html#datasources-supported"></link>を参照してください。
+    </para>
+  </note>
+  <section xml:id="how-to-write-user-data">
+    <title><filename>user-data</filename>ファイルの作成方法</title>
+    <para>
+      <literal>cloud-init</literal>を使用してイメージをデプロイするには、まず<filename>user-data</filename>ファイルを作成する必要があります。ファイルの最初の行は<literal>#cloud-config</literal>である必要があります。
+    </para>
+    <para>
+      <literal>cloud-init</literal>のデフォルトの&suse;設定を表示するには、<package>cloud-init-config-suse</package>パッケージによって提供される<filename>/etc/cloud/cloud.cfg</filename>ファイルを確認してください。
+    </para>
+    <para>
+      デフォルトでは、<literal>cloud-init</literal>は&rootuser;パスワードを設定しません。その代わりに、デフォルトユーザーとして機能し、&sudo;権限を持つ<systemitem class="username">sles</systemitem>というユーザーアカウントを作成します。次の例を使用して、両方のユーザーのパスワードを作成します。
+    </para>
+    <example xml:id="cloud-init-passwd">
+      <title>パスワードの追加</title>
+<screen>
+#cloud-config
+chpasswd:
+  list: |
+    root:$6$HdJCmMKHZT2NLcwv$4cRJ4yGGmDpPIvt0pqSa3KeEOKMKT8vR4DrYX23LlYrvM6suF79CzWomCFyreiT645fWVaFXMtyUM5zFOJMa9/
+    sles:$6$HdJCmMKHZT2NLcwv$4cRJ4yGGmDpPIvt0pqSa3KeEOKMKT8vR4DrYX23LlYrvM6suF79CzWomCFyreiT645fWVaFXMtyUM5zFOJMa9/
+  expire: False</screen>
+    </example>
+    <para>
+      例で使用されているSHA-512ハッシュを作成するには、コマンド<command>openssl passwd
+      -6</command>を実行します。
+    </para>
+    <warning>
+      <title>ユーザパスワード</title>
+      <para>
+        潜在的なセキュリティリスクを防ぐため、本番環境でパスワードを使用することは避けてください。ハッシュ化されたパスワードを使用する場合、辞書攻撃にさらされる可能性があります。セキュリティを強化するため、代わりに SSH 認証を使用してください。
+      </para>
+      <para>
+        ただし、リカバリシナリオなどのローカルログインでは、引き続きパスワードが必要です。そのため、通常のアクセスに SSH キーを使用する場合でも、前の例で示したように &rootuser; パスワードの設定が必要になることがあります。
+      </para>
+    </warning>
+    <para>
+      ユーザーを作成する際は、パスワードによるログインがデフォルトで無効になっており（<literal>lock_passwd: true</literal>）、新しく作成されたユーザーには&sudo;権限がないことに注意してください。
+    </para>
+    <para>
+      以下の例は、さまざまなユーザーを作成するための設定を示しています。
+    </para>
+    <example xml:id="cloud-init-user1">
+      <title>パスワードと &sudo; を持つ新しいユーザー</title>
+<screen>#cloud-config
+users:
+  - default
+  - name: <replaceable>USER</replaceable>
+    shell: /bin/bash
+    groups: users
+    # lock_passwd: Disable password login. Defaults to true
+    lock_passwd: false
+    passwd: <replaceable>HASH</replaceable>
+    sudo: ALL=(ALL) NOPASSWD:ALL</screen>
+    </example>
+    <example xml:id="cloud-init-user2">
+      <title>SSH キーと &sudo; を持つ新しいユーザー</title>
+<screen>#cloud-config
+users:
+  - name: <replaceable>USER</replaceable>
+    shell: /bin/bash
+    groups: users
+    ssh_import_id: None
+    lock_passwd: true
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    ssh_authorized_keys:
+      - <replaceable>SSH_PUBLIC_KEY_1</replaceable>
+      - <replaceable>SSH_PUBLIC_KEY_2</replaceable></screen>
+    </example>
+    <para>
+      &smlm;、&rmt;、または &suseconnect; に接続して登録するには、<literal>runcmd</literal> を使用して目的のコマンドを実行します。例：
+    </para>
+    <example xml:id="suseconnect">
+      <title>&suseconnect; 設定</title>
+<screen>#cloud-config
+runcmd:
+  - SUSEConnect -r <replaceable>REGISTRATION_CODE</replaceable> -e <replaceable>EMAIL_ADDRESS</replaceable></screen>
+    </example>
+    <example xml:id="rmt">
+      <title>&rmt; 設定</title>
+<screen>#cloud-config
+runcmd:
+ - curl --output rmt-client-setup http://<replaceable>RMT_SERVER</replaceable>/tools/rmt-client-setup
+ - sh rmt-client-setup --host <replaceable>RMT_SERVER</replaceable>
+     --regcert http://<replaceable>RMT_SERVER</replaceable>/rmt.crt
+     --fingerprint <replaceable>FINGERPRINT</replaceable> --yes
+    </screen>
+      <para>
+        &rmt; サーバーで実行する以下のコマンドの出力で <replaceable>FINGERPRINT</replaceable> を置き換えてください。
+      </para>
+<screen>&prompt.sudo;openssl x509 -noout -fingerprint -in /etc/rmt/ssl/rmt-ca.crt</screen>
+      <para>
+        例: <literal>0F:1F:2F:3F:4F:5F:6F:7F:8F:9F:AF:BF:CF:DF:EF:FF</literal>。
+      </para>
+      <para>
+        詳細については、<link xlink:href="https://documentation.suse.com/sles-15/html/SLES-all/cha-rmt-client.html"></link>を参照してください。
+      </para>
+    </example>
+    <example xml:id="smlm">
+      <title>&smlm; 設定</title>
+<screen>#cloud-config
+runcmd:
+  - curl -SksO https://<replaceable>SERVER_HOSTNAME</replaceable>/pub/bootstrap/bootstrap.sh
+  - /bin/bash bootstrap.sh</screen>
+      <para>
+        詳細については、<link xlink:href="https://documentation.suse.com/multi-linux-manager/en/docs/client-configuration/registration-bootstrap.html"></link>を参照してください。
+      </para>
+    </example>
+    <para>
+      以下の例は、最初の起動時にパッケージをインストールしてサービスを開始する設定を示しています。
+    </para>
+    <example xml:id="cloud-init-package-service">
+      <title><replaceable>PACKAGE</replaceable> の追加とサービスの開始</title>
+<screen>#cloud-config
+packages:
+  - <replaceable>PACKAGE</replaceable>
+runcmd:
+  - systemctl enable <replaceable>SERVICE</replaceable>.service
+  - systemctl start --no-block <replaceable>SERVICE</replaceable>.service</screen>
+    </example>
+    <note>
+      <title>オプションの設定ファイル</title>
+      <para>
+        必要に応じて、<filename>meta-data</filename>、<filename>network-config</filename>、<filename>vendor-data</filename> と呼ばれる他の設定ファイルを作成できます。詳細については、<link xlink:href="https://docs.cloud-init.io/en/latest/reference/datasources/nocloud.html"></link>を参照してください。
+      </para>
+    </note>
+    <para>
+      <filename>user-data</filename> ファイルを作成した後、次のセクションで説明するように、そのファイルを仮想マシンに提供します。
+    </para>
+  </section>
+  <section xml:id="providing-user-data-to-vm">
+    <title>仮想マシンへのユーザーデータファイルの提供</title>
+    <para>
+      使用するツールに合った方法を選択してください。
+    </para>
+    <section xml:id="qemu">
+      <title>&qemu; を使用したデプロイ</title>
+      <para>
+        設定を配信するには、CD-ROM として接続されたシードイメージを使用する方法と、Web サーバーから配信する方法の 2 通りがあります。
+      </para>
+      <important>
+        <title>必須 <filename>meta-data</filename> ファイル</title>
+        <para>
+          <command>virt-install</command> のような自動化ツールとは異なり、&qemu; を使用したデプロイでは、<literal>NoCloud</literal> データソースが設定を認識するために、<filename>user-data</filename> とともに <filename>meta-data</filename> ファイルが必要です。<filename>meta-data</filename>を設定する必要がない場合は、空のファイルを作成します。
+        </para>
+      </important>
+      <procedure>
+        <step>
+          <para>
+            仮想マシンで設定を利用できるようにします。シードイメージまたはWebサーバーのいずれかを使用します。
+          </para>
+          <itemizedlist>
+            <listitem>
+              <para>
+                <emphasis role="bold">シードイメージ：</emphasis>設定ファイルを含むシードイメージを作成します。
+              </para>
+<screen>&prompt.user;mkisofs \
+    -output seed.iso \
+    -volid cidata -rational-rock -joliet \
+    user-data meta-data</screen>
+            </listitem>
+            <listitem>
+              <para>
+                <emphasis role="bold">Webサーバ:</emphasis>設定ファイルをWebサーバーによって提供されるディレクトリにコピーします（例：<uri>http://www.example.com/cloud-init/</uri>で提供される<literal>/srv/www/htdocs/cloud-init/</literal>）。
+              </para>
+            </listitem>
+          </itemizedlist>
+        </step>
+        <step>
+          <para>
+            仮想マシンを起動します。
+          </para>
+<screen>&prompt.user;qemu-system-<replaceable>ARCH</replaceable> \
+    -enable-kvm \
+    -cpu host \
+    -m 1G \
+    -smp 1 \
+    -drive if=virtio,format=qcow2,file=<replaceable>IMAGE</replaceable>.qcow2 \
+    -nographic \
+    -netdev user,id=net0,hostfwd=tcp::2222-:22 \
+    -device virtio-net,netdev=net0 \
+    <replaceable>DATA_SOURCE_OPTION</replaceable></screen>
+          <para>
+            前のステップで選択した方法に基づいて<replaceable>DATA_SOURCE_OPTION</replaceable>を置き換えます。
+          </para>
+          <itemizedlist>
+            <listitem>
+              <para>
+                シードイメージデータソースを使用する場合：
+              </para>
+<screen>-drive file=seed.iso,media=cdrom</screen>
+            </listitem>
+            <listitem>
+              <para>
+                Webサーバーデータソースを使用する場合：
+              </para>
+<screen>-smbios 'type=1,serial=ds=nocloud-net;s=http://www.example.com/cloud-init/'</screen>
+            </listitem>
+          </itemizedlist>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="libvirt">
+      <title><command>virt-install</command>を使用したデプロイ</title>
+      <para>
+        &libvirt;でデプロイする場合、<command>virt-install</command>がデータソースを生成できます。
+      </para>
+<screen>&prompt.user;virt-install \
+    --name <replaceable>VM_NAME</replaceable> \
+    --memory 1024 \
+    --vcpus 1 \
+    --import \
+    --disk <replaceable>IMAGE</replaceable>.qcow2,bus=virtio \
+    --cloud-init user-data=./user-data \
+    --osinfo detect=on,require=off</screen>
+    </section>
+  </section>
+</topic>

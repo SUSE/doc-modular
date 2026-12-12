@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/tuning_kexec.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="kexec-kdump-fundamentals"
+ role="concept" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>&kdump;とは何ですか。また、どのように&kexec;を使用しますか？</title>
+    <meta name="maintainer" content="ssarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        &kdump;は、カーネルパニックやクラッシュが発生した瞬間にシステムメモリのイメージをキャプチャするために使用されるクラッシュダンプメカニズムであり、管理者がクラッシュ後にデバッグを実行できるようにします。クラッシュしたカーネル自身がダンプを保存するわけではありません。その代わりに、&kexec;を介して2番目のカーネルを起動し、そこからダンプをキャプチャします。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="kexec-kdump-fundamentals-dual-kernel">
+    <title>デュアルカーネルモデル</title>
+    <para>
+      クラッシュしたカーネルのメモリを保存するために、&kdump;は次の2つのカーネルを使用します。
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          <emphasis role="bold">本番カーネル</emphasis>は、通常、システムとそのワークロードを稼働させるカーネルです。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">キャプチャカーネル</emphasis>（クラッシュカーネルまたは&kdump;カーネルとも呼ばれます）は、独自の<filename>initramfs</filename>を持つ2番目の最小限のカーネルイメージです。これは、そのために予約されたメモリ領域で実行されます。&kdump;は、ダンプの保存に必要な<command>makedumpfile</command>などのドライバーやツールが含まれるように<filename>initramfs</filename>を構築します。
+        </para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      本番カーネルがパニックに陥ると、自身のクラッシュ情報をディスクに書き込む処理を、もはやそのカーネルに任せることはできません。データ構造が破損している可能性があり、通常の再起動を行うと、調査しようとしているメモリが上書きされてしまいます。キャプチャカーネルは独自の予約済みメモリ領域で実行されるため、キャプチャカーネルの実行中も本番カーネルのメモリ内容はそのまま保持され、読み取り可能な状態になります。
+    </para>
+  </section>
+  <section xml:id="kexec-kdump-fundamentals-relation">
+    <title>&kdump;が&kexec;を使用する方法</title>
+    <para>
+      &kexec;はキャプチャカーネルを起動するメカニズムです。システムコールと<command>kexec</command>コマンドにより、ファームウェア（BIOS/UEFI）やブートローダーを経由せずに、カーネルをメモリにロードして直接起動します。&kdump;はこのメカニズムを中心に構築されたサービスです。これはキャプチャカーネル用のメモリを予約し、その<filename>initramfs</filename>を構築して、ダンプを保存する方法と場所を定義します。
+    </para>
+    <para>
+      システムが起動し、その後にクラッシュすると、次のことが起こります。
+    </para>
+    <orderedlist>
+      <listitem>
+        <para>
+          起動時に、カーネルはキャプチャカーネル用のメモリ領域を予約します。サイズはカーネルコマンドラインの<literal>crashkernel=</literal>オプションから取得されます。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <literal>kdump.service</literal>は、<command>kexec -p</command>を使用してキャプチャカーネルとその<filename>initramfs</filename>を予約領域にロードします。キャプチャカーネルはアイドル状態のまま待機します。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          本番カーネルがパニックを起こすと、&kexec;を使用してキャプチャカーネルを起動します。ファームウェアとブートローダーは実行されないため、クラッシュしたカーネルのメモリはそのまま保持されます。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          キャプチャカーネルはそのメモリをカーネルログとともに<filename>vmcore</filename>ファイルに保存し、システムを再起動します。
+        </para>
+      </listitem>
+    </orderedlist>
+    <para>
+      &kdump;を有効にしても、通常の再起動には影響しません。&kdump;はクラッシュ時にのみキャプチャカーネルをロードするため、通常の再起動は引き続きファームウェアとブートローダーを経由します。別の記事<quote>Using Kexec for Faster Reboots</quote>で説明されているように、&kexec;を単独で使用してより高速に再起動することもできます。
+    </para>
+  </section>
+  <section xml:id="kexec-kdump-fundamentals-services">
+    <title>&kdump;サービスと設定ファイル</title>
+    <para>
+      &kdump;は4つのsystemdサービスとして実行されます。<literal>kdump.service</literal>を有効にすると、他の3つも有効になります。サービスは<filename>/etc/sysconfig/kdump</filename>から設定を読み取ります。そこでは各オプションがコメントで説明されています。頻繁に使用されるオプションや変更の適用方法については、<xref linkend="kdump-sysconfig-options"/>を参照してください。
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term><literal>kdump-early.service</literal></term>
+        <listitem>
+          <para>
+            <literal>kdump.service</literal>が実行される前のブートの早い段階で、キャプチャカーネルをロードします。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>kdump.service</literal></term>
+        <listitem>
+          <para>
+            必要に応じてキャプチャ<filename>initramfs</filename>を再構築し、予約メモリにキャプチャカーネルをロードします。メモリが予約されていない場合、サービスは失敗します。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>kdump-commandline.service</literal></term>
+        <listitem>
+          <para>
+            <literal>kdump.service</literal>の後に実行され、カーネルコマンドラインに期待される<literal>crashkernel=</literal>値が含まれているかどうかを確認します。それらが欠落しているか異なる場合、<literal>KDUMP_UPDATE_BOOTLOADER</literal>が<literal>false</literal>に設定されていない限り、ブートローダーの設定を更新します。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>kdump-notify.service</literal></term>
+        <listitem>
+          <para>
+            <command>mailx</command>を使用して、起動時に新しいクラッシュダンプに関する電子メール通知を送信します。これは、<literal>KDUMP_NOTIFICATION_TO</literal>に電子メールアドレスが含まれており、ダンプがローカルに保存されている場合にのみ実行されます。
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+  <section xml:id="kexec-kdump-fundamentals-vmcore">
+    <title>キャプチャされた<filename>vmcore</filename>ファイルにはどのようなデータが含まれていますか？</title>
+    <para>
+      キャプチャカーネルが実行されると、クラッシュ時のカーネルのリングバッファログ（<filename>dmesg</filename>）のコピーとともに、本番カーネルのメモリ内容を<filename>vmcore</filename>というファイルに書き込みます。<literal>KDUMP_DUMPLEVEL</literal>で設定されたダンプレベルに応じて、<filename>vmcore</filename>ファイルには以下が含まれる場合があります。
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          <emphasis role="bold">カーネルの状態：</emphasis>クラッシュ時に有効だったカーネルのデータ構造やグローバル変数、およびその時点で実行中だった処理のコールスタック。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">プロセス情報：</emphasis>実行されていたプロセスのリスト。それぞれのスタックとレジスタを含みます。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">メモリページ：</emphasis>カーネルおよびユーザスペースのアプリケーションによってRAMに保持されている実際のデータ。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">VMCOREINFO：</emphasis>カーネルのメモリレイアウト（カーネルリリース、ページサイズ、カーネルシンボルのアドレスなど）を記録するセクション。分析ツールが生のメモリを解釈するために使用されます。
+        </para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      システムが再起動した後、<command>crash</command>やGDBなどのツールを使用してこのファイルを分析します。詳細については<xref linkend="kdump-analyze-vmcore"/>を参照してください。
+    </para>
+  </section>
+</topic>

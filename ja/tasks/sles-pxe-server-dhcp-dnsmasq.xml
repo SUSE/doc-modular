@@ -1,0 +1,415 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-dhcp-dnsmasq"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>dnsmasqを使用したDHCPサーバの設定</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        このセクションでは、&productname; &productnumber;インストールにネットワーク構成とPXEブート情報を提供するために、dnsmasqを使用してDHCPサービスを設定する方法を説明します。dnsmasq DHCPサーバは、タグベースの設定を使用して、UEFIとBIOSブート機能を持つIPv4とIPv6の両方のPXEクライアントをサポートします。
+      </para>
+    </abstract>
+  </info>
+
+  <section xml:id="sles-pxe-server-dhcp-dnsmasq-intro">
+    <title>概要</title>
+    <para>
+      dnsmasq DHCPサーバーは、タグベースの仕組みでクライアントの種類を識別し、PXEクライアントにネットワーク構成、ブートファイル情報、および適切なブートローダーを提供します。この設定は、DHCPv4とDHCPv6で動作するPXEClientとHTTPClientの両方の一致をサポートし、複数のアーキテクチャにわたるUEFIとBIOSシステム経由でのブートを可能にします。
+    </para>
+    <important>
+      <title>dnsmasqにおけるHTTPClientの制限事項</title>
+      <para>
+        dnsmasqバージョン2.90以前では、HTTPClient設定のDHCPv6クライアントへのvendor-class option6:16の返送をサポートしていません。HTTPClientを完全にサポートするには、&kea;またはISC DHCPサーバの使用を検討してください。
+      </para>
+    </important>
+  </section>
+
+  <section xml:id="sles-pxe-server-dhcp-dnsmasq-reqs">
+    <title>要件</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          インストール済みの<package>dnsmasq</package>パッケージ。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <filename>/srv/tftpboot</filename>下に適切に整理されたPXEブートファイル。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          DHCPサービス用に設定されたネットワークインタフェース。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          DHCPサービスを設定するための管理者特権。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+
+  <section xml:id="sles-pxe-server-dhcp-dnsmasq-setup">
+    <title>dnsmasq DHCPサービスの設定</title>
+    <para>
+      dnsmasq DHCP設定には、IPv4とIPv6の両方のネットワークに対するクライアントタイプの一致、ネットワーク範囲、ブートファイルの割り当てが含まれます。
+    </para>
+
+    <procedure xml:id="proc-configure-dnsmasq-dhcp">
+      <title>dnsmasq DHCPサーバの設定</title>
+      <step>
+        <para>
+          dnsmasq用のDHCP設定ファイルを作成します。
+        </para>
+<screen>&prompt.sudo;<command>cat > /etc/dnsmasq.d/dhcp.conf &lt;&lt; 'EOF'</command>
+# DHCP configuration file for dnsmasq
+
+# Log DHCP processing
+log-dhcp
+
+# This is the only DHCP server, don't ignore unknown clients/send NAK
+dhcp-authoritative
+
+# Disable re-use of the DHCPv4 servername and filename fields as extra
+# option space, which may confuse old or broken clients
+dhcp-no-override
+
+# IPv4 PXE/HTTP boot client matches (no enterprise number)
+# Match client type in PXEClient:Arch and map to a tag
+dhcp-vendorclass=set:tftp_bios_x86_pc,PXEClient:Arch:00000
+dhcp-vendorclass=set:tftp_uefi_x86_64,PXEClient:Arch:00007
+dhcp-vendorclass=set:tftp_ieee_ppc_64,PXEClient:Arch:0000e<phrase os="sles">
+dhcp-vendorclass=set:tftp_uefi_arm_64,PXEClient:Arch:00011</phrase>
+# Match client type in HTTPClient:Arch and map to a tag
+dhcp-vendorclass=set:http_uefi_x86_64,HTTPClient:Arch:00016<phrase os="sles">
+dhcp-vendorclass=set:http_uefi_arm_64,HTTPClient:Arch:00019</phrase>
+
+# IPv6 PXE/HTTP boot client matches (enterprise:343 intel)
+# Match client type in PXEClient:Arch and map to a tag
+dhcp-vendorclass=set:tftp_bios_x86_pc,enterprise:343,PXEClient:Arch:00000
+dhcp-vendorclass=set:tftp_uefi_x86_64,enterprise:343,PXEClient:Arch:00007
+dhcp-vendorclass=set:tftp_ieee_ppc_64,enterprise:343,PXEClient:Arch:0000e<phrase os="sles">
+dhcp-vendorclass=set:tftp_uefi_arm_64,enterprise:343,PXEClient:Arch:00011</phrase>
+# Match client type in HTTPClient:Arch and map to a tag
+dhcp-vendorclass=set:http_uefi_x86_64,enterprise:343,HTTPClient:Arch:00016<phrase os="sles">
+dhcp-vendorclass=set:http_uefi_arm_64,enterprise:343,HTTPClient:Arch:00019</phrase>
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          IPv4 DHCPの範囲とオプションを設定します。
+        </para>
+<screen>&prompt.sudo;<command>cat >> /etc/dnsmasq.d/dhcp.conf &lt;&lt; 'EOF'</command>
+
+# IPv4 range and options
+dhcp-range=set:net0v4,192.168.1.100,192.168.1.199,255.255.255.0,1h
+dhcp-option=tag:net0v4,option:domain-search,example.net
+dhcp-option=tag:net0v4,option:dns-server,192.168.1.200
+dhcp-option=tag:net0v4,option:ntp-server,192.168.1.1
+dhcp-option=tag:net0v4,option:router,192.168.1.1
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          IPv4 PXEブートオプションを設定します。
+        </para>
+<screen>&prompt.sudo;<command>cat >> /etc/dnsmasq.d/dhcp.conf &lt;&lt; 'EOF'</command>
+
+# IPv4 PXEClient boot
+dhcp-boot=tag:net0v4,tag:tftp_bios_x86_pc,/boot/grub2/i386-pc/core.0,192.168.1.200
+dhcp-boot=tag:net0v4,tag:tftp_uefi_x86_64,/boot/grub2/x86_64-efi/bootx64.efi,192.168.1.200
+dhcp-boot=tag:net0v4,tag:tftp_ieee_ppc_64,/boot/grub2/powerpc-ieee1275/core.elf,192.168.1.200<phrase os="sles">
+dhcp-boot=tag:net0v4,tag:tftp_uefi_arm_64,/boot/grub2/arm64-efi/bootaa64.efi,192.168.1.200</phrase>
+
+# IPv4 HTTPClient boot
+dhcp-option-force=tag:net0v4,tag:http_uefi_x86_64,option:vendor-class,HTTPClient
+dhcp-boot=tag:net0v4,tag:http_uefi_x86_64,http://192.168.1.200/boot/grub2/x86_64-efi/bootx64.efi<phrase os="sles">
+dhcp-option-force=tag:net0v4,tag:http_uefi_arm_64,option:vendor-class,HTTPClient
+dhcp-boot=tag:net0v4,tag:http_uefi_arm_64,http://192.168.1.200/boot/grub2/arm64-efi/bootaa64.efi</phrase>
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          IPv6 DHCPの範囲とオプションを設定します。
+        </para>
+<screen>&prompt.sudo;<command>cat >> /etc/dnsmasq.d/dhcp.conf &lt;&lt; 'EOF'</command>
+
+# IPv6 range and options
+dhcp-range=set:net0v6,2001:db8:0:1:d::,2001:db8:0:1:d::ffff,64,1h
+dhcp-option=tag:net0v6,option6:domain-search,example.net
+dhcp-option=tag:net0v6,option6:dns-server,[2001:db8:0:1::200]
+dhcp-option=tag:net0v6,option6:sntp-server,[2001:db8:0:1::1]
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          IPv6 PXEブートオプションを設定します。
+        </para>
+<screen>&prompt.sudo;<command>cat >> /etc/dnsmasq.d/dhcp.conf &lt;&lt; 'EOF'</command>
+
+# IPv6 PXEClient boot
+dhcp-option=tag:net0v6,tag:tftp_bios_x86_pc,option6:bootfile-url,tftp://[2001:db8:0:1::200]/boot/grub2/i386-pc/core.0
+dhcp-option=tag:net0v6,tag:tftp_uefi_x86_64,option6:bootfile-url,tftp://[2001:db8:0:1::200]/boot/grub2/x86_64-efi/bootx64.efi
+dhcp-option=tag:net0v6,tag:tftp_ieee_ppc_64,option6:bootfile-url,tftp://[2001:db8:0:1::200]/boot/grub2/powerpc-ieee1275/core.elf<phrase os="sles">
+dhcp-option=tag:net0v6,tag:tftp_uefi_arm_64,option6:bootfile-url,tftp://[2001:db8:0:1::200]/boot/grub2/arm64-efi/bootaa64.efi</phrase>
+
+# IPv6 HTTPClient boot
+# Note: dnsmasq &lt;= 2.90 does not support sending vendor-class option6:16 back to client
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          dnsmasqの設定をテストします。
+        </para>
+<screen>&prompt.sudo;<command>dnsmasq --test</command></screen>
+      </step>
+      <step>
+        <para>
+          dnsmasqサービスを有効にして開始します。
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable --now dnsmasq</command></screen>
+      </step>
+    </procedure>
+    <note>
+      <title>ブートファイルのパスには、オプションのセキュアブート手順が必要です</title>
+      <para os="sles">
+        上記の<filename>bootx64.efi</filename>および<filename>bootaa64.efi</filename>ブートファイルのパスは、<xref linkend="sles-pxe-server-netboot-directories-uefi-secure-boot-core-efi-fallback"/>のオプションのセキュアブート手順で署名されたファイルのパスです。その手順を実行していない場合は、それらを<filename>core.efi</filename>（引き続きそれぞれの<filename>x86_64-efi</filename>/<filename>arm64-efi</filename>ディレクトリ下）に置き換えてください。これは、クライアントで&uefisecboot;が無効になっている限り機能します。
+      </para>
+      <para os="sles4sap">
+        上記の<filename>bootx64.efi</filename>ブートファイルのパスは、<xref linkend="sles-pxe-server-netboot-directories-uefi-secure-boot-core-efi-fallback"/>のオプションのセキュアブート手順で署名されたファイルのパスです。その手順を実行していない場合は、それを<filename>core.efi</filename>（引き続き<filename>x86_64-efi</filename>ディレクトリ下）に置き換えてください。これは、クライアントで&uefisecboot;が無効になっている限り機能します。
+      </para>
+    </note>
+  </section>
+
+  <section xml:id="sles-pxe-server-dhcp-dnsmasq-verify">
+    <title>DHCP設定の検証</title>
+    <para>
+      DHCPサーバの機能をテストし、適切なネットワーク設定とPXEクライアントへのブートファイル配信を確認します。
+    </para>
+
+    <procedure xml:id="proc-verify-dhcp-dnsmasq">
+      <title>dnsmasq DHCPサーバのテスト</title>
+      <step>
+        <para>
+          dnsmasqサービスの状態を確認します。
+        </para>
+<screen>&prompt.user;<command>systemctl status dnsmasq</command></screen>
+      </step>
+      <step>
+        <para>
+          DHCPポートバインディングを確認します。
+        </para>
+<screen>&prompt.user;<command>ss -ulnp | grep :67</command></screen>
+      </step>
+      <step>
+        <para>
+          DHCPリースの割り当てを監視します。
+        </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq -f</command></screen>
+      </step>
+      <step>
+        <para>
+          アクティブなDHCPリースを確認します。
+        </para>
+<screen>&prompt.user;<command>cat /var/lib/misc/dnsmasq.leases</command></screen>
+      </step>
+    </procedure>
+  </section>
+
+  <section xml:id="sles-pxe-server-dhcp-dnsmasq-troubleshooting">
+    <title>dnsmasq DHCP設定のトラブルシューティング</title>
+    <para>
+      PXE環境でDHCPサービス用にdnsmasqを設定する際によくある問題。
+    </para>
+
+    <section xml:id="sles-pxe-server-dhcp-dnsmasq-troubleshoot-service">
+      <title>サービスの起動と設定に関する問題</title>
+      <para>
+        dnsmasqは、設定エラーや他のDHCPサービスとのポートの競合が原因で起動に失敗することがあります。
+      </para>
+
+      <procedure xml:id="proc-debug-dnsmasq-dhcp-service">
+        <title>dnsmasq DHCPサービスの問題の解決</title>
+        <step>
+          <para>
+            dnsmasq設定構文をテストします。
+          </para>
+<screen>&prompt.sudo;<command>dnsmasq --test</command></screen>
+        </step>
+        <step>
+          <para>
+            DHCPポートの競合を確認します。
+          </para>
+<screen>&prompt.user;<command>ss -ulnp | grep :67</command></screen>
+        </step>
+        <step>
+          <para>
+            競合するDHCPサービスを停止します。
+          </para>
+<screen>&prompt.sudo;<command>systemctl stop dhcpd</command></screen>
+        </step>
+        <step>
+          <para>
+            詳細なサービスログを表示します。
+          </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq -f</command></screen>
+        </step>
+        <step>
+          <para>
+            競合の解決後にdnsmasqを再起動します。
+          </para>
+<screen>&prompt.sudo;<command>systemctl restart dnsmasq</command></screen>
+        </step>
+      </procedure>
+    </section>
+
+    <section xml:id="sles-pxe-server-dhcp-dnsmasq-troubleshoot-leases">
+      <title>DHCPリース割り当ての問題</title>
+      <para>
+        クライアントは、範囲設定やネットワーク接続の問題により、IPアドレスを受信できないことがあります。
+      </para>
+
+      <procedure xml:id="proc-debug-dhcp-leases">
+        <title>DHCPリースの問題の診断</title>
+        <step>
+          <para>
+            DHCP範囲設定を確認します。
+          </para>
+<screen>&prompt.user;<command>grep dhcp-range /etc/dnsmasq.d/dhcp.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            DHCP要求をリアルタイムで監視します。
+          </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq -f | grep DHCP</command></screen>
+        </step>
+        <step>
+          <para>
+            ネットワークインタフェースのステータスを確認します。
+          </para>
+<screen>&prompt.user;<command>ip addr show</command></screen>
+        </step>
+        <step>
+          <para>
+            DHCP権限設定を確認します。
+          </para>
+<screen>&prompt.user;<command>grep dhcp-authoritative /etc/dnsmasq.d/dhcp.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            dhcpingでDHCP応答をテストします。
+          </para>
+<screen>&prompt.user;<command>dhcping -s 192.168.1.200</command></screen>
+        </step>
+      </procedure>
+    </section>
+
+    <section xml:id="sles-pxe-server-dhcp-dnsmasq-troubleshoot-pxe">
+      <title>PXEブートファイルの配信に関する問題</title>
+      <para>
+        PXEクライアントは、ブートファイルの設定が正しくないか、クライアントタイプの一致に問題があるため、IPアドレスを受信できてもブートに失敗することがあります。
+      </para>
+
+      <procedure xml:id="proc-debug-pxe-boot">
+        <title>PXEブート設定のトラブルシューティング</title>
+        <step>
+          <para>
+            クライアントのベンダクラスの一致を確認します。
+          </para>
+<screen>&prompt.user;<command>grep dhcp-vendorclass /etc/dnsmasq.d/dhcp.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            ブートファイルのパスを確認します。
+          </para>
+<screen>&prompt.user;<command>grep dhcp-boot /etc/dnsmasq.d/dhcp.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            ブートファイルへのTFTPアクセスをテストします。
+          </para>
+<screen>&prompt.user;<command>tftp 192.168.1.200 -c get /boot/grub2/x86_64-efi/bootx64.efi</command></screen>
+        </step>
+        <step>
+          <para>
+            PXE固有のDHCPログを監視します。
+          </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq | grep -E "PXE|HTTP"</command></screen>
+        </step>
+        <step>
+          <para>
+            ログでタグの割り当てを確認します。
+          </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq | grep "tags:"</command></screen>
+        </step>
+      </procedure>
+    </section>
+
+    <section xml:id="sles-pxe-server-dhcp-dnsmasq-troubleshoot-ipv6">
+      <title>IPv6 DHCP設定の問題</title>
+      <para>
+        IPv6 DHCPクライアントは適切なルータ広告設定を必要とし、IPv4とは異なるアドレス指定要件がある場合があります。
+      </para>
+
+      <procedure xml:id="proc-debug-ipv6-dhcp">
+        <title>IPv6 DHCPの問題の解決</title>
+        <step>
+          <para>
+            IPv6 DHCP範囲設定を確認します。
+          </para>
+<screen>&prompt.user;<command>grep "2001:db8" /etc/dnsmasq.d/dhcp.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            IPv6ルータ広告ステータスを確認します。
+          </para>
+<screen>&prompt.user;<command>systemctl status radvd</command></screen>
+        </step>
+        <step>
+          <para>
+            DHCPv6要求を監視します。
+          </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq | grep "DHCPv6"</command></screen>
+        </step>
+        <step>
+          <para>
+            IPv6接続をテストします。
+          </para>
+<screen>&prompt.user;<command>ping6 2001:db8:0:1::200</command></screen>
+        </step>
+        <step>
+          <para>
+            IPv6オプションの設定を確認します。
+          </para>
+<screen>&prompt.user;<command>grep option6 /etc/dnsmasq.d/dhcp.conf</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+
+  <section xml:id="sles-pxe-server-dhcp-dnsmasq-next-steps">
+    <title>次のステップ</title>
+    <para>
+      dnsmasqは、IPv4とIPv6の両方でPXEクライアントにネットワーク構成とブートファイル情報を提供するようになりました。そのタグベースのシステムは、各クライアントアーキテクチャとブート方法に対して正しいブートファイルを割り当てます。
+    </para>
+  </section>
+</topic>

@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="keylime-remote-attestation"
+ role="concept" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>&keylime;を使用したリモート検証</title>
+    <meta name="maintainer" content="tbazant@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        不正な変更からデバイスを保護する必要性が高まるにつれ、<emphasis>リモート検証（RA）</emphasis>と呼ばれるセキュリティメカニズムの利用が大幅に増えています。RAを使用すると、ホスト(クライアント)はそのブートチェーンのステータスとリモートホスト(ベリファイア)で実行中のソフトウェアを認証できます。RAはTPM2を使用した公開鍵暗号化と組み合わせることが普通です。これにより、送信した情報を、その検証を要求したサービスでのみ読み込むことができるので、データの有効性を確認できます。
+      </para>
+
+      <para>
+        &productnameshort;におけるリモート検証は、<emphasis>&keylime;</emphasis>によって実装されています。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="keylime-terminology">
+    <title>用語集</title>
+    <para>
+      リモート検証テクノロジでは次の用語を使用します。
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term>検証キー(AK)</term>
+        <listitem>
+          <para>
+            データが実際のTPMからのものであり、改ざんされていないことを証明するデータ署名キー。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Core Root of Trust for Measurement</term>
+        <listitem>
+          <para>
+            自身のハッシュとブートプロセスでの次のステップのハッシュを計算し、一連の測定を開始します。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>エンドースメントキー(EK)</term>
+        <listitem>
+          <para>
+            TPMの製造時にそれに永続的に埋め込まれる暗号化キー。本物のTPMであることを認識するために、TPMに保存されているキーの公開部分と証明書を使用します。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Integrity Management Architecture (IMA)</term>
+        <listitem>
+          <para>
+            ファイルに対する悪意のある変更を検出する手段を提供するカーネル整合性サブシステム。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>メジャーブート</term>
+        <listitem>
+          <para>
+            ブートシーケンスの各コンポーネントで、次のコンポーネントのハッシュを計算したうえで実行をそのコンポーネントに委任する手法。このハッシュは、TPMの1つまたは複数のPCRを拡張した値です。測定の実施場所と測定対象に関する情報を記録したイベントが作成されます。このようなイベントはイベントログに収集され、拡張したPCR値と併せて、正常なシステムを示す期待値とイベントを比較できます。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Platform Configuration Register (PCR)</term>
+        <listitem>
+          <para>
+            TPMの内部メモリの中で、ブートレイヤのハッシュなどを保存する場所。PCRは非可逆的操作(<literal>extend</literal>)のみを使用して更新できます。TPMに対する<command>quote</command>コマンドで、現在のPCR値の署名付きリストを取得できます。このPCR値は、検証プロセスで第三者が確認できます。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>セキュアブート</term>
+        <listitem>
+          <para>
+            ブートプロセスの各ステップでは、次のステップにある実行可能ファイルの暗号署名が確認されます。その確認を経たうえでその実行可能ファイルが実行されます。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Trusted Platform Module (TPM)</term>
+        <listitem>
+          <para>
+            自己完結型のセキュリティ暗号プロセッサ。ハードウェアでシステムに搭載されているか、信頼の基点(Root of Trust)として機能するファームウェアに実装されています。TPMは、ブートレイヤのハッシュを保存したPCRを提供します。一般的なTPMは、乱数ジェネレータ、カウンタ、ローカルクロックなどの機能を提供します。また、サポート対象の暗号ハッシュ関数(SHA1、SHA256、SHA384、SHA512)ごとにバンク別にグループ化した24個のPCRを保存します。
+          </para>
+          <note>
+            <para>
+              デフォルトでは、TPMの使用は無効になっています。したがって、メジャーブートは実行されません。リモート検証を有効にするには、EFI/BIOSメニューでTPMを有効にします。
+            </para>
+          </note>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>セキュアペイロード</term>
+        <listitem>
+          <para>
+            暗号化したデータを正常なエージェントに配信するメカニズム。ペイロードを使用して、エージェントで使用するキー、パスワード、証明書、設定、スクリプトを提供します。
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+  <section xml:id="keylime-what-is">
+    <title>&keylime;とは</title>
+    <para>
+      &keylime;はリモート検証ソリューションであり、TPMを測定における信頼のルートとして使用して、リモートノードの状態を監視できます。&keylime;を使用すると、次のようなタスクを実行できます。
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          メジャーブート中に、拡張されたPCRを検証する。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          分析を作成し、イベントログのアサーションを設定する。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          リモートシステムで任意のPCR値のアサーションを設定する。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          開いているファイルまたは実行されたファイルの有効性を監視する。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis>セキュアペイロード</emphasis>を使用して、検証済みノードに暗号化データを配信する。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          コンピュータが検証済みの測定に失敗した場合にトリガするカスタムスクリプトを実行する。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="keylime-architecture">
+    <title>アーキテクチャ</title>
+    <para>
+      &keylime;は、エージェント、ベリファイア、レジストラ、コマンドラインツール（テナント）で構成されます。エージェントは検証が必要なシステム上に置かれます。ベリファイアとレジストラは、エージェントの登録と検証を実行するリモートシステム上に置かれます。&productnameshort;ではエージェントの役割のみが利用可能であることに留意してください。各コンポーネントの詳細については以下の該当するセクションを参照してください。
+    </para>
+    <section xml:id="keylime-agent">
+      <title>&keylime;エージェント</title>
+      <para>
+        エージェントは、検証を受ける必要があるシステム上で実行されるサービスです。エージェントは、ローカルTPMをデータ有効性の認証機能として使用し、イベントログ、IMAハッシュ、メジャーブートに関する情報をベリファイアに送信します。
+      </para>
+      <para>
+        新しいエージェントが開始したときは、まず、そのエージェント自体をレジストラに登録する必要があります。その登録には、接続を確立するためのTLS証明書がエージェントに必要です。TLS証明書はレジストラで生成されますが、手動でエージェントにインストールする必要があります。登録されたエージェントは、その検証キーと、エンドースメントキーの公開部分をレジストラに送信します。レジストラは、資格情報のアクティベーションプロセスでエージェントにチャレンジで応答します。このプロセスは、エージェントのTPMの検証を目的としています。エージェントが登録されると、それを検証で使用できるようになります。
+      </para>
+    </section>
+    <section xml:id="keylime-registrar">
+      <title>&keylime;レジストラ</title>
+      <para>
+        レジストラを使用して、検証を受ける必要があるエージェントを登録します。レジストラはエージェントの検証キー、エンドースメントキーの公開部分、エンドースメントキー証明書を収集し、エージェントの検証キーがエンドースメントキーに属していることを確認します。
+      </para>
+    </section>
+    <section xml:id="sec-keylime-verifier">
+      <title>&keylime;ベリファイア</title>
+      <para>
+        ベリファイアはエージェントを実際に検証し、必要な検証データ(特に、PCR値、IMAログ、UEFIイベントログ)を継続的にエージェントから取得します。
+      </para>
+    </section>
+  </section>
+</topic>

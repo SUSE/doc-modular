@@ -1,0 +1,308 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-configure-nginx"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>配置 nginx 以实现 HTTP 分发</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        本节介绍如何配置 nginx，通过 HTTP 提供 PXE 引导内容，使客户端能够从统一位置加载内核、initrd 和 squashfs 映像等安装程序文件。对于大文件，HTTP 分发的性能优于 TFTP，而 &productname; &productnumber; &agama; 安装也需要使用 HTTP 分发。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-configure-nginx-intro">
+    <title>nginx 在 PXE 引导 HTTP 分发中的作用</title>
+    <para>
+      nginx 作为 PXE 引导环境的 HTTP 服务器，通过 Web 方式提供安装程序文件访问途径。HTTP 服务器会公开 TFTP 引导目录和安装存储库，使 PXE 客户端能通过 HTTP（而非传输速度较慢的 TFTP 协议）下载内核映像、initrd 文件和 &agama; 安装程序组件。
+    </para>
+  </section>
+  <section xml:id="sles-pxe-server-configure-nginx-reqs">
+    <title>配置 nginx 以进行 PXE 引导的要求</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          已安装 <package>nginx</package> 软件包。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          已在 <filename>/srv/tftpboot/boot</filename> 下整理好 PXE 引导文件。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          已在 <filename>/srv/www/htdocs/install</filename> 下准备好安装存储库。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          具备修改 nginx 配置的管理员权限。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-configure-nginx-setup">
+    <title>配置 nginx 以支持 PXE 引导</title>
+    <para>
+      nginx 配置通过专用位置别名公开 TFTP 引导目录，并直接从文档根目录提供安装存储库。
+    </para>
+    <procedure xml:id="proc-configure-nginx">
+      <title>设置 nginx HTTP 服务器</title>
+      <step>
+        <para>
+          编辑 nginx 配置文件：
+        </para>
+<screen>&prompt.sudo;<command>vim /etc/nginx/nginx.conf</command></screen>
+      </step>
+      <step>
+        <para>
+          在 <literal>http</literal> 部分中配置 HTTP 服务器块：
+        </para>
+<screen>&prompt.sudo;<command>cat > /etc/nginx/nginx.conf &lt;&lt; 'EOF'</command>
+http {
+
+    include             mime.types;
+    default_type        application/octet-stream;
+
+    charset             utf-8;
+    sendfile            on;
+    keepalive_timeout   65;
+
+    server {
+        listen          80  default_server;
+        listen     [::]:80  default_server;
+
+        location / {
+            root   /srv/www/htdocs/;
+            index  index.html index.htm;
+        }
+
+        error_page   500 502 503 504  /50x.html;
+        location = /50x.html {
+            root   /srv/www/htdocs/;
+        }
+
+        # Expose TFTP boot directory for HTTP boot
+        location /boot {
+            alias      /srv/tftpboot/boot;
+            autoindex  on;
+        }
+    }
+}
+
+events {
+    worker_connections  1024;
+}
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          测试 nginx 配置语法：
+        </para>
+<screen>&prompt.sudo;<command>nginx -t</command></screen>
+      </step>
+      <step>
+       <para>
+        允许 nginx 从以下目录提供文件：
+       </para>
+<screen>&prompt.sudo;<command>setsebool -P httpd_serve_cobbler_files=1</command></screen>
+      </step>
+      <step>
+        <para>
+          启用并启动 nginx 服务：
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable --now nginx.service</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-configure-nginx-verify">
+    <title>验证 nginx HTTP 访问</title>
+    <para>
+      测试 HTTP 服务器功能，确保其能向客户端提供 PXE 引导文件和安装内容。
+    </para>
+    <procedure xml:id="proc-verify-nginx">
+      <title>测试 nginx HTTP 服务器</title>
+      <step>
+        <para>
+          测试能否通过 HTTP 访问引导文件：
+        </para>
+<screen>&prompt.user;<command>curl -I http://localhost/boot/</command></screen>
+      </step>
+      <step>
+        <para>
+          测试能否访问安装目录：
+        </para>
+<screen>&prompt.user;<command>curl -I http://localhost/install/</command></screen>
+      </step>
+      <step>
+        <para>
+          验证特定安装程序文件是否可访问：
+        </para>
+        <stepalternatives>
+          <step>
+            <para>
+              对于&x86-64;：
+            </para>
+<screen>&prompt.user;<command>curl -I http://localhost/boot/images/SLES-16.0/x86_64/squashfs.img</command></screen>
+          </step>
+          <step os="sles">
+            <para>
+              对于&aarch64;：
+            </para>
+<screen>&prompt.user;<command>curl -I http://localhost/boot/images/SLES-16.0/aarch64/squashfs.img</command></screen>
+          </step>
+          <step>
+            <para>
+              对于&ppc64le;：
+            </para>
+<screen>&prompt.user;<command>curl -I http://localhost/boot/images/SLES-16.0/ppc64le/squashfs.img</command></screen>
+          </step>
+        </stepalternatives>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-configure-nginx-troubleshooting">
+    <title>排查用于 PXE 引导的 nginx HTTP 分发问题</title>
+    <para>
+      本节介绍配置 nginx 以实现 PXE 引导 HTTP 分发时常见的问题。
+    </para>
+    <section xml:id="sles-pxe-server-nginx-troubleshoot-config">
+      <title>配置语法错误</title>
+      <para>
+        不正确的 nginx 配置语法会导致服务无法正常启动或重新加载。
+      </para>
+      <procedure xml:id="proc-debug-nginx-config">
+        <title>解决 nginx 配置问题</title>
+        <step>
+          <para>
+            测试配置语法：
+          </para>
+<screen>&prompt.sudo;<command>nginx -t</command></screen>
+        </step>
+        <step>
+          <para>
+            如果 nginx 服务启动失败，则检查其状态：
+          </para>
+<screen>&prompt.user;<command>systemctl status nginx.service</command></screen>
+        </step>
+        <step>
+          <para>
+            查看详细错误日志：
+          </para>
+<screen>&prompt.user;<command>journalctl -u nginx.service -f</command></screen>
+        </step>
+        <step>
+          <para>
+            检查 nginx 错误日志文件：
+          </para>
+<screen>&prompt.user;<command>tail -f /var/log/nginx/error.log</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-nginx-troubleshoot-permissions">
+      <title>文件访问和权限问题</title>
+      <para>
+        nginx 可能会因权限错误或目录缺失而无法提供文件。
+      </para>
+      <procedure xml:id="proc-debug-nginx-permissions">
+        <title>解决文件访问问题</title>
+        <step>
+          <para>
+            检查引导目录是否存在且可访问：
+          </para>
+<screen>&prompt.user;<command>ls -la /srv/tftpboot/boot/</command></screen>
+        </step>
+        <step>
+          <para>
+            检查安装目录是否存在：
+          </para>
+<screen>&prompt.user;<command>ls -la /srv/www/htdocs/install/</command></screen>
+        </step>
+        <step>
+          <para>
+            验证 nginx 能否读取这些目录：
+          </para>
+<screen>&prompt.user;<command>sudo -u nginx ls /srv/tftpboot/boot/</command></screen>
+        </step>
+        <step>
+          <para>
+            如果目录缺失，则创建目录：
+          </para>
+<screen>&prompt.sudo;<command>mkdir -p /srv/www/htdocs/install</command></screen>
+        </step>
+        <step>
+          <para>
+            设置适当的权限：
+          </para>
+<screen>&prompt.sudo;<command>chmod -R 755 /srv/tftpboot/boot /srv/www/htdocs/install</command></screen>
+        </step>
+        <step>
+         <para>
+          如果 nginx 仍然无法从 <filename>/srv/tftpboot/boot</filename> 提供文件，请在将文件放置或移动到这些目录后恢复 &selnx; 文件上下文：
+         </para>
+<screen>&prompt.sudo;<command>restorecon -Rv /srv/www/htdocs/install</command></screen>
+<screen>&prompt.sudo;<command>restorecon -Rv /srv/tftpboot/boot</command></screen>
+         <note>
+          <title>验证 &selnx; 访问</title>
+          <para>
+           除了 <command>setsebool -P httpd_serve_cobbler_files=1</command> 之外，还需要此步骤。运行 <command>ausearch -m avc -ts recent</command> 以检查 &selnx; 拒绝记录；正确设置访问权限后，该命令应不会产生任何输出。请勿使用 <command>audit2allow</command> 绕过仍存在的拒绝访问问题。相反，请使用 <command>ls -lZ</command> 或 <command>matchpathcon</command> 检查文件上下文，并确认已启用所需的布尔选项。
+          </para>
+         </note>
+       </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-nginx-troubleshoot-port">
+      <title>端口绑定冲突</title>
+      <para>
+        如果其他服务占用了 80 端口，nginx 将无法启动。
+      </para>
+      <procedure xml:id="proc-debug-nginx-port">
+        <title>解决端口冲突</title>
+        <step>
+          <para>
+            检查哪些进程在使用 80 端口：
+          </para>
+<screen>&prompt.user;<command>ss -tlnp | grep :80</command></screen>
+        </step>
+        <step>
+          <para>
+            根据需要停止冲突的服务：
+          </para>
+<screen>&prompt.sudo;<command>systemctl stop apache2</command></screen>
+        </step>
+        <step>
+          <para>
+            启动 nginx 服务：
+          </para>
+<screen>&prompt.sudo;<command>systemctl start nginx.service</command></screen>
+        </step>
+        <step>
+          <para>
+            验证 nginx 是否在 80 端口侦听：
+          </para>
+<screen>&prompt.user;<command>ss -tlnp | grep :80</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+  <section xml:id="sles-pxe-server-configure-nginx-next-steps">
+    <title>后续步骤</title>
+    <para>
+      nginx 现在已准备好通过 HTTP 提供引导文件和安装程序内容。接下来，配置 DHCP 服务以将 PXE 客户端引导至相应的引导加载程序和 HTTP 资源。
+    </para>
+  </section>
+</topic>
