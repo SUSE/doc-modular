@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/adm_sudo.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="troubleshoot-kdump"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <title>一般的な&kdump;の問題のトラブルシューティング方法</title>
+    <abstract>
+<para>
+&kdump;のトラブルシューティングは、カーネルクラッシュ時にシステムがvmcoreファイルを正常にキャプチャできるようにするための重要なプロセスであり、多くの場合、システムクラッシュを診断する唯一の方法です。&kdump;のトラブルシューティングでは、通常、起動時のメモリ予約、クラッシュ時のダンプ開始、保存時のファイル書き込みのいずれかの段階で処理が失敗します。
+</para>
+    </abstract>
+  </info>
+    <section xml:id="troubleshooting-kdump">
+    <title>クラッシュカーネルのメモリ予約が不十分です</title>
+    <para>&kdump;が失敗する最も一般的な理由の1つは、予約されたクラッシュカーネルのメモリ量が不十分であることです。システム構成によっては、<command>kdumptool calibrate</command>によって推定され、<literal>kdump-commandline.service</literal>によってブートローダーの設定に自動的に指定される量よりも多くのメモリが必要になる場合があります。</para>
+      <para>&kdump;中に、メモリ不足に関するエラーメッセージが表示され、Out of Memory（OOM）キラーが呼び出される場合は、これが原因である可能性が高いです。そのようなメッセージが表示されない場合は、クラッシュカーネルの予約を増やして試すのが最初のステップとして適切です。</para>
+<procedure>
+<step><para>カーネルコマンドラインを確認して、現在自動的に設定されているクラッシュカーネルの予約サイズを調べます。</para>
+<screen>&prompt.sudo; cat /proc/cmdline</screen>
+<itemizedlist>
+  <listitem><para><literal>crashkernel=X M</literal></para></listitem>
+  <listitem><para><literal>crashkernel=Y M,low</literal></para></listitem>
+  <listitem><para><literal>crashkernel=Z M,high</literal></para></listitem>
+</itemizedlist>
+<para>
+  <replaceable>X</replaceable>、<replaceable>Y</replaceable>、および<replaceable>Z</replaceable>の値を合計して、現在の予約の合計サイズをMiB（<replaceable>current</replaceable>）で求めます。
+</para>
+</step>
+<step><para><filename>/etc/sysconfig/kdump</filename>ファイルを編集して、新しい予約を手動で設定します。<varname>KDUMP_CRASHKERNEL</varname>変数を見つけ、その値を現在のサイズの2倍に変更します。</para>
+<screen>KDUMP_CRASHKERNEL="crashkernel=&lt;2 * current&gt;M"</screen>
+</step>
+<step>
+  <para>
+      システムを再起動して、新しいメモリパラメータを適用します。
+  </para>
+  <screen>&prompt.sudo; reboot</screen>
+</step>
+<step>
+  <para>
+      Kdumpがエラーなしで正常に実行されるまで、この手順を数回繰り返します。
+  </para>
+  <note>
+      <para>
+          クラッシュカーネルのメモリの微調整には、キャプチャカーネルでOOMエラーを発生させることなくクラッシュダンプを正常にキャプチャできる最小限のRAM予約を見つける作業が含まれます。システムメモリの無駄を避けるため、最後に動作した値と動作しなかった値の範囲を使用して、最終的な設定を微調整します。
+      </para>
+  </note>
+</step>
+</procedure>
+<section xml:id="related-termination-signals-systemd">
+  <title>その他の問題のトラブルシューティング</title>
+<variablelist>
+<varlistentry>
+<term>テキスト仮想端末への切り替えに関する問題</term>
+<listitem><para>&kdump;のブートメッセージでエラーを確認します。画面に何も表示されない場合、システムはテキスト仮想端末への切り替えに失敗している可能性があります。これを修正するには、シリアルコンソールを設定して出力をキャプチャしてください。これらのメッセージがないと、問題をトラブルシューティングできません。</para>
+  <para>出力が得られたら、&kdump;の出力の詳細度を上げることができます。<literal>KDUMP_VERBOSE</literal>を11に設定すると、&kdump;の処理のすべての段階でデバッグ出力が有効になり、次のように動作します。</para>
+   <itemizedlist>
+    <listitem><para>キャプチャカーネルのコマンドラインからquietオプションを削除します。</para></listitem>
+    <listitem><para><literal>kdump-save</literal>スクリプトを-xオプション付きで実行します。</para></listitem>
+    <listitem><para><literal>makedumpfile </literal>をデバッグを有効にして実行します。</para></listitem>
+   </itemizedlist>
+  </listitem>
+</varlistentry>
+  <varlistentry>
+    <term> <literal>makedumpfile</literal>またはネットワーク設定エラー </term>
+    <listitem><para> キャプチャカーネルの起動中に<literal>makedumpfile</literal>やネットワーク設定などで問題が発生した場合は、<literal>KDUMP_CONTINUE_ON_ERROR=false</literal>または<literal>KDUMP_IMMEDIATE_REBOOT=false</literal>を設定してください。これにより、エラーが発生したとき、または<literal>makedumpfile</literal>が終了したときにインタラクティブシェルが開き、キャプチャシステム内から手動で問題をデバッグできるようになります。
+    </para></listitem>
+    </varlistentry>
+    <varlistentry>
+      <term>Dracutエラー</term>
+      <listitem><para>キャプチャシステムの起動中にdracutエラーが発生した場合は、<literal> KDUMP_COMMANDLINE_APPEND</literal>にdracutデバッグオプションを追加してください。
+      </para></listitem>
+      </varlistentry>
+      <varlistentry>
+        <term> <literal>kdump initramfs</literal>が正しく生成されません</term>
+        <listitem><para><literal>kdump initramfs</literal>が正しく生成されない場合は、生成時にデバッグを有効にしてください（<command>mkdumprd -fd</command>）。<command>lsinitrd --unpack /var/lib/kdump/initrd
+</command>コマンドを使用して、生成されたinitramfsイメージを展開し、調査することもできます。</para></listitem>
+        </varlistentry>
+</variablelist>
+</section>
+ </section>
+      </topic>

@@ -1,0 +1,474 @@
+<?xml version="1.0"?><!DOCTYPE topic [
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+  %entities;
+]>
+
+<topic xml:id="libvirt-migrating-vms" role="reference" xml:lang="ja-jp" xmlns="http://docbook.org/ns/docbook" version="5.2" xmlns:its="http://www.w3.org/2005/11/its" xmlns:xi="http://www.w3.org/2001/XInclude" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:trans="http://docbook.org/ns/transclusion">
+  <title>&vmguest;の移行</title>
+  <info>
+    <dm:docmanager xmlns:dm="urn:x-suse:ns:docmanager">
+      <dm:bugtracker/>
+      <dm:translation>yes</dm:translation>
+    </dm:docmanager>
+  <revhistory xml:id="rh-sec-libvirt-admin-migrate">
+   <revision>
+     <date>2025-06-12</date>
+     <revdescription>
+       <para/>
+     </revdescription>
+   </revision>
+ </revhistory>
+</info>
+  <para>
+    仮想化の大きな利点の1つは、&vmguest;がポータブルであることです。&vmhost;のメンテナンスが必要な場合、またはホストが過負荷になった場合、ゲストを別の&vmhost;に移動できます。&kvm;は<quote>ライブ</quote>マイグレーションにも対応しており、その間&vmguest;は継続して利用可能です。
+  </para>
+  <section xml:id="libvirt-migration-types">
+    <title>マイグレーションの種類</title>
+
+    <para>
+      必要なシナリオに応じて、仮想マシン（VM）を移行する方法は3つあります。
+    </para>
+
+    <variablelist>
+      <varlistentry>
+        <term>ライブマイグレーション</term>
+        <listitem>
+          <para>
+            ソースVMは実行を継続し、その設定とメモリがターゲットホストに転送されます。転送が完了すると、ソースVMはサスペンドされ、ターゲットVMが再開されます。
+          </para>
+          <para>
+            ライブマイグレーションは、ダウンタイムなしでオンライン状態を維持する必要があるVMに役立ちます。
+          </para>
+          <note>
+            <para>
+              I/O負荷が高い、またはメモリページの書き込みが頻繁なVMは、ライブマイグレーションが困難です。そのような場合は、非ライブマイグレーションまたはオフラインマイグレーションの使用を検討してください。
+            </para>
+          </note>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>非ライブマイグレーション</term>
+        <listitem>
+          <para>
+            ソースVMがサスペンドされ、その設定とメモリがターゲットホストに転送されます。その後、ターゲットVMが再開されます。
+          </para>
+          <para>
+            非ライブマイグレーションはライブマイグレーションよりも信頼性が高いですが、VMのダウンタイムが発生します。ダウンタイムが許容される場合、ライブマイグレーションが困難なVMに対しては、非ライブマイグレーションが選択肢となります。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>オフラインマイグレーション</term>
+        <listitem>
+          <para>
+            VM定義がターゲットホストに転送されます。ソースVMは停止されず、ターゲットVMも再開されません。
+          </para>
+          <para>
+            オフラインマイグレーションは、非アクティブなVMを移行するために使用できます。
+          </para>
+          <important>
+            <para>
+            オフラインマイグレーションでは、<option>--persistent</option>オプションを使用する必要があります。
+            </para>
+          </important>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+  <section xml:id="libvirt-admin-live-migration-requirements">
+    <title>マイグレーションの要件</title>
+
+    <para>
+      &vmguest;を別の&vmhost;へ正常に移行するには、以下の要件を満たす必要があります。
+    </para>
+
+    <itemizedlist>
+      <listitem>
+        <para>
+          ソースシステムとターゲットシステムは、同じアーキテクチャである必要があります。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          ストレージデバイスは、NFSやiSCSIなどを介して、両方のマシンからアクセス可能である必要があります。詳細については、<xref linkend="libvirt-storage"/>を参照してください。
+        </para>
+        <para>
+          これは、移動時に接続されているCD-ROMまたはフロッピーのイメージにも当てはまります。ただし、<xref linkend="sec-libvirt-config-cdrom-media-change"/>で説明されているように、移動前にそれらを切断することができます。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <systemitem class="daemon">virtqemud</systemitem>は両方の&vmhost;で実行されている必要があり、ターゲットホストからソースホスト（またはその逆）へのリモート&libvirt;接続を確立できる必要があります。詳細については、<xref linkend="sec-libvirt-connect-remote"/>を参照してください。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          ターゲットホストでファイアウォールが実行されている場合は、移行を許可するためにポートを開く必要があります。移行プロセス中にポートを指定しない場合、&libvirt;は49152:49215の範囲からポートを1つ選択します。この範囲（推奨）または選択した専用ポートが、<emphasis>ターゲットホスト</emphasis>のファイアウォールで開かれていることを確認してください。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          ソースマシンとターゲットマシンはネットワーク上の同じサブネット内にある必要があります。そうでない場合、移行後にネットワーク接続が機能しなくなります。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          移行に参加するすべての&vmhost;は、qemuユーザーに対して同じUIDを、kvm、qemu、およびlibvirtグループに対して同じGIDを持っている必要があります。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          同じ名前の実行中または一時停止中の&vmguest;がターゲットホスト上に存在してはなりません。同じ名前のシャットダウンされたマシンが存在する場合、その設定は上書きされます。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis>host cpu</emphasis>モデルを除くすべてのCPUモデルは、&vmguest;の移行時にサポートされます。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <xref linkend="gloss-vt-acronym-sata"/>ディスクデバイスタイプは移行できません。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          ファイルシステムパススルー機能は移行と互換性がありません。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          &vmhost;と&vmguest;には、適切な時刻同期ソフトウェア（chronyまたはntp）をインストールする必要があります。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          物理デバイスをホストからゲストに渡すことはできません。PCIパススルーまたは<xref linkend="vt-io-sriov"/>を使用するデバイスでは、ライブマイグレーションは現在サポートされていません。ライブマイグレーションをサポートする必要がある場合は、ソフトウェア仮想化（並行仮想化または完全仮想化）を使用してください。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          キャッシュモードの設定は、移行において重要な設定です。安全なライブマイグレーションには、<literal>cache="none"</literal>または<literal>cache="directsync"</literal>を使用してください。詳細については、<link os="sles" xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SLES-virtualization-disk-cache/index.html#virtual-disk-cache">Virtual disk cache</link><link os="sles4sap" xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SAP-virtualization-disk-cache/index.html#virtual-disk-cache">Virtual disk cache</link>を参照してください。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          例えば&slsa; 15 SP2から15 SP1へのような、旧バージョンへのマイグレーションはサポートされていません。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          SUSEは、LTSSの対象となるサービスパックを実行している&vmhost;から、同じ&slsa;メジャーバージョン内の新しいサービスパックを実行している&vmhost;への&vmguest;のライブマイグレーションをサポートするよう努めています。例えば、&slsa; 12 SP2ホストから&slsa; 12 SP5ホストへの&vmguest;マイグレーションなどです。SUSEは、LTSS対象のサービスパックから新しいサービスパックへのマイグレーションシナリオについては最小限のテストしか行っておらず、重要な&vmguest;を移行する前に、現場での徹底的なテストを推奨しています。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          イメージディレクトリは、両方のホストで同じパスに配置する必要があります。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          すべてのホストでマイクロコードのレベル（特にSpectre対策のマイクロコード更新）を揃える必要があります。これは、すべてのホストに&productname;の最新の更新プログラムをインストールすることで実現できます。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sec-libvirt-admin-migrate-virtmanager">
+    <title>&vmm;を使用したライブマイグレーション</title>
+
+    <para>
+      &vmm;を使用して&vmguest;を移行する場合、をどのマシンで起動してもかまいません。&vmm;は、ソースホスト、ターゲットホスト、あるいは3台目のホストで開始できます。後者の場合、ターゲットホストとソースホストの両方にリモート接続を開くことができる必要があります。
+    </para>
+
+    <procedure>
+      <step>
+        <para>
+          &vmm;を起動し、ターゲットホストまたはソースホストへの接続を確立します。&vmm;がターゲットホストでもソースホストでも開始されていない場合は、両方のホストへの接続を開く必要があります。
+        </para>
+      </step>
+      <step>
+        <para>
+          移行する&vmguest;を右クリックし、<guimenu>Migrate</guimenu>を選択します。ゲストが実行中または一時停止中であることを確認してください。&mdash;シャットダウンされているゲストを移行することはできません。
+        </para>
+        <tip>
+          <title>マイグレーション速度の向上</title>
+          <para>
+            マイグレーションの速度を上げるには、&vmguest;を一時停止します。これは、<xref linkend="libvirt-migration-types"/>で説明されている<quote>非ライブマイグレーション</quote>に相当します。
+          </para>
+        </tip>
+      </step>
+      <step>
+        <para>
+          &vmguest;の<guimenu>新しいホスト</guimenu>を選択します。目的のターゲットホストが表示されない場合は、そのホストに接続されていることを確認してください。
+        </para>
+        <para>
+          リモートホストへの接続のデフォルトオプションを変更するには、<guimenu>接続</guimenu>の下で、<guimenu>モード</guimenu>、およびターゲットホストの<guimenu>アドレス</guimenu>（IPアドレスまたはホスト名）と<guimenu>ポート</guimenu>を設定します。<guimenu>ポート</guimenu>を指定する場合は、<guimenu>アドレス</guimenu>も指定する必要があります。
+        </para>
+        <para>
+          <guimenu>詳細オプション</guimenu>の下で、<guimenu>一時的な移動</guimenu>を使用して、移動を永続的（デフォルト）にするか一時的にするかを選択します。
+        </para>
+        <para>
+          さらに、<guimenu>安全でない移行を許可</guimenu>というオプションがあり、これにより&vmhost;のキャッシュを無効にせずにマイグレーションが可能になります。これによりマイグレーションを高速化できますが、現在の設定で<literal>cache="none"</literal>/<literal>0_DIRECT</literal>を使用せずに&vmguest;ストレージの一貫したビューを得られる場合にのみ機能します。
+        </para>
+        <note>
+          <title>帯域幅オプション</title>
+          <para>
+            &vmm;の最近のバージョンでは、マイグレーションの帯域幅を設定するオプションは削除されました。特定の帯域幅を設定するには、代わりに<command>virsh</command>を使用してください。
+          </para>
+        </note>
+      </step>
+      <step>
+        <para>
+          マイグレーションを実行するには、<guimenu>マイグレーション</guimenu>をクリックします。
+        </para>
+        <para>
+          マイグレーションが完了すると、<guimenu>マイグレーション</guimenu>ウィンドウが閉じ、&vmguest;が&vmm;ウィンドウ内の新しいホストの下に表示されます。元の&vmguest;は、ソースホスト上でシャットダウン状態で引き続き利用可能です。
+        </para>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sec-libvirt-admin-migrate-virsh">
+    <title><command>virsh</command>を使用したマイグレーション</title>
+
+    <para>
+      <command>virsh</command> <option>migrate</option>を使用して&vmguest;をマイグレーションするには、コマンドをホスト上で実行する必要があるため、&vmhost;への直接またはリモートのシェルアクセスが必要です。マイグレーションコマンドは次のようになります。
+    </para>
+
+<screen>&prompt.user;virsh migrate [OPTIONS] <replaceable>VM_ID_or_NAME</replaceable> <replaceable>CONNECTION_URI</replaceable> [--migrateuri tcp://<replaceable>REMOTE_HOST:PORT</replaceable>]</screen>
+
+    <para>
+      最も重要なオプションを以下に示します。完全なリストについては、<command>virsh help
+      migrate</command>を参照してください。
+    </para>
+
+    <variablelist>
+      <varlistentry>
+        <term><option>--live</option></term>
+        <listitem>
+          <para>
+            ライブマイグレーションを実行します。指定しない場合、ゲストはマイグレーション中に一時停止されます（<quote>非ライブマイグレーション</quote>）。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><option>--suspend</option></term>
+        <listitem>
+          <para>
+            ライブマイグレーションまたは非ライブマイグレーション中に、ターゲットホスト上でVMを一時停止状態のままにします。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><option>--persistent</option></term>
+        <listitem>
+          <para>
+            移行されたVMをターゲットホスト上に永続化します。このオプションを指定しない場合、VMがシャットダウンされると、<command>virsh list --all</command>によって報告されるドメインのリストにVMは含まれません。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><option>--undefinesource</option></term>
+        <listitem>
+          <para>
+            指定した場合、移行が成功するとソースホスト上の&vmguest;定義は削除されます。ただし、このゲストに接続されている仮想ディスクは削除され<emphasis>ません</emphasis>。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><option>--parallel --parallel-connections <replaceable>NUM_OF_CONNECTIONS</replaceable></option></term>
+        <listitem>
+          <para>
+            単一の移行スレッドではソースホストとターゲットホスト間のネットワークリンクを飽和させることができない場合に、並列マイグレーションを使用して移行データスループットを向上させることができます。40&nbsp;GBのネットワークインタフェースを搭載したホストでは、リンクを飽和させるために4つの移行スレッドが必要になる場合があります。並列マイグレーションを使用すると、大容量メモリのVMを移行するために必要な時間を短縮できます。
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+
+    <para>
+      以下の例では、&wsIVname;をソースシステムとして、&wsIname;をターゲットシステムとして使用します。&vmguest;の名前は<literal>opensuse131</literal>で、IDは<literal>37</literal>です。
+    </para>
+
+    <variablelist>
+      <varlistentry>
+        <term>デフォルトパラメータを使用した非ライブマイグレーション</term>
+        <listitem>
+<screen>&prompt.user;virsh migrate 37 qemu+ssh://&exampleuser_plain;@&wsIname;/system</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>デフォルトパラメータを使用した一時的なライブマイグレーション</term>
+        <listitem>
+<screen>&prompt.user;virsh migrate --live opensuse131 qemu+ssh://&exampleuser_plain;@&wsIname;/system</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>永続的なライブマイグレーション：ソース上のVM定義を削除</term>
+        <listitem>
+<screen>&prompt.user;virsh migrate --live --persistent --undefinesource 37 \
+qemu+tls://&exampleuser_plain;@&wsIname;/system</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>ポート49152を使用した非ライブマイグレーション</term>
+        <listitem>
+<screen>&prompt.user;virsh migrate opensuse131 qemu+ssh://&exampleuser_plain;@&wsIname;/system \
+--migrateuri tcp://@&wsIname;:49152</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>使用中のすべてのストレージを転送するライブマイグレーション</term>
+        <listitem>
+<screen>&prompt.user;virsh migrate --live --persistent --copy-storage-all \
+opensuse156 qemu+ssh://&exampleuser_plain;@&wsIname;/system</screen>
+          <important>
+            <para>
+              <option>--copy-storage-all</option>オプションを使用してVMのストレージを移行する場合、ストレージは&libvirt;ストレージプール内に配置されている必要があります。ターゲットストレージプールは、ソースプールと同一のタイプおよび名前で存在している必要があります。
+            </para>
+            <para>
+              ソースプールのXML表現を取得するには、次のコマンドを使用します。
+            </para>
+<screen>&prompt.sudo;virsh pool-dumpxml <replaceable>EXAMPLE_VM</replaceable> &gt; <replaceable>EXAMPLE_POOL.xml</replaceable></screen>
+            <para>
+              ターゲットホスト上でストレージプールを作成および開始するには、そのXML表現をターゲットホストにコピーし、次のコマンドを使用します。
+            </para>
+<screen>&prompt.sudo;virsh pool-define <replaceable>EXAMPLE_POOL.xml</replaceable>
+&prompt.sudo;virsh pool-start <replaceable>EXAMPLE_VM</replaceable></screen>
+          </important>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+
+    <note>
+      <title>一時的なマイグレーションと永続的なマイグレーションの比較</title>
+      <para>
+        デフォルトでは、<command>virsh migrate</command>はターゲットホスト上に&vmguest;の一時的な（トランジェントな）コピーを作成します。元のゲストの定義は、シャットダウン状態でソースホスト上に残ります。一時的なコピーは、シャットダウン後にサーバーから削除されます。
+      </para>
+      <para>
+        ターゲットホスト上にゲストの永続的なコピーを作成するには、<option>--persistent</option>スイッチを使用してください。元のゲストの定義も、シャットダウン状態でソースホスト上に残ります。ターゲットホスト上に永続的なコピーが作成され、ソースホスト上の定義が削除される<quote>実際の</quote>移動を行うには、<option>--undefinesource</option>オプションを<option>--persistent</option>と併用してください。
+      </para>
+      <para>
+        ターゲットホスト上でゲストをシャットダウンした際に両方の&vmguest;定義が失われるため、<option>--persistent</option>オプションなしで<option>--undefinesource</option>を使用することは推奨されません。
+      </para>
+    </note>
+  </section>
+<!-- Step by step example -->
+  <section xml:id="sec-libvirt-migrate-stepbstep">
+    <title>ステップバイステップの例</title>
+
+    <section xml:id="sec-migrate-stepbstep-export">
+      <title>ストレージのエクスポート</title>
+      <para>
+        まず、ホスト間でゲストイメージを共有するためにストレージをエクスポートする必要があります。これはNFSサーバーを使用して行えます。以下の例では、ネットワーク10.0.1.0/24上のすべてのマシンに対して<filename>/volume1/VM</filename>ディレクトリを共有します。&sle;NFSサーバーを使用しています。ルートユーザとして<filename>/etc/exports</filename>ファイルを編集し、以下を追加します。
+      </para>
+<screen>/volume1/VM 10.0.1.0/24  (rw,sync,no_root_squash)</screen>
+      <para>
+        NFSサーバーを再起動する必要があります。
+      </para>
+<screen>&prompt.sudo;systemctl restart nfsserver
+&prompt.sudo;exportfs
+/volume1/VM      10.0.1.0/24</screen>
+    </section>
+
+    <section xml:id="sec-migrate-stepbstep-pool">
+      <title>ターゲットホスト上でのプールの定義</title>
+      <para>
+        &vmguest;を移行する各ホスト上で、ボリューム（ゲストイメージを含む）にアクセスできるようにプールを定義する必要があります。NFSサーバーのIPアドレスは10.0.1.99、共有ディレクトリは<filename>/volume1/VM</filename>であり、これを<filename>/var/lib/libvirt/images/VM</filename>ディレクトリにマウントします。プール名は<emphasis>VM</emphasis>です。このプールを定義するには、以下の内容で<filename>VM.xml</filename>ファイルを作成します。
+      </para>
+<screen>&lt;pool type='netfs'&gt;
+  &lt;name&gt;VM&lt;/name&gt;
+  &lt;source&gt;
+    &lt;host name='10.0.1.99'/&gt;
+    &lt;dir path='/volume1/VM'/&gt;
+    &lt;format type='auto'/&gt;
+  &lt;/source&gt;
+  &lt;target&gt;
+    &lt;path&gt;/var/lib/libvirt/images/VM&lt;/path&gt;
+    &lt;permissions&gt;
+      &lt;mode&gt;0755&lt;/mode&gt;
+      &lt;owner&gt;-1&lt;/owner&gt;
+      &lt;group&gt;-1&lt;/group&gt;
+    &lt;/permissions&gt;
+  &lt;/target&gt;
+  &lt;/pool&gt;</screen>
+      <para>
+        次に、<command>pool-define</command>コマンドを使用して&libvirt;に読み込みます。
+      </para>
+<screen>&prompt.root;virsh pool-define VM.xml</screen>
+      <para>
+        このプールを定義する別の方法は、<command>virsh</command>コマンドを使用することです：
+      </para>
+<screen>&prompt.root;virsh pool-define-as VM --type netfs --source-host 10.0.1.99 \
+     --source-path /volume1/VM --target /var/lib/libvirt/images/VM
+Pool VM created</screen>
+      <para>
+        以下のコマンドは、<command>virsh</command>のインタラクティブシェルにいることを前提としています。これは、引数なしで<command>virsh</command>コマンドを使用することでもアクセスできます。次に、ホストの起動時にプールが自動的に開始されるように設定できます（autostartオプション）：
+      </para>
+<screen><prompt>virsh # </prompt>pool-autostart VM
+Pool VM marked as autostarted</screen>
+      <para>
+        自動起動を無効にするには：
+      </para>
+<screen><prompt>virsh # </prompt>pool-autostart VM --disable
+Pool VM unmarked as autostarted</screen>
+      <para>
+        プールが存在するか確認します：
+      </para>
+<screen><prompt>virsh # </prompt>pool-list --all
+ Name                 State      Autostart
+-------------------------------------------
+ default              active     yes
+ VM                   active     yes
+
+<prompt>virsh # </prompt>pool-info VM
+Name:           VM
+UUID:           42efe1b3-7eaa-4e24-a06a-ba7c9ee29741
+State:          running
+Persistent:     yes
+Autostart:      yes
+Capacity:       2,68 TiB
+Allocation:     2,38 TiB
+Available:      306,05 GiB</screen>
+      <warning>
+        <title>プールはすべてのターゲットホスト上に存在する必要があります</title>
+        <para>
+          覚えておいてください：このプールは、&vmguest;を移行できるようにしたい各ホスト上で定義する必要があります。
+        </para>
+      </warning>
+    </section>
+
+    <section xml:id="sec-migrate-stepbstep-volume">
+      <title>ボリュームの作成</title>
+      <para>
+        プールを定義しました&mdash;次に、ディスクイメージを含むボリュームが必要です：
+      </para>
+<screen><prompt>virsh # </prompt>vol-create-as VM sled12.qcow2 8G --format qcow2
+Vol sled12.qcow2 created</screen>
+      <para>
+        表示されているボリューム名は、後でvirt-installを使用してゲストをインストールする際に使用されます。
+      </para>
+    </section>
+
+    <section xml:id="sec-migrate-stepbstep-guest">
+      <title>&vmguest;の作成</title>
+      <para>
+        <command>virt-install</command>コマンドを使用して、&productname; &vmguest;を作成しましょう。<emphasis>VM</emphasis>プールは<command>--disk</command>オプションで指定します。移行中に<command>--unsafe</command>オプションを使用したくない場合は、<emphasis>cache=none</emphasis>が推奨されます。
+      </para>
+<screen>&prompt.root;virt-install --connect qemu:///system --virt-type kvm --name \
+   sles15 --memory 1024 --disk vol=VM/sled12.qcow2,cache=none --cdrom \
+   /mnt/install/ISO/SLE-15-Server-DVD-x86_64-Build0327-Media1.iso --graphics \
+   vnc --os-variant sled15
+Starting install...
+Creating domain...</screen>
+    </section>
+
+    <section xml:id="sec-migrate-stepbstep-migrate">
+      <title>&vmguest;の移行</title>
+      <para>
+        これで移行を行う準備がすべて整いました。現在&vmguest;をホストしている&vmhost;で<command>migrate</command>コマンドを実行し、ターゲットを選択します。
+      </para>
+<screen>virsh # migrate --live sled12 --verbose qemu+ssh://<replaceable>IP/Hostname</replaceable>/system
+Password:
+Migration: [ 12 %]</screen>
+    </section>
+  </section>
+</topic>

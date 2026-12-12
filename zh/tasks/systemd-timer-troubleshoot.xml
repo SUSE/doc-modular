@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="systemd-timer-troubleshoot"
+       role="task" xml:lang="zh-cn"
+       xmlns="http://docbook.org/ns/docbook" version="5.2"
+       xmlns:its="http://www.w3.org/2005/11/its"
+       xmlns:xi="http://www.w3.org/2001/XInclude"
+       xmlns:xlink="http://www.w3.org/1999/xlink"
+       xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title> &systemd; 计时器：故障排除和常见问题</title>
+    <meta name="maintainer" content="fs@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        了解如何对失败的 &systemd; 计时器进行调试和查错。查找有关 &systemd; 计时器的常见问题解答。
+      </para>
+    </abstract>
+  </info>
+  <section>
+    <title>避免错误</title>
+    <para>
+      为了避免 &systemd; 计时器出现错误，请确保遵循以下最佳实践：
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          校验您在服务中使用 <literal>ExecStart</literal> 指定的可执行文件是否正确运行。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          运行 <command>systemd-analyze
+          verify <replaceable>FILE</replaceable></command> 来检查服务和计时器文件的语法。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          运行 <command>systemd-analyze calendar
+          <replaceable>CALENDER_ENTRY</replaceable></command> 来检查日历项的执行时间。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section>
+    <title>事件未触发</title>
+    <para>
+      当您激活包含非严重错误的计时器时，&systemd; 将静默忽略这些错误。例如：
+    </para>
+    <example>
+      <title>包含非致命错误的 &systemd; 计时器文件中断</title>
+<screen>[Timer]
+OnBootSec=5min
+OnClendar=Mon..Fri 10:00
+Unit=helloworld.service
+</screen>
+      <para>
+        第 3 行包含语法错误（应该是 <literal>OnClendar</literal>，而不是 <literal>OnCalendar</literal>）。由于 <literal>[Timer]</literal> 部分包含另一个计时器项 (OnBoot)，因此该错误并不严重，将被静默忽略。因此，星期一至星期五的触发器不会执行。检测错误的唯一方法是使用命令 <command>systemd-analyze verify</command>：
+      </para>
+<screen>&prompt.root; systemd-analyze verify /etc/systemd/system/helloworld.timer
+/etc/systemd/system/helloworld.timer:7: Unknown key name 'OnClendar' in section 'Timer', ignoring.</screen>
+    </example>
+  </section>
+  <section>
+    <title>在系统日记中检查错误</title>
+    <para>
+      与每个 &systemd; 服务一样，计时器触发的事件和操作将记录到系统日志中。如果触发器未按预期运行，请使用 <command>journalctl</command> 检查日志消息。要过滤日志以显示相关信息，请使用 <option>-u</option> 开关指定 &systemd; 计时器和服务文件。使用此选项可显示计时器<emphasis>和</emphasis>相应服务文件的日志项：
+    </para>
+<screen>sudo journalctl -u  helloworld.timer -u helloworld.service</screen>
+    <para>
+      或使用更短的选项格式（如果适用）：
+    </para>
+<screen>sudo journalctl -u  helloworld.*</screen>
+    <para>
+      <command>journalctl</command> 是支持许多选项和过滤器的工具。请参见 <command>man 1 journalctl</command> 获取深入信息。以下选项对于计时器查错非常有用：
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          <option>-b</option>：仅显示当前引导对应的项。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <option>-S today</option>：仅显示当日的项。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <option>-x</option>：显示帮助文本以及日志项。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <option>-f</option>：从最新的项开始，随着新项的不断添加持续列显日志。非常适合用于检查以较短间隔执行的触发器。按 <keycombo><keycap function="control"/><keycap>C</keycap></keycombo> 退出。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section>
+    <title>&systemd; 计时器：弥补错过的轮次</title>
+    <para>
+      如果 &systemd; 计时器处于非活动状态或系统在预期执行期间关闭，可以选择性地在计时器再次激活后立即触发错过的事件。要启用此功能，请将配置选项 <literal>Persistent=true</literal> 添加到 <literal>[Timer]</literal> 部分：
+    </para>
+    <screen>[Timer]
+OnCalendar=Mon..Fri 10:00
+Persistent=true
+Unit=helloworld.service</screen>
+  </section>
+  <section>
+    <title>如何从 cron 迁移到 &systemd; 计时器？</title>
+    <para>
+      所有 cron 作业都可以迁移到 &systemd; 计时器。下面是有关迁移 cron 作业的一般说明：
+    </para>
+    <procedure>
+      <step>
+        <para>
+          创建执行脚本的服务文件。有关详细信息，请参见<xref linkend="systemd-timer-example-service"/>。
+        </para>
+      </step>
+      <step>
+        <para>
+          创建执行服务文件的计时器文件。有关一般说明，请参见<xref linkend="systemd-timer-example-timer"/>。
+        </para>
+        <substeps>
+          <step>
+            <para>
+              转换日历项。在 cron 和 &systemd; 中，时间的指定方式不同。使用以下模式作为转换模板：
+            </para>
+<screen>Cron:               Minute Hour Day Month DayOfWeek
+systemd: OnCalendar=DayOfWeek Year-Month-Day Hour:Minute:Second</screen>
+            <para>
+              要测试转换后的日历项，请按照<xref linkend="systemd-timer-test"/>中的说明操作。
+            </para>
+          </step>
+          <step>
+            <para>
+              转换 cron 别名 (<literal>@<replaceable>NICK</replaceable></literal>)：
+            </para>
+<screen>Cron     : &systemd; timer
+-------- : ----------------------------
+@reboot  : OnBootSec=1s
+@yearly  : OnCalendar=*-01-01 00:00:00
+@annually: OnCalendar=*-01-01 00:00:00
+@monthly : OnCalendar=*-*-01 00:00:00
+@weekly  : OnCalendar=Sun *-*-* 00:00:00
+@daily   : OnCalendar=*-*-* 00:00:00
+@hourly  : OnCalendar=*-*-* *:00:00</screen>
+          </step>
+          <step>
+            <para>
+              转换变量赋值。&systemd; 变量赋值必须在 <literal>[Service]</literal> 部分中定义。不能以这种方式转换 <envar>MAILTO</envar>；&mdash;具体请参见下一步。
+            </para>
+<screen>cron: <replaceable>VARIABLE</replaceable>=<replaceable>VALUE</replaceable>
+systemd: Environment="<replaceable>VARIABLE</replaceable>=<replaceable>VALUE</replaceable>"</screen>
+          </step>
+          <step>
+            <para>
+              按照<xref linkend="systemd-mailto"/>中的说明设置电子邮件通知，以替换 cron 的 MAILTO 功能。
+            </para>
+          </step>
+        </substeps>
+      </step>
+    </procedure>
+    <example>
+      <title>从 cron 迁移到 &systemd; 计时器</title>
+      <para>
+        下面是在引导后经过 5 分钟并在每个星期一至星期五 10 点调用脚本 <literal>helloworld.sh</literal> 的 crontab 项：
+      </para>
+<screen>@reboot sleep 300 &amp;&amp; /usr/local/bin/helloworld.sh
+0 10 * * * 1-5 /usr/local/bin/helloworld.sh</screen>
+      <para>
+        调用脚本的 &systemd; 服务文件 (<filename>helloworld.service</filename>) 如下所示：
+      </para>
+<screen>[Unit]
+Description="Hello World script"
+[Service]
+ExecStart=/usr/local/bin/helloworld.sh</screen>
+      <para>
+        计时器文件 (<filename>helloworld.timer</filename>) 如下所示：
+      </para>
+<screen>[Unit]
+Description="Run helloworld.service 5min after boot and at 10am every Mon-Fri"
+[Timer]
+OnBootSec=5min
+OnCalendar=Mon..Fri *-*-* 10:00:00
+Unit=helloworld.service
+[Install]
+WantedBy=multi-user.target</screen>
+    </example>
+  </section>
+</topic>

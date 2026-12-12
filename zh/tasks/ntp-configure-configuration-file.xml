@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="ntp-configure-configuration-file"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>通过调整 <filename>/etc/chrony.conf</filename> 来配置 NTP</title>
+<!-- add author's e-mail -->
+    <meta name="maintainer" content="tbazant@suse.com"/>
+    <abstract>
+      <para>
+        &ntp; (NTP) 是一种协议，用于同步网络中一台或多台主机的系统时间并保持其准确性。本文介绍了如何通过调整配置文件来配置 NTP。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="configure-ntp-command-line-time-sources-">
+    <title>指定时间源</title>
+    <para>
+      要让计算机时钟保持同步，您需要告知 &chronyd; 使用哪些时间源。为此，请使用 <literal>server</literal>、<literal>pool</literal> 和 <literal>peer</literal> 指令。可以多次使用其中的每个指令。
+    </para>
+    <para>
+      <literal>server</literal> 指令告知 &chronyd; 按照名称或 IP 地址使用特定的主机作为时间服务器。
+    </para>
+<screen>
+server 0.europe.pool.ntp.org offline<co xml:id="co-ntp-offline"/>
+server 1.europe.pool.ntp.org offline prefer<co xml:id="co-ntp-prefer"/>
+server &dhcpip;
+</screen>
+    <calloutlist>
+      <callout arearefs="co-ntp-offline">
+        <para>
+          <option>offline</option> 选项阻止 &chronyd; 向时间服务器发出查询。如果启动 &chronyd; 时无法访问该服务器，则此选项非常有用。当时间服务器可访问时，您需要使用 &chronyc; 将其联机。有关更多详细信息，请参见<xref linkend="ntp-manage-with-chronyc"/>。
+        </para>
+      </callout>
+      <callout arearefs="co-ntp-prefer">
+        <para>
+          <option>prefer</option> 选项告知 &chronyd; 优先使用该时间源，而不是不包含此类选项的其他时间源。
+        </para>
+      </callout>
+    </calloutlist>
+    <para>
+      <literal>pool</literal> 指令可让您指定一个网络名称，该名称解析为随时间变化的多个 IP 地址。
+    </para>
+<screen>pool pool.ntp.org iburst<co xml:id="co-ntp-iburst"/> maxsources 3<co xml:id="co-ntp-maxsources"/></screen>
+    <calloutlist>
+      <callout arearefs="co-ntp-iburst">
+        <para>
+          <option>iburst</option> 选项表示 &chronyd; 以 4 到 8 的突发请求数启动，以便更快地完成首次时钟更新。
+        </para>
+      </callout>
+      <callout arearefs="co-ntp-maxsources">
+        <para>
+          <option>maxsources</option> 选项告知 &chronyd; 使用池中的最多三个源。
+        </para>
+      </callout>
+    </calloutlist>
+    <para>
+      <literal>peer</literal> 指令指定 NTP 对等主机而不是时间服务器。<emphasis>对等节点</emphasis>之间的系统时间同步使用对称体系结构，而不是 <literal>server</literal> 和 <literal>pool</literal> 选项调用的客户端/服务器模式。您可以多次使用 <literal>peer</literal> 来指定多个对等节点。
+    </para>
+<screen>
+peer &ntpip;
+peer &ntpname;
+</screen>
+  </section>
+  <section xml:id="configure-ntp-server">
+    <title>将 &chronyd; 作为 NTP 服务器运行</title>
+    <para>
+      默认情况下，&chronyd; 作为指定的 NTP 服务器的客户端运行。要使其同时作为 NTP 服务器运行，请将 <literal>allow</literal> 指令添加到 <filename>/etc/chrony.conf</filename> 文件中。该指令会打开 NTP 服务器端口（默认为 123）并响应客户端请求。
+    </para>
+    <para>
+      您可以指定 NTP 客户端的单个 IP，也可以指定子网以包含多个客户端。您可以多次使用 <literal>allow</literal> 指令：
+    </para>
+<screen>
+allow 1.2.3.4
+allow 3.4.5.0/24
+</screen>
+    <tip>
+      <para>
+        如果您不指定 IP 地址或子网，则独立的 <literal>allow</literal> 指令会允许来自所有 IPv4 和 IPv6 地址的访问请求。
+      </para>
+    </tip>
+    <para>
+      要限制上述 <literal>allow</literal> 指令的访问权限，请使用 <literal>deny</literal> 指令：
+    </para>
+<screen>
+allow 1.2.3.4
+deny 1.2.3.0/24
+allow 1.2.0.0/16
+</screen>
+    <para>
+      在上面的示例中，无论三个指令的顺序如何，效果都是相同的。在此示例中，允许访问 <literal>1.2.0.0/16</literal> 子网，拒绝访问 <literal>1.2.3.0/24</literal> 子网，但允许访问主机 <literal>1.2.3.4</literal>。
+    </para>
+  </section>
+  <section xml:id="configure-ntp-server-reference-clock">
+    <title>配置本地参考时钟</title>
+    <para>
+      &chronyd; 依赖使用其他程序（例如 <systemitem>gpsd</systemitem>）通过特定驱动程序来访问计时数据。在 <filename>/etc/chrony.conf</filename> 中使用 <option>refclock</option> 指令可指定要用作时间源的硬件参考时钟。它有两个必填参数：驱动程序名称和驱动程序特定的参数。这两个参数后面跟着零个或多个 <option>refclock</option> 选项。&chronyd; 包含以下驱动程序：
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term>PPS</term>
+        <listitem>
+          <para>
+            内核 <emphasis>pulse per second</emphasis> API 的驱动程序。例如：
+          </para>
+<screen>refclock PPS /dev/pps0 lock NMEA refid GPS</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>SHM</term>
+        <listitem>
+          <para>
+            NTP 共享内存驱动程序。例如：
+          </para>
+<screen>refclock SHM 0 poll 3 refid GPS1
+refclock SHM 1:perm=0644 refid GPS2</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>SOCK</term>
+        <listitem>
+          <para>
+            Unix 域套接字驱动程序。例如：
+          </para>
+<screen>refclock SOCK /var/run/chrony.ttyS0.sock</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>PHC</term>
+        <listitem>
+          <para>
+            PTP 硬件时钟驱动程序。例如：
+          </para>
+<screen>refclock PHC /dev/ptp0 poll 0 dpoll -2 offset -37
+refclock PHC /dev/ptp1:nocrossts poll 3 pps</screen>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <tip>
+      <para>
+        有关各个驱动程序的选项的详细信息，请参见 <command>man 8
+        chrony.conf</command>。
+      </para>
+    </tip>
+  </section>
+  <section xml:id="configure-ntp-command-line-chronyc-online">
+    <title>激活脱机时间源</title>
+    <para>
+      尽管 &chronyd; 在引导时没有网络连接的系统上可以正常启动，但它无法访问 <filename>/etc/chrony.conf</filename> 中指定的时间服务器。要防止 &chronyd; 尝试向不可访问的时间服务器发出查询，请在时间源指令的旁边使用 <option>offline</option> 选项，例如：
+    </para>
+<screen>server ntp.example.org offline</screen>
+    <para>
+      这样，&chronyd; 将不会尝试轮询服务器，除非使用以下命令启用这种轮询：
+    </para>
+<screen>&prompt.root;chronyc online ntp.example.org</screen>
+    <tip>
+      <para>
+        如果设置了 <option>auto_offline</option> 选项而不是 <option>offline</option> 选项，在向时间服务器发送了两个请求，但未接收到任何响应时，&chronyd; 会假设时间服务器已脱机。如果使用此选项，在网络链接断开时，无需从 &chronyc; 运行 <command>offline</command> 命令。
+      </para>
+    </tip>
+  </section>
+</topic>

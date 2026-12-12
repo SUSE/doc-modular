@@ -1,0 +1,1519 @@
+<?xml version="1.0"?><!DOCTYPE topic [
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+  %entities;
+]>
+
+<topic xml:id="qemu-running-vms-qemukvm" role="reference" xml:lang="pt-br" xmlns="http://docbook.org/ns/docbook" version="5.2" xmlns:its="http://www.w3.org/2005/11/its" xmlns:xi="http://www.w3.org/2001/XInclude" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:trans="http://docbook.org/ns/transclusion">
+  <title>Executando máquinas virtuais com <command>qemu-system</command></title>
+  <info xmlns:d="http://docbook.org/ns/docbook">
+    <dm:docmanager xmlns:dm="urn:x-suse:ns:docmanager">
+      <dm:bugtracker/>
+      <dm:translation>yes</dm:translation>
+    </dm:docmanager>
+  <revhistory xml:id="rh-qemu-running">
+   <revision>
+     <date>2025-12-02</date>
+     <revdescription>
+       <para/>
+     </revdescription>
+   </revision>
+ </revhistory>
+</info>
+  <para>
+    Assim que você tiver uma imagem de disco virtual pronta (para obter mais informações sobre imagens de disco, consulte <xref linkend="qemu-guest-inst-qemu-img"/>), você poderá iniciar a máquina virtual relacionada. O <xref linkend="qemu-guest-inst-qemu-kvm"/> introduziu comandos simples para instalar e executar um &vmguest;. Este artigo foca em uma explicação mais detalhada do uso do <command>qemu-system-ARCH</command> e mostra soluções para tarefas mais específicas. Para obter uma lista completa das opções do <command>qemu-system-ARCH</command>, consulte a página de manual dele (<command>man 1 qemu</command>).
+  </para>
+  <section xml:id="qemu-running-basic">
+    <title>Invocação básica do <command>qemu-system-ARCH</command></title>
+
+    <para>
+      O comando <command>qemu-system-ARCH</command> usa a seguinte sintaxe:
+    </para>
+
+<screen>qemu-system-ARCH <replaceable>OPTIONS</replaceable><co xml:id="co-qemu-running-basic-opts"/> -drive file=<replaceable>DISK_IMAGE</replaceable><co xml:id="co-qemu-running-basic-img"/></screen>
+
+    <calloutlist>
+      <callout arearefs="co-qemu-running-basic-opts">
+        <para>
+          O <command>qemu-system-ARCH</command> entende muitas opções. A maioria delas define parâmetros do hardware emulado, enquanto outras afetam o comportamento mais geral do emulador. Se você não fornecer nenhuma opção, os valores padrão serão usados, e você precisará fornecer o caminho para uma imagem de disco a ser executada.
+        </para>
+      </callout>
+      <callout arearefs="co-qemu-running-basic-img">
+        <para>
+          Caminho para a imagem de disco que contém o sistema convidado que você deseja virtualizar. O <command>qemu-system-ARCH</command> suporta muitos formatos de imagem. Use <command>qemu-img</command> <option>--help</option> para listá-los.
+        </para>
+      </callout>
+    </calloutlist>
+
+    <important>
+      <title>Arquitetura do &aarch64;</title>
+      <para>
+        O suporte a &kvm; está disponível apenas para a arquitetura de 64 bits da família de arquiteturas ARM (&aarch64;). Executar &qemu; na arquitetura &aarch64; exige que você especifique:
+      </para>
+      <itemizedlist>
+        <listitem>
+          <para>
+            Um tipo de máquina projetado para máquinas virtuais &qemu; da família de arquiteturas ARM, usando a opção <option>-machine
+            virt-<replaceable>VERSION_NUMBER</replaceable></option>.
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            Um arquivo de imagem de firmware usando a opção <option>-bios</option>.
+          </para>
+          <para>
+            Você pode especificar os arquivos de imagem de firmware alternativamente usando as opções <option>-drive</option>, por exemplo:
+          </para>
+<screen>
+-drive file=/usr/share/qemu/ovmf-aarch64-code.bin,if=pflash,format=raw,readonly=on
+-drive file=/usr/share/qemu/ovmf-aarch64-vars.bin,if=pflash,format=raw
+</screen>
+        </listitem>
+        <listitem>
+          <para>
+            Uma CPU do &vmhost; usando a opção <option>-cpu host</option> (o padrão é <option>cortex-15</option>).
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            A mesma versão do Generic Interrupt Controller (GIC) que o host usando a opção <option>-machine gic-version=host</option> (o padrão é <option>2</option>).
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            Se um modo gráfico for necessário, um dispositivo gráfico do tipo <literal>virtio-gpu-pci</literal>.
+          </para>
+        </listitem>
+      </itemizedlist>
+      <para>
+        Por exemplo:
+      </para>
+<screen>
+&prompt.sudo;qemu-system-aarch64 [...] \
+ -bios /usr/share/qemu/ovmf-aarch64-code.bin \
+ -cpu host \
+ -device virtio-gpu-pci \
+ -machine virt,accel=kvm,gic-version=host
+</screen>
+    </important>
+  </section>
+  <section xml:id="qemu-running-gen-opts">
+    <title>Opções gerais do <command>qemu-system-ARCH</command></title>
+
+    <para>
+      Esta seção apresenta opções gerais do <command>qemu-system-ARCH</command> e opções relacionadas ao hardware emulado básico, como o processador, a memória, o tipo de modelo ou os métodos de processamento de tempo da máquina virtual.
+    </para>
+
+    <variablelist>
+      <varlistentry>
+        <term><literal>-name <replaceable>NAME_OF_GUEST</replaceable></literal></term>
+        <listitem>
+          <para>
+            Especifica o nome do sistema convidado em execução. O nome é exibido no título da janela e usado para o servidor VNC.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>-boot <replaceable>OPTIONS</replaceable></literal></term>
+        <listitem>
+          <para>
+            Especifica a ordem na qual as unidades definidas são inicializadas. As unidades são representadas por letras, onde <literal>a</literal> e <literal>b</literal> representam as unidades de disquete 1 e 2, <literal>c</literal> representa o primeiro disco rígido, <literal>d</literal> representa a primeira unidade de CD-ROM, e <literal>n</literal> a <literal>p</literal> representam adaptadores de rede Ether-boot.
+          </para>
+          <para>
+            Por exemplo, <literal>qemu-system-ARCH [...] -boot
+            order=ndc</literal> tenta primeiro inicializar pela rede, depois pela primeira unidade de CD-ROM e, finalmente, pelo primeiro disco rígido.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>-pidfile <replaceable>FILENAME</replaceable></literal></term>
+        <listitem>
+          <para>
+            Armazena o número de identificação de processo (PID) de &qemu; em um arquivo. Isso é útil se você executar &qemu; a partir de um script.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>-nodefaults</literal></term>
+        <listitem>
+          <para>
+            Por padrão, &qemu; cria dispositivos virtuais básicos mesmo se você não os especificar na linha de comando. Esta opção desativa esse recurso, e você deve especificar cada dispositivo manualmente, incluindo placas gráficas e de rede, portas paralelas ou seriais, ou consoles virtuais. Até mesmo o monitor &qemu; não é conectado por padrão.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>-daemonize</literal></term>
+        <listitem>
+          <para>
+            <quote>Transforma em daemon</quote> o processo &qemu; após ele ser iniciado. &qemu; desconecta-se da entrada padrão e da saída padrão após estar pronto para receber conexões em qualquer um de seus dispositivos.
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+
+    <note>
+      <title>Implementação de BIOS do SeaBIOS</title>
+      <para>
+        SeaBIOS é a BIOS padrão utilizada. Você pode inicializar a partir de dispositivos USB ou de qualquer unidade (CD-ROM, disquete ou disco rígido). Ele possui suporte a mouse e teclado USB e suporta múltiplas placas VGA. Para mais informações sobre o SeaBIOS, consulte o <link xlink:href="https://www.seabios.org/">site do SeaBIOS</link>.
+      </para>
+    </note>
+
+    <section xml:id="qemu-running-gen-opts-basic">
+      <title>Hardware virtual básico</title>
+      <para/>
+      <section xml:id="sec-qemu-running-gen-opts-machine">
+        <title>Tipo de máquina</title>
+        <para>
+          Você pode especificar o tipo da máquina emulada. Execute <command>qemu-system-ARCH -M help</command> para ver uma lista de tipos de máquina suportados.
+        </para>
+        <note>
+          <title>ISA-PC</title>
+          <para>
+            O tipo de máquina <emphasis>isapc: ISA-only-PC</emphasis> não é suportado.
+          </para>
+        </note>
+      </section>
+      <section xml:id="qemu-running-gen-opts-basic-cpu">
+        <title>Modelo da CPU</title>
+        <para>
+          Para especificar o tipo do modelo de processador (CPU), execute <command>qemu-system-ARCH -cpu</command> <replaceable>MODEL</replaceable>. Use <command>qemu-system-ARCH -cpu
+          help</command> para ver uma lista de modelos de CPU suportados.
+        </para>
+      </section>
+      <section xml:id="qemu-running-gen-opts-basic-others">
+        <title>Outras opções básicas</title>
+        <para>
+          A seguir está uma lista das opções mais comumente usadas ao iniciar o <emphasis>qemu</emphasis> a partir da linha de comando. Para ver todas as opções disponíveis, consulte a página de manual <emphasis>qemu-doc</emphasis>.
+        </para>
+        <variablelist>
+          <varlistentry>
+            <term><literal>-m <replaceable>MEGABYTES</replaceable></literal></term>
+            <listitem>
+              <para>
+                Especifica quantos megabytes são usados para o tamanho da RAM virtual.
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><literal>-balloon virtio</literal></term>
+            <listitem>
+              <para>
+                Especifica um dispositivo paravirtualizado para alterar dinamicamente a quantidade de RAM virtual atribuída ao &vmguest;. O limite superior é a quantidade de memória especificada com <literal>-m</literal>.
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><literal>-smp <replaceable>NUMBER_OF_CPUS</replaceable></literal></term>
+            <listitem>
+              <para>
+                Especifica quantas CPUs emular. O &qemu; suporta até 255 CPUs na plataforma PC (até 64 com a aceleração &kvm;). Esta opção também aceita outros parâmetros relacionados à CPU, como o número de <emphasis>sockets</emphasis>, o número de <emphasis>sockets</emphasis>, o número de <emphasis>cores</emphasis> por socket ou o número de <emphasis>threads</emphasis> por core.
+              </para>
+            </listitem>
+          </varlistentry>
+        </variablelist>
+        <para>
+          O seguinte é um exemplo de uma linha de comando <command>qemu-system-ARCH</command> funcional:
+        </para>
+<screen>
+&prompt.sudo;qemu-system-x86_64 \
+ -name "&productnameshort; &productnumber;" \
+ -M pc-q35-8.2 -m 512 \
+ -machine accel=kvm -cpu kvm64 -smp 2 \
+ -drive format=raw,file=/images/sles.raw
+</screen>
+        <figure>
+          <title>Janela &qemu; com &productnameshort; como &vmguest;</title>
+          <mediaobject>
+            <imageobject role="fo">
+              <imagedata fileref="qemu_win_sles.png" width="70%"/>
+            </imageobject>
+            <imageobject role="html">
+              <imagedata fileref="qemu_win_sles.png" width="70%"/>
+            </imageobject>
+          </mediaobject>
+        </figure>
+        <variablelist>
+          <varlistentry>
+            <term><literal>-no-acpi</literal></term>
+            <listitem>
+              <para>
+                Desativa o suporte a <xref linkend="gloss-vt-acpi"/>.
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><literal>-S</literal></term>
+            <listitem>
+              <para>
+                O &qemu; inicia com a CPU parada. Para iniciar a CPU, digite <literal>c</literal> no monitor &qemu;. Para obter mais informações, consulte <xref linkend="qemu-monitor"/>.
+              </para>
+            </listitem>
+          </varlistentry>
+        </variablelist>
+      </section>
+    </section>
+
+    <section xml:id="qemu-running-gen-opts-storing-cong">
+      <title>Armazenando e lendo a configuração de dispositivos virtuais</title>
+      <variablelist>
+        <varlistentry>
+          <term><literal>-readconfig <replaceable>CFG_FILE</replaceable></literal></term>
+          <listitem>
+            <para>
+              Em vez de inserir as opções de configuração do dispositivo na linha de comando toda vez que você quiser executar o &vmguest;, o <command>qemu-system-ARCH</command> pode lê-las de um arquivo que foi salvo anteriormente com o <literal>-writeconfig</literal> ou editado manualmente.
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><literal>-writeconfig <replaceable>CFG_FILE</replaceable></literal></term>
+          <listitem>
+            <para>
+              Grava a configuração dos dispositivos da máquina virtual atual em um arquivo de texto. Consequentemente, ele pode ser reutilizado com a opção <literal>-readconfig</literal>.
+            </para>
+<screen>
+&prompt.sudo;qemu-system-x86_64 -name "&productnameshort; &productnumber;" \
+ -machine accel=kvm -M pc-i440fx-2.7 -m 512 -cpu kvm64 \
+ -smp 2 /images/sles.raw -writeconfig /images/sles.cfg
+(exited)
+&prompt.user;cat /images/sles.cfg
+# qemu config file
+
+[drive]
+  index = "0"
+  media = "disk"
+  file = "/images/sles_base.raw"
+</screen>
+            <para>
+              Dessa forma, você pode gerenciar efetivamente a configuração dos dispositivos de suas máquinas virtuais de maneira bem organizada.
+            </para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+    </section>
+
+    <section xml:id="qemu-running-gen-opts-rtc">
+      <title>Relógio de tempo real do convidado</title>
+      <variablelist>
+        <varlistentry>
+          <term><literal>-rtc <replaceable>OPTIONS</replaceable></literal></term>
+          <listitem>
+            <para>
+              Especifica a maneira como o RTC é tratado dentro de uma &vmguest;. Por padrão, o relógio do convidado é derivado do relógio do sistema host. Portanto, recomendamos que o relógio do sistema host seja sincronizado com um relógio externo preciso, por exemplo, via um serviço NTP.
+            </para>
+            <para>
+              Se você precisar isolar o relógio da &vmguest; do relógio do host, especifique <literal>clock=vm</literal> em vez do <literal>clock=host</literal> padrão.
+            </para>
+            <para>
+              Você também pode especificar o horário inicial do relógio da &vmguest; com a opção <literal>base</literal>:
+            </para>
+<screen>&prompt.sudo;qemu-system-x86_64 [...] -rtc clock=vm,base=2010-12-03T01:02:00</screen>
+            <para>
+              Em vez de um carimbo de data/hora, você pode especificar <literal>utc</literal> ou <literal>localtime</literal>. O primeiro instrui o &vmguest; a iniciar no valor UTC atual (Tempo Universal Coordenado, veja <link xlink:href="https://en.wikipedia.org/wiki/UTC"></link>), enquanto o último aplica a configuração de hora local.
+            </para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+    </section>
+  </section>
+  <section xml:id="qemu-running-devices">
+    <title>Usando dispositivos no &qemu;</title>
+
+    <para>
+      As máquinas virtuais &qemu; emulam todos os dispositivos necessários para executar um &vmguest;. O &qemu; suporta, por exemplo, vários tipos de placas de rede, dispositivos de bloco (unidades rígidas e removíveis), dispositivos USB, dispositivos de caracteres (portas seriais e paralelas) ou dispositivos multimídia (placas gráficas e de som). Esta seção apresenta opções para configurar vários tipos de dispositivos suportados.
+    </para>
+
+    <tip>
+      <para>
+        Se o seu dispositivo, como o <literal>-drive</literal>, precisar de um driver especial e de propriedades de driver a serem definidas, especifique-os com a opção <literal>-device</literal> e identifique o driver com a subopção <literal>drive=</literal>. Por exemplo:
+      </para>
+<screen>&prompt.sudo;qemu-system-x86_64 [...] -drive if=none,id=drive0,format=raw \
+-device virtio-blk-pci,drive=drive0,scsi=off ...</screen>
+      <para>
+        Para obter ajuda sobre os drivers disponíveis e suas propriedades, use <option>-device ?</option> e <option>-device
+        <replaceable>DRIVER</replaceable>,?</option>.
+      </para>
+    </tip>
+
+    <section xml:id="qemu-running-devices-block">
+      <title>Dispositivos de bloco</title>
+      <para>
+        Dispositivos de bloco são vitais para máquinas virtuais. Eles são mídias de armazenamento fixas ou removíveis chamadas <emphasis>unidades</emphasis>. Um dos discos rígidos conectados normalmente contém o sistema operacional convidado a ser virtualizado.
+      </para>
+      <para>
+        As unidades <xref linkend="gloss-vt-vm"/> são definidas com <literal>-drive</literal>. Esta opção possui muitas subopções, algumas das quais são descritas nesta seção. Para a lista completa, consulte a página de manual (<command>man 1 qemu</command>).
+      </para>
+      <variablelist>
+        <title>Subopções para a opção <literal>-drive</literal></title>
+        <varlistentry>
+          <term><literal>file=image_fname</literal></term>
+          <listitem>
+            <para>
+              Especifica o caminho para a imagem de disco que deve ser usada com esta unidade. Se não for especificado, assume-se uma unidade (removível) vazia.
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><literal>if=drive_interface</literal></term>
+          <listitem>
+            <para>
+              Especifica o tipo de interface à qual a unidade está conectada. Atualmente, apenas <literal>floppy</literal>, <literal>scsi</literal>, <literal>ide</literal> ou <literal>virtio</literal> são suportados pelo &suse;. <literal>virtio</literal> define um driver de disco paravirtualizado. O padrão é <literal>ide</literal>.
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><literal>index=index_of_connector</literal></term>
+          <listitem>
+            <para>
+              Especifica o número de índice de um conector na interface de disco (consulte a opção <literal>if</literal>) onde a unidade está conectada. Se não for especificado, o índice é incrementado automaticamente.
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><literal>media=type</literal></term>
+          <listitem>
+            <para>
+              Especifica o tipo de mídia. Pode ser <literal>disk</literal> para discos rígidos ou <literal>cdrom</literal> para unidades de CD-ROM removíveis.
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><literal>format=img_fmt</literal></term>
+          <listitem>
+            <para>
+              Especifica o formato da imagem de disco conectada. Se não for especificado, o formato é detectado automaticamente. Atualmente, o &suse; suporta os formatos <literal>raw</literal> e <literal>qcow2</literal>.
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><literal>cache=method</literal></term>
+          <listitem>
+            <para>
+              Especifica o método de cache para a unidade. Os valores possíveis são <literal>unsafe</literal>, <literal>writethrough</literal>, <literal>writeback</literal>, <literal>directsync</literal> ou <literal>none</literal>. Para melhorar o desempenho ao usar o formato de imagem <literal>qcow2</literal>, selecione <literal>writeback</literal>. O <literal>none</literal> desativa o cache de página do host e, portanto, é a opção mais segura. O padrão para arquivos de imagem é <literal>writeback</literal>. Para obter mais informações, consulte <link os="sles" xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SLES-virtualization-disk-cache/index.html#virtual-disk-cache">Cache de disco virtual</link><link os="sles4sap" xlink:href="https://documentation.suse.com/sles-sap/&productnumber;/html/SAP-virtualization-disk-cache/index.html#virtual-disk-cache">Cache de disco virtual</link><link os="sles4nvidia" xlink:href="https://documentation.suse.com/sles-nvidia/&productnumber;/html/NVIDIA-virtualization-disk-cache/index.html#virtual-disk-cache">Cache de disco virtual</link>.
+            </para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+      <tip>
+        <para>
+          Para simplificar a definição de dispositivos de bloco, o &qemu; entende vários atalhos que você pode achar úteis ao inserir a linha de comando <literal>qemu-system-ARCH</literal>.
+        </para>
+        <para>
+          Você pode usar
+        </para>
+<screen>&prompt.sudo;qemu-system-x86_64 -cdrom /images/cdrom.iso</screen>
+        <para>
+          em vez de
+        </para>
+<screen>&prompt.sudo;qemu-system-x86_64 -drive format=raw,file=/images/cdrom.iso,index=2,media=cdrom</screen>
+        <para>
+          e
+        </para>
+<screen>&prompt.sudo;qemu-system-x86_64 -hda /images/imagei1.raw -hdb /images/image2.raw -hdc \
+/images/image3.raw -hdd /images/image4.raw</screen>
+        <para>
+          em vez de
+        </para>
+<screen>&prompt.sudo;qemu-system-x86_64 -drive format=raw,file=/images/image1.raw,index=0,media=disk \
+-drive format=raw,file=/images/image2.raw,index=1,media=disk \
+-drive format=raw,file=/images/image3.raw,index=2,media=disk \
+-drive format=raw,file=/images/image4.raw,index=3,media=disk</screen>
+      </tip>
+      <tip>
+        <title>Usando unidades de host em vez de imagens</title>
+        <para>
+          Como alternativa ao uso de imagens de disco (consulte <xref linkend="qemu-guest-inst-qemu-img"/>), você também pode usar discos &vmhost; existentes, conectá-los como unidades e acessá-los a partir do &vmguest;. Use o dispositivo de disco do host diretamente em vez de nomes de arquivo de imagem de disco.
+        </para>
+        <para>
+          Para acessar a unidade de CD-ROM do host, use
+        </para>
+<screen>&prompt.sudo;qemu-system-x86_64 [...] -drive file=/dev/cdrom,media=cdrom</screen>
+        <para>
+          Para acessar o disco rígido do host, use
+        </para>
+<screen>&prompt.sudo;qemu-system-x86_64 [...] -drive file=/dev/hdb,media=disk</screen>
+        <para>
+          Uma unidade de host usada por um &vmguest; não deve ser acessada simultaneamente pelo &vmhost; ou por outro &vmguest;.
+        </para>
+      </tip>
+      <section xml:id="kvm-freedisk">
+        <title>Liberando espaço em disco não utilizado do convidado</title>
+        <para>
+          Um <xref linkend="gloss-vt-storage-sparse"/> é um tipo de arquivo de imagem de disco que aumenta de tamanho à medida que o usuário adiciona dados a ele, ocupando apenas o espaço em disco necessário para armazenar os dados. Por exemplo, se você copiar 1&nbsp;GB de dados dentro da imagem de disco esparsa, seu tamanho aumentará em 1 GB. Se você excluir, por exemplo, 500&nbsp;MB dos dados, o tamanho da imagem não diminuirá por padrão como esperado.
+        </para>
+        <para>
+          É por isso que a opção <option>discard=on</option> foi introduzida na linha de comando &kvm;. Ela informa ao hipervisor para liberar automaticamente os <quote>espaços vazios</quote> após excluir dados da imagem de convidado esparsa. Esta opção é válida apenas para a interface de unidade <literal>if=scsi</literal>:
+        </para>
+<screen>&prompt.sudo;qemu-system-x86_64 [...] -drive format=<replaceable>img_format</replaceable>,file=<replaceable>/path/to/file.img</replaceable>,if=scsi,discard=on</screen>
+        <important>
+          <title>Status de suporte</title>
+          <para>
+            <option>if=scsi</option> não é suportado. Esta interface não é mapeada para <emphasis>virtio-scsi</emphasis>, mas sim para o <emphasis>adaptador SCSI lsi</emphasis>.
+          </para>
+        </important>
+      </section>
+      <section xml:id="kvm-iothreads">
+        <title>IOThreads</title>
+        <para>
+          IOThreads são threads de loop de eventos dedicadas para dispositivos virtio realizarem solicitações de E/S para melhorar a escalabilidade, especialmente em um &vmhost; SMP com &vmguest;s SMP usando muitos dispositivos de disco. Em vez de usar o loop de eventos principal do &qemu; para processamento de E/S, as IOThreads permitem distribuir o trabalho de E/S entre várias CPUs e podem reduzir a latência quando configuradas corretamente.
+        </para>
+        <para>
+          As IOThreads são habilitadas definindo objetos IOThread. Os dispositivos virtio podem então usar os objetos para seus loops de eventos de E/S. Muitos dispositivos virtio podem usar um único objeto IOThread, ou dispositivos virtio e objetos IOThread podem ser configurados em um mapeamento 1:1. O exemplo a seguir cria uma única IOThread com ID <literal>iothread0</literal>, que é então usada como o loop de eventos para dois dispositivos virtio-blk.
+        </para>
+<screen>&prompt.sudo;qemu-system-x86_64 [...] -object iothread,id=iothread0\
+-drive if=none,id=drive0,cache=none,aio=native,\
+format=raw,file=filename -device virtio-blk-pci,drive=drive0,scsi=off,\
+iothread=iothread0 -drive if=none,id=drive1,cache=none,aio=native,\
+format=raw,file=filename -device virtio-blk-pci,drive=drive1,scsi=off,\
+iothread=iothread0 [...]</screen>
+        <para>
+          O exemplo de linha de comando qemu a seguir ilustra um mapeamento 1:1 de dispositivo virtio para IOThread:
+        </para>
+<screen>&prompt.sudo;qemu-system-x86_64 [...] -object iothread,id=iothread0\
+-object iothread,id=iothread1 -drive if=none,id=drive0,cache=none,aio=native,\
+format=raw,file=filename -device virtio-blk-pci,drive=drive0,scsi=off,\
+iothread=iothread0 -drive if=none,id=drive1,cache=none,aio=native,\
+format=raw,file=filename -device virtio-blk-pci,drive=drive1,scsi=off,\
+    iothread=iothread1 [...]</screen>
+      </section>
+      <section xml:id="kvm-virtio-blk-use-bio">
+        <title>Caminho de E/S baseado em bio para virtio-blk</title>
+        <para>
+          Para um melhor desempenho de aplicativos com uso intensivo de E/S, um novo caminho de E/S foi introduzido para a interface virtio-blk na versão 3.7 do kernel. Este driver de dispositivo de bloco baseado em bio ignora o agendador de E/S, encurtando assim o caminho de E/S no convidado e apresentando menor latência. Ele é especialmente útil para dispositivos de armazenamento de alta velocidade, como discos SSD.
+        </para>
+        <para>
+          O driver é desativado por padrão. Para usá-lo, faça o seguinte:
+        </para>
+        <procedure>
+          <step>
+            <para>
+              Acrescente <option>virtio_blk.use_bio=1</option> à linha de comando do kernel no convidado. Você pode fazer isso via <menuchoice><guimenu>&yast;</guimenu><guimenu>Sistema</guimenu><guimenu>Carregador de boot</guimenu></menuchoice>.
+            </para>
+            <para>
+              Você também pode fazer isso editando o <filename>/etc/default/grub</filename>, procurando pela linha que contém <option>GRUB_CMDLINE_LINUX_DEFAULT=</option> e adicionando o parâmetro do kernel ao final. Em seguida, execute <command>grub2-mkconfig >/boot/grub2/grub.cfg</command> para atualizar o menu de inicialização do grub2.
+            </para>
+          </step>
+          <step>
+            <para>
+              Reinicie o convidado com a nova linha de comando do kernel ativa.
+            </para>
+          </step>
+        </procedure>
+        <tip>
+          <title>Driver baseado em bio em dispositivos lentos</title>
+          <para>
+            O driver virtio-blk baseado em bio não ajuda em dispositivos lentos, como discos rígidos giratórios. O motivo é que o benefício do agendamento é maior do que o que o caminho bio encurtado oferece. Não use o driver baseado em bio em dispositivos lentos.
+          </para>
+        </tip>
+      </section>
+      <section xml:id="sec-qemu-running-devices-block-iscsi">
+        <title>Acessando recursos iSCSI diretamente</title>
+        <!-- fate#320080 -->
+        <para>
+          O &qemu; agora integra-se com o <literal>libiscsi</literal>. Isso permite que o &qemu; acesse recursos iSCSI diretamente e os use como dispositivos de bloco de máquina virtual. Este recurso não requer nenhuma configuração de iniciador iSCSI de host, como é necessário para uma configuração de pool de armazenamento baseada em destino iSCSI do libvirt. Em vez disso, ele conecta diretamente as interfaces de armazenamento do convidado a um LUN de destino iSCSI por meio da biblioteca do espaço do usuário libiscsi. Dispositivos de disco baseados em iSCSI também podem ser especificados na configuração XML do libvirt.
+        </para>
+        <note>
+          <title>Formato da imagem RAW</title>
+          <para>
+            Este recurso só está disponível usando o formato da imagem RAW, pois o protocolo iSCSI tem certas limitações técnicas.
+          </para>
+        </note>
+        <!--
+          &productnameshort;12SP2 &qemu; acquired a new way of accessing iscsi based
+          storage.
+          virt-manager does not provide a U/I to assist with this setup, so
+          manual libvirt domain xml changes for a guest are required.
+          Initiator names are pre-defined, based on vm uuid or name.
+          -->
+        <para>
+          A seguir está a interface de linha de comando &qemu; para conectividade iSCSI.
+        </para>
+        <note>
+          <title>Limitação do virt-manager</title>
+          <para>
+            O uso de provisionamento de armazenamento baseado em libiscsi ainda não é exposto pela interface do virt-manager, mas, em vez disso, seria configurado editando diretamente o XML do convidado. O acesso ao armazenamento baseado em iSCSI por esse novo método deve ser feito pela linha de comando.
+          </para>
+        </note>
+<screen>&prompt.sudo;qemu-system-x86_64 -machine accel=kvm \
+  -drive file=iscsi://192.168.100.1:3260/iqn.2016-08.com.example:314605ab-a88e-49af-b4eb-664808a3443b/0,\
+  format=raw,if=none,id=mydrive,cache=none \
+  -device ide-hd,bus=ide.0,unit=0,drive=mydrive ...</screen>
+        <para>
+          Aqui está um exemplo de trecho de XML de domínio de convidado que usa o iSCSI baseado em protocolo:
+        </para>
+<screen>&lt;devices&gt;
+...
+  &lt;disk type='network' device='disk'&gt;
+    &lt;driver name='qemu' type='raw'/&gt;
+    &lt;source protocol='iscsi' name='iqn.2013-07.com.example:iscsi-nopool/2'&gt;
+      &lt;host name='example.com' port='3260'/&gt;
+    &lt;/source&gt;
+    &lt;auth username='myuser'&gt;
+      &lt;secret type='iscsi' usage='libvirtiscsi'/&gt;
+    &lt;/auth&gt;
+    &lt;target dev='vda' bus='virtio'/&gt;
+  &lt;/disk&gt;
+&lt;/devices&gt;</screen>
+        <para>
+          Compare isso com um exemplo que usa o iniciador iSCSI baseado em host que o virt-manager configura:
+        </para>
+<screen>&lt;devices&gt;
+...
+  &lt;disk type='block' device='disk'&gt;
+    &lt;driver name='qemu' type='raw' cache='none' io='native'/&gt;
+    &lt;source dev='/dev/disk/by-path/scsi-0:0:0:0'/&gt;
+    &lt;target dev='hda' bus='ide'/&gt;
+    &lt;address type='drive' controller='0' bus='0' target='0' unit='0'/&gt;
+  &lt;/disk&gt;
+  &lt;controller type='ide' index='0'&gt;
+    &lt;address type='pci' domain='0x0000' bus='0x00' slot='0x01'
+             function='0x1'/&gt;
+  &lt;/controller&gt;
+&lt;/devices&gt;</screen>
+      </section>      
+    </section>
+
+    <section xml:id="qemu-running-devices-graphic">
+      <title>Dispositivos gráficos e opções de exibição</title>
+      <para>
+        Esta seção descreve as opções &qemu; que afetam o tipo da placa de vídeo emulada e a maneira como a saída gráfica &vmguest; é exibida.
+      </para>
+      <section xml:id="qemu-running-devices-graphic-vga">
+        <title>Definindo placas de vídeo</title>
+        <para>
+          O &qemu; usa <literal>-vga</literal> para definir uma placa de vídeo usada para exibir a saída gráfica do &vmguest;. A opção <literal>-vga</literal> entende os seguintes valores:
+        </para>
+        <variablelist>
+          <varlistentry>
+            <term><literal>none</literal></term>
+            <listitem>
+              <para>
+                Desabilita placas de vídeo no &vmguest; (nenhuma placa de vídeo é emulada). Você ainda pode acessar o &vmguest; em execução através do console serial.
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><literal>std</literal></term>
+            <listitem>
+              <para>
+                Emula uma placa de vídeo VESA 2.0 VBE padrão. Use-a se você pretende usar uma alta resolução de tela no &vmguest;.
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term>qxl</term>
+            <listitem>
+              <para>
+                QXL é uma placa gráfica paravirtual. É compatível com VGA (incluindo suporte a VESA 2.0 VBE). <literal>qxl</literal> é recomendado ao usar o protocolo de vídeo <literal>spice</literal>.
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term>virtio</term>
+            <listitem>
+              <para>
+                Placa gráfica VGA paravirtual.
+              </para>
+            </listitem>
+          </varlistentry>
+        </variablelist>
+      </section>
+      <section xml:id="qemu-running-devices-graphic-display">
+        <title>Opções de tela</title>
+        <para>
+          As opções a seguir afetam a maneira como a saída gráfica do &vmguest; é exibida.
+        </para>
+        <variablelist>
+          <varlistentry>
+            <term><literal>-display gtk</literal></term>
+            <listitem>
+              <para>
+                Exibe a saída de vídeo em uma janela GTK. Esta interface fornece elementos de interface do usuário para configurar e controlar a VM durante o runtime.
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><literal>-display sdl</literal></term>
+            <listitem>
+              <para>
+                Exibe a saída de vídeo via SDL em uma janela gráfica separada. Para obter mais informações, consulte a documentação do SDL.
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><literal>-spice option[,option[,...]]</literal></term>
+            <listitem>
+              <para>
+                Habilita o protocolo de área de trabalho remota Spice.
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><literal>-display vnc</literal></term>
+            <listitem>
+              <para>
+                Consulte a <xref linkend="qemu-running-vnc"/> para obter mais informações.
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><literal>-nographic</literal></term>
+            <listitem>
+              <para>
+                Desabilita a saída gráfica do &qemu;. A porta serial emulada é redirecionada para o console.
+              </para>
+              <para>
+                Após iniciar a máquina virtual com <literal>-nographic</literal>, pressione <keycombo><keycap function="control"/><keycap>A</keycap></keycombo> <keycap>H</keycap> no console virtual para visualizar a lista de outros atalhos úteis, por exemplo, para alternar entre o console e o monitor &qemu;.
+              </para>
+<screen>&prompt.sudo;qemu-system-x86_64 -hda /images/sles_base.raw -nographic
+
+C-a h    print this help
+C-a x    exit emulator
+C-a s    save disk data back to file (if -snapshot)
+C-a t    toggle console timestamps
+C-a b    send break (magic sysrq)
+C-a c    switch between console and monitor
+C-a C-a  sends C-a
+(pressed C-a c)
+
+&qemu; 2.3.1 monitor - type 'help' for more information
+(qemu)</screen>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><literal>-no-frame</literal></term>
+            <listitem>
+              <para>
+                Desabilita decorações para a janela do &qemu;. Conveniente para um espaço de trabalho de desktop dedicado.
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><literal>-full-screen</literal></term>
+            <listitem>
+              <para>
+                Inicia a saída gráfica do &qemu; em modo de tela cheia.
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><literal>-no-quit</literal></term>
+            <listitem>
+              <para>
+                Desativa o botão de fechar da janela &qemu; e impede que ela seja fechada à força.
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><literal>-alt-grab</literal>, <literal>-ctrl-grab</literal></term>
+            <listitem>
+              <para>
+                Por padrão, a janela &qemu; libera o mouse <quote>capturado</quote> após pressionar <keycombo><keycap function="control"/><keycap function="alt"/></keycombo>. Você pode alterar a combinação de teclas para <keycombo><keycap function="control"/><keycap function="alt"/><keycap function="shift"/></keycombo> (<literal>-alt-grab</literal>) ou para a tecla <keycap function="control"/> direita (<literal>-ctrl-grab</literal>).
+              </para>
+            </listitem>
+          </varlistentry>
+        </variablelist>
+      </section>
+    </section>
+
+    <section xml:id="qemu-running-devices-usb">
+      <title>Dispositivos USB</title>
+      <para>
+        Existem duas maneiras de criar dispositivos USB utilizáveis pelo &vmguest; no &kvm;: você pode emular novos dispositivos USB dentro de uma &vmguest; ou atribuir um dispositivo USB host existente a uma &vmguest;. Para usar dispositivos USB no &qemu;, você primeiro precisa habilitar o driver USB genérico com a opção <option>-usb</option>. Em seguida, você pode especificar dispositivos individuais com a opção <option>-usbdevice</option>.
+      </para>
+      <section xml:id="kvm-usb-emulate">
+        <title>Emulando dispositivos USB no &vmguest;</title>
+        <para>
+          O &suse; atualmente suporta os seguintes tipos de dispositivos USB: <literal>disk</literal>, <literal>host</literal>, <literal>serial</literal>, <literal>braille</literal>, <literal>net</literal>, <literal>mouse</literal> e <literal>tablet</literal>.
+        </para>
+        <variablelist>
+          <title>Tipos de dispositivos USB para a opção <literal>-usbdevice</literal></title>
+          <varlistentry>
+            <term><literal>disk</literal></term>
+            <listitem>
+              <para>
+                Emula um dispositivo de armazenamento em massa baseado em um arquivo. A opção opcional <literal>format</literal> é usada em vez de detectar o formato.
+              </para>
+<screen>&prompt.sudo;qemu-system-x86_64 [...] -usbdevice
+        disk:format=raw:/virt/usb_disk.raw</screen>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><literal>host</literal></term>
+            <listitem>
+              <para>
+                Faz a passagem do dispositivo do host (identificado por bus.addr).
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><literal>serial</literal></term>
+            <listitem>
+              <para>
+                Conversor serial para um dispositivo de caracteres do host.
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><literal>braille</literal></term>
+            <listitem>
+              <para>
+                Emula um dispositivo braille usando BrlAPI para exibir a saída braille.
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><literal>net</literal></term>
+            <listitem>
+              <para>
+                Emula um adaptador de rede que suporta protocolos CDC Ethernet e RNDIS.
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><literal>mouse</literal></term>
+            <listitem>
+              <para>
+                Emula um mouse USB virtual. Esta opção substitui a emulação de mouse PS/2 padrão. O exemplo a seguir mostra o status do hardware de um mouse em um &vmguest; iniciado com <literal>qemu-system-ARCH [...] -usbdevice mouse</literal>:
+              </para>
+<screen>&prompt.sudo;hwinfo --mouse
+20: USB 00.0: 10503 USB Mouse
+[Created at usb.122]
+UDI: /org/freedesktop/Hal/devices/usb_device_627_1_1_if0
+[...]
+Hardware Class: mouse
+Model: "Adomax &qemu; USB Mouse"
+Hotplug: USB
+Vendor: usb 0x0627 "Adomax Technology Co., Ltd"
+Device: usb 0x0001 "&qemu; USB Mouse"
+[...]</screen>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term><literal>tablet</literal></term>
+            <listitem>
+              <para>
+                Emula um dispositivo apontador que usa coordenadas absolutas (como uma tela sensível ao toque). Esta opção substitui a emulação de mouse PS/2 padrão. O dispositivo tablet é útil se você estiver visualizando um &vmguest; via protocolo VNC. Consulte o <xref linkend="qemu-running-vnc"/> para obter mais informações.
+              </para>
+            </listitem>
+          </varlistentry>
+        </variablelist>
+      </section>
+    </section>
+
+    <section xml:id="qemu-running-devices-char">
+      <title>Dispositivos de caracteres</title>
+      <para>
+        Use <literal>-chardev</literal> para criar um novo dispositivo de caracteres. A opção usa a seguinte sintaxe geral:
+      </para>
+<screen>qemu-system-x86_64 [...] -chardev <replaceable>BACKEND_TYPE</replaceable>,id=<replaceable>ID_STRING</replaceable></screen>
+      <para>
+        onde <replaceable>BACKEND_TYPE</replaceable> pode ser um de <literal>null</literal>, <literal>socket</literal>, <literal>udp</literal>, <literal>msmouse</literal>, <literal>vc</literal>, <literal>file</literal>, <literal>pipe</literal>, <literal>console</literal>, <literal>serial</literal>, <literal>pty</literal>, <literal>stdio</literal>, <literal>braille</literal>, <literal>tty</literal> ou <literal>parport</literal>. Todos os dispositivos de caracteres devem ter uma string de identificação exclusiva de até 127 caracteres. Ela é usada para identificar o dispositivo em outras diretivas relacionadas. Para a descrição completa de todas as subopções do back end, consulte a página de manual (<command>man 1 qemu</command>). Segue uma breve descrição dos <literal>back-ends</literal> disponíveis:
+      </para>
+      <variablelist>
+        <varlistentry>
+          <term><literal>null</literal></term>
+          <listitem>
+            <para>
+              Cria um dispositivo vazio que não gera dados e descarta qualquer dado que receba.
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><literal>stdio</literal></term>
+          <listitem>
+            <para>
+              Conecta-se à entrada padrão e à saída padrão do processo de &qemu;.
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><literal>socket</literal></term>
+          <listitem>
+            <para>
+              Cria um soquete de fluxo bidirecional. Se <replaceable>PATH</replaceable> for especificado, um soquete Unix será criado:
+            </para>
+<screen>&prompt.sudo;qemu-system-x86_64 [...] -chardev \
+socket,id=unix_socket1,path=/tmp/unix_socket1,server</screen>
+            <para>
+              A subopção <replaceable>SERVER</replaceable> especifica que o soquete é um soquete de escuta.
+            </para>
+            <para>
+              Se <replaceable>PORT</replaceable> for especificado, um soquete TCP é criado:
+            </para>
+<screen>&prompt.sudo;qemu-system-x86_64 [...] -chardev \
+socket,id=tcp_socket1,host=localhost,port=7777,server,nowait</screen>
+            <para>
+              O comando cria um soquete TCP de escuta local (<literal>server</literal>) na porta 7777. &qemu; não fica bloqueado à espera de que um cliente se conecte à porta de escuta (<literal>nowait</literal>).
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><literal>udp</literal></term>
+          <listitem>
+            <para>
+              Envia todo o tráfego de rede do &vmguest; para um host remoto através do protocolo UDP.
+            </para>
+<screen>&prompt.sudo;qemu-system-x86_64 [...] \
+-chardev udp,id=udp_fwd,host=&wsIVname;,port=7777</screen>
+            <para>
+              O comando vincula a porta 7777 no host remoto &wsIVname; e envia o tráfego de rede &vmguest; para lá.
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><literal>vc</literal></term>
+          <listitem>
+            <para>
+              Cria um novo console de texto &qemu;. Você pode, opcionalmente, especificar as dimensões do console virtual:
+            </para>
+<screen>&prompt.sudo;qemu-system-x86_64 [...] -chardev vc,id=vc1,width=640,height=480 \
+-mon chardev=vc1</screen>
+            <para>
+              O comando cria um novo console virtual chamado <literal>vc1</literal> do tamanho especificado e conecta o monitor &qemu; a ele.
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><literal>file</literal></term>
+          <listitem>
+            <para>
+              Registra todo o tráfego do &vmguest; em um arquivo no &vmhost;. O <literal>path</literal> é obrigatório e é criado automaticamente se não existir.
+            </para>
+<screen>&prompt.sudo;qemu-system-x86_64 [...] \
+-chardev file,id=qemu_log1,path=/var/log/qemu/guest1.log</screen>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+      <para>
+        Por padrão, o &qemu; cria um conjunto de dispositivos de caractere para portas seriais e paralelas e um console especial para o monitor &qemu;. No entanto, você pode criar seus próprios dispositivos de caractere e usá-los para os fins mencionados. As seguintes opções podem ajudá-lo:
+      </para>
+      <variablelist>
+        <varlistentry>
+          <term><literal>-serial <replaceable>CHAR_DEV</replaceable></literal></term>
+          <listitem>
+            <para>
+              Redireciona a porta serial virtual do &vmguest; para um dispositivo de caractere <replaceable>CHAR_DEV</replaceable> no &vmhost;. Por padrão, é um console virtual (<literal>vc</literal>) em modo gráfico e <literal>stdio</literal> em modo não gráfico. O <literal>-serial</literal> entende muitas subopções. Consulte a página de manual <command>man 1 qemu</command> para obter uma lista completa delas.
+            </para>
+            <para>
+              Você pode emular até quatro portas seriais. Use <literal>-serial
+              none</literal> para desativar todas as portas seriais.
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><literal>-parallel <replaceable>DEVICE</replaceable></literal></term>
+          <listitem>
+            <para>
+              Redireciona a porta paralela do &vmguest; para um <replaceable>DEVICE</replaceable>. Esta opção suporta os mesmos dispositivos que <literal>-serial</literal>.
+            </para>
+            <tip>
+              <para>
+                Com <phrase os="sles">&sls;</phrase><phrase os="osuse">&opensuse; Leap</phrase> como um &vmhost;, você pode usar diretamente os dispositivos de porta paralela de hardware <filename>/dev/parportN</filename>, em que <literal>N</literal> é o número da porta.
+              </para>
+            </tip>
+            <para>
+              Você pode emular até três portas paralelas. Use <literal>-parallel none</literal> para desativar todas as portas paralelas.
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><literal>-monitor <replaceable>CHAR_DEV</replaceable></literal></term>
+          <listitem>
+            <para>
+              Redireciona o monitor &qemu; para um dispositivo de caractere <replaceable>CHAR_DEV</replaceable> no &vmhost;. Esta opção suporta os mesmos dispositivos que <literal>-serial</literal>. Por padrão, é um console virtual (<literal>vc</literal>) em modo gráfico e <literal>stdio</literal> em modo não gráfico.
+            </para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+      <para>
+        Para uma lista completa de back ends de dispositivos de caractere disponíveis, consulte a página de manual (<command>man 1 qemu</command>).
+      </para>
+    </section>
+  </section>
+  <section xml:id="qemu-running-networking">
+    <title>Rede no &qemu;</title>
+
+    <para>
+      Use a opção <literal>-netdev</literal> em combinação com <option>-device</option> para definir um tipo específico de rede e uma placa de interface de rede para o seu &vmguest;. A sintaxe para a opção <option>-netdev</option> é
+    </para>
+
+<screen>-netdev type[,prop[=value][,...]]</screen>
+
+    <para>
+      Atualmente, o &suse; suporta os seguintes tipos de rede: <literal>user</literal>, <literal>bridge</literal> e <literal>tap</literal>. Para uma lista completa de subopções de <literal>-netdev</literal>, consulte a página de manual (<command>man 1 qemu</command>).
+    </para>
+
+    <variablelist>
+      <title>Subopções de <literal>-netdev</literal> suportadas</title>
+      <varlistentry>
+        <term><literal>bridge</literal></term>
+        <listitem>
+          <para>
+            Usa um auxiliar de rede especificado para configurar a interface TAP e anexá-la a uma ponte especificada. Para obter mais informações, consulte <xref linkend="qemu-running-networking-bridge"/>. 
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>user</literal></term>
+        <listitem>
+          <para>
+            Especifica rede em modo de usuário. Para obter mais informações, consulte <xref linkend="qemu-running-networking-usermode"/>. 
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>tap</literal></term>
+        <listitem>
+          <para>
+            Especifica rede em ponte ou roteada. Para obter mais informações, consulte <xref linkend="qemu-running-networking-bridge"/>. 
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+
+    <section xml:id="qemu-running-networking-nic">
+      <title>Definindo uma placa de interface de rede</title>
+      <para>
+        Use <literal>-netdev</literal> em conjunto com a opção <option>-device</option> relacionada para adicionar uma nova placa de rede emulada:
+      </para>
+<screen>&prompt.sudo;qemu-system-x86_64 [...] \
+-netdev tap<co xml:id="co-qemu-running-networking-nic-tap"/>,id=hostnet0 \
+-device virtio-net-pci<co xml:id="co-qemu-running-networking-nic-drv"/>,netdev=hostnet0,\
+mac=&wsIVmac;<co xml:id="co-qemu-running-networking-nic-mac"/></screen>
+      <calloutlist>
+        <callout arearefs="co-qemu-running-networking-nic-tap">
+          <para>
+            Especifica o tipo de dispositivo de rede.
+          </para>
+        </callout>
+        <callout arearefs="co-qemu-running-networking-nic-drv">
+          <para>
+            Especifica o modelo da placa de rede. Use <command>qemu-system-ARCH -device help</command> e pesquise pela seção <literal>Network devices:</literal> para obter a lista de todos os modelos de placa de rede suportados pelo &qemu; em sua plataforma.
+          </para>
+          <remark>cwickert 2017-09-01: still up to date?</remark>
+          <para>
+            Atualmente, o &suse; suporta os modelos <literal>rtl8139</literal>, <literal>e1000</literal> e suas variantes <literal>e1000-82540em</literal>, <literal>e1000-82544gc</literal> e <literal>e1000-82545em</literal>, e <literal>virtio-net-pci</literal>. Para visualizar uma lista de opções para um driver específico, adicione <option>help</option> como uma opção de driver:
+          </para>
+<screen>&prompt.sudo;qemu-system-x86_64 -device e1000,help
+e1000 options:
+  acpi-index=&lt;uint32&gt;    -  (default: 0)
+  addr=&lt;str&gt;             - Slot and optional function number, example: 06.0 or 06 (default: -1)
+  bootindex=&lt;int32&gt;
+  busnr=&lt;busnr&gt;
+  extra_mac_registers=&lt;bool&gt; - on/off (default: on)
+  failover_pair_id=&lt;str&gt;
+  init-vet=&lt;bool&gt;        - on/off (default: on)
+  mac=&lt;str&gt;              - Ethernet 6-byte MAC Address, example: 52:54:00:12:34:56
+  migrate_tso_props=&lt;bool&gt; - on/off (default: on)
+  multifunction=&lt;bool&gt;   - on/off (default: off)
+  netdev=&lt;str&gt;           - ID of a netdev to use as a backend
+  rombar=&lt;int32&gt;         -  (default: -1)
+  romfile=&lt;str&gt;
+  romsize=&lt;uint32&gt;       -  (default: 4294967295)
+  x-max-bounce-buffer-size=&lt;size&gt; - Maximum buffer size allocated for bounce buffers used for mapped access to indirect DMA memory (default: 4096)
+  x-pcie-ari-nextfn-1=&lt;bool&gt; - on/off (default: off)
+  x-pcie-err-unc-mask=&lt;bool&gt; - on/off (default: on)
+  x-pcie-ext-tag=&lt;bool&gt;  - on/off (default: on)
+  x-pcie-extcap-init=&lt;bool&gt; - on/off (default: on)
+  x-pcie-lnksta-dllla=&lt;bool&gt; - on/off (default: on)</screen>
+        </callout>
+        <callout arearefs="co-qemu-running-networking-nic-mac">
+          <para>
+            Especifica o endereço de controle de acesso ao meio (MAC) da placa de rede. É um identificador único, e é recomendável que você sempre o especifique. Caso contrário, o &qemu; fornece seu próprio endereço MAC padrão, o que pode criar um conflito de endereço MAC com outra VM na mesma rede.
+          </para>
+        </callout>
+      </calloutlist>
+    </section>
+
+    <section xml:id="qemu-running-networking-usermode">
+      <title>Rede em modo de usuário</title>
+      <para>
+        A opção <literal>-netdev user</literal> instrui o &qemu; a usar a rede em modo de usuário. Este é o padrão se nenhum modo de rede for selecionado. Portanto, estas linhas de comando são equivalentes:
+      </para>
+<screen>&prompt.sudo;qemu-system-x86_64 -hda /images/sles_base.raw</screen>
+<screen>&prompt.sudo;qemu-system-x86_64 -hda /images/sles_base.raw -netdev user,id=hostnet0</screen>
+      <para>
+        Este modo é útil para permitir que o &vmguest; acesse os recursos de rede externos, como a Internet. Por padrão, nenhum tráfego de entrada é permitido e, portanto, o &vmguest; não fica visível para outras máquinas na rede. Não são necessários privilégios de administrador neste modo de rede. O modo de usuário também é útil para realizar uma inicialização de rede no seu &vmguest; a partir de um diretório local no &vmhost;.
+      </para>
+      <para>
+        O &vmguest; aloca um endereço IP de um servidor DHCP virtual. O &vmhost; (o servidor DHCP) pode ser acessado em 10.0.2.2, enquanto o intervalo de endereços IP para alocação começa em 10.0.2.15. Você pode usar o <command>ssh</command> para se conectar ao &vmhost; em 10.0.2.2, e o <command>scp</command> para copiar arquivos de um lado para o outro.
+      </para>
+      <section xml:id="qemu-running-networking-usermode-examples">
+        <title>Exemplos de linha de comando</title>
+        <para>
+          Esta seção mostra vários exemplos de como configurar a rede em modo de usuário com o &qemu;.
+        </para>
+        <example xml:id="ex-qemu-net-usermode-resctrict">
+          <title>Rede em modo de usuário restrito</title>
+<screen>&prompt.sudo;qemu-system-x86_64 [...] \
+-netdev user<co xml:id="co-usermode-user"/>,id=hostnet0<co xml:id="co-usermode-name"/>,restrict=yes<co xml:id="co-usermode-restrict"/> \
+-device virtio-net-pci,netdev=hostnet0</screen>
+          <calloutlist>
+            <callout arearefs="co-usermode-user">
+              <para>
+                Especifica rede em modo de usuário.
+              </para>
+            </callout>
+            <callout arearefs="co-usermode-name">
+              <para>
+                Atribui um nome simbólico ao backend de rede. Use este nome para identificá-lo no monitor do &qemu;.
+              </para>
+            </callout>
+            <callout arearefs="co-usermode-restrict">
+              <para>
+                Isola o &vmguest;. Ele então não consegue se comunicar com o &vmhost; e nenhum pacote de rede é roteado para a rede externa.
+              </para>
+            </callout>
+          </calloutlist>
+        </example>
+        <example xml:id="ex-qemu-net-usermode-iprange">
+          <title>Rede em modo de usuário com um intervalo de IP personalizado</title>
+<screen>&prompt.sudo;qemu-system-x86_64 [...] \
+-netdev user,id=hostnet0,net=10.2.0.0/8<co xml:id="co-usermode-net"/>,host=10.2.0.6<co xml:id="co-usermode-host"/>,\
+dhcpstart=10.2.0.20<co xml:id="co-usermode-dhcpstart"/>,hostname=tux_kvm_guest<co xml:id="co-usermode-hostname"/> \
+-device virtio-net-pci,netdev=hostnet0</screen>
+          <calloutlist>
+            <callout arearefs="co-usermode-net">
+              <para>
+                Especifica o endereço IP da rede que o &vmguest; vê e, opcionalmente, a máscara de rede. O padrão é 10.0.2.0/8.
+              </para>
+            </callout>
+            <callout arearefs="co-usermode-host">
+              <para>
+                Especifica o endereço IP &vmhost; que o &vmguest; vê. O padrão é 10.0.2.2.
+              </para>
+            </callout>
+            <callout arearefs="co-usermode-dhcpstart">
+              <para>
+                Especifica o primeiro dos 16 endereços IP que o servidor DHCP incorporado pode atribuir a um &vmguest;. O padrão é 10.0.2.15.
+              </para>
+            </callout>
+            <callout arearefs="co-usermode-hostname">
+              <para>
+                Especifica o nome de host que o servidor DHCP incorporado atribui ao &vmguest;.
+              </para>
+            </callout>
+          </calloutlist>
+        </example>
+        <example xml:id="ex-qemu-net-usermode-netboot-tftp">
+          <title>Rede em modo de usuário com inicialização via rede e TFTP</title>
+<screen>&prompt.sudo;qemu-system-x86_64 [...] \
+-netdev user,id=hostnet0,tftp=/images/tftp_dir<co xml:id="co-usermode-tftp"/>,\
+bootfile=/images/boot/pxelinux.0<co xml:id="co-usermode-bootfile"/> \
+-device virtio-net-pci,netdev=hostnet0</screen>
+          <calloutlist>
+            <callout arearefs="co-usermode-tftp">
+              <para>
+                Ativa um servidor TFTP incorporado (um protocolo de transferência de arquivos com a funcionalidade de um FTP básico). Os arquivos no diretório especificado ficam visíveis para um &vmguest; como a raiz de um servidor TFTP.
+              </para>
+            </callout>
+            <callout arearefs="co-usermode-bootfile">
+              <para>
+                Transmite o arquivo especificado como um arquivo BOOTP (um protocolo de rede que oferece um endereço IP e a localização de rede de uma imagem de inicialização, frequentemente usado em estações de trabalho sem disco). Quando usado em conjunto com <literal>tftp</literal>, o &vmguest; pode inicializar via rede a partir do diretório local no host.
+              </para>
+            </callout>
+          </calloutlist>
+        </example>
+        <example xml:id="ex-qemu-net-usermode-hostfwd">
+          <title>Rede em modo de usuário com encaminhamento de porta do host</title>
+<screen>&prompt.sudo;qemu-system-x86_64 [...] \
+-netdev user,id=hostnet0,hostfwd=tcp::2222-:22 \
+-device virtio-net-pci,netdev=hostnet0</screen>
+          <para>
+            Encaminha conexões TCP de entrada para a porta 2222 no host para a porta 22 (<systemitem class="service">SSH</systemitem>) no &vmguest;. Se <systemitem class="daemon">sshd</systemitem> estiver em execução no &vmguest;, insira
+          </para>
+<screen>&prompt.user;ssh qemu_host -p 2222</screen>
+          <para>
+            onde <literal>qemu_host</literal> é o nome de host ou endereço IP do sistema host, para obter um prompt <systemitem class="daemon">SSH</systemitem> do &vmguest;.
+          </para>
+        </example>
+      </section>
+    </section>
+
+    <section xml:id="qemu-running-networking-bridge">
+      <title>Rede em ponte</title>
+      <para>
+        Com a opção <literal>-netdev tap</literal>, o &qemu; cria uma ponte de rede conectando o dispositivo de rede TAP do host a uma VLAN especificada do &vmguest;. Sua interface de rede fica então visível para o restante da rede. Este método não funciona por padrão e precisa ser especificado explicitamente.
+      </para>
+      <para>
+        Primeiro, crie uma ponte de rede e adicione uma interface de rede física &vmhost; a ela, como <literal>eth0</literal>:
+      </para>
+      <procedure>
+        <step>
+          <para>
+            Inicie o &yastcc; e selecione <menuchoice><guimenu>Sistema</guimenu><guimenu>Configurações de Rede</guimenu></menuchoice>.
+          </para>
+        </step>
+        <step>
+          <para>
+            Clique em <guimenu>Adicionar</guimenu> e selecione <guimenu>Ponte</guimenu> na caixa suspensa <guimenu>Tipo de Dispositivo</guimenu> na janela <guimenu>Caixa de Diálogo de Hardware</guimenu>. Clique em <guimenu>Próximo</guimenu>.
+          </para>
+        </step>
+        <step>
+          <para>
+            Escolha se você precisa de um endereço IP atribuído dinâmica ou estaticamente e preencha as configurações de rede relacionadas, se aplicável.
+          </para>
+        </step>
+        <step>
+          <para>
+            No painel <guimenu>Dispositivos em Ponte</guimenu>, selecione o dispositivo Ethernet para adicionar à ponte.
+          </para>
+          <para>
+            Clique em <guimenu>Próximo</guimenu>. Quando solicitado sobre a adaptação de um dispositivo já configurado, clique em <guimenu>Continuar</guimenu>.
+          </para>
+        </step>
+        <step>
+          <para>
+            Clique em <guimenu>OK</guimenu> para aplicar as alterações. Verifique se a ponte foi criada:
+          </para>
+<screen>&prompt.user;bridge link
+2: eth0 state UP : &lt;BROADCAST,MULTICAST,UP,LOWER_UP&gt; mtu 1500 master br0 \
+ state forwarding priority 32 cost 100
+</screen>
+        </step>
+      </procedure>
+      <section xml:id="qemu-running-networking-bridge-manually">
+        <title>Conectando-se a uma ponte manualmente</title>
+        <para>
+          Use o seguinte script de exemplo para conectar o &vmguest; à interface de ponte recém-criada <literal>br0</literal>. Vários comandos no script são executados através do mecanismo <command>sudo</command> porque exigem privilégios &rootuser;.
+        </para>
+        <tip>
+          <title>Software necessário</title>
+          <para>
+            Para gerenciar uma ponte de rede, você precisa ter o pacote <package>tunctl</package> instalado.
+          </para>
+        </tip>
+<screen>
+#!/bin/bash
+bridge=br0<co xml:id="co-qemu-net-bridge-br"/>
+tap=$(sudo tunctl -u $(whoami) -b)<co xml:id="co-qemu-net-bridge-tap"/>
+sudo ip link set $tap up<co xml:id="co-qemu-net-bridge-up"/>
+sleep 1s<co xml:id="co-qemu-net-bridge-sleep"/>
+sudo ip link add name $bridge type bridge
+sudo ip link set $bridge up
+sudo ip link set $tap master $bridge<co xml:id="co-qemu-net-bridge-br3"/>
+qemu-system-x86_64 -machine accel=kvm -m 512 -hda /images/sles_base.raw \
+ -netdev tap,id=hostnet0,ifname=$tap<co xml:id="co-qemu-net-bridge-ifname"/>,script=no<co xml:id="co-qemu-net-bridge-script"/>,downscript=no \
+ -device virtio-net-pci,netdev=hostnet0,mac=&wsIVmac;
+sudo ip link set $tap nomaster<co xml:id="co-qemu-net-bridge-delif"/>
+sudo ip link set $tap down<co xml:id="co-qemu-net-bridge-linkdown"/>
+sudo tunctl -d $tap<co xml:id="co-qemu-net-bridge-deltap"/></screen>
+        <calloutlist>
+          <callout arearefs="co-qemu-net-bridge-br">
+            <para>
+              Nome do dispositivo de ponte.
+            </para>
+          </callout>
+          <callout arearefs="co-qemu-net-bridge-tap">
+            <para>
+              Prepare um novo dispositivo TAP e atribua-o ao usuário que executa o script. Dispositivos TAP são dispositivos de rede virtuais frequentemente usados para configurações de virtualização e emulação.
+            </para>
+          </callout>
+          <callout arearefs="co-qemu-net-bridge-up">
+            <para>
+              Ative a interface de rede TAP recém-criada.
+            </para>
+          </callout>
+          <callout arearefs="co-qemu-net-bridge-sleep">
+            <para>
+              Faça uma pausa de 1 segundo para garantir que a nova interface de rede TAP esteja realmente ativa.
+            </para>
+          </callout>
+          <callout arearefs="co-qemu-net-bridge-br3">
+            <para>
+              Adicione o novo dispositivo <literal>TAP</literal> à ponte de rede <literal>br0</literal>.
+            </para>
+          </callout>
+          <callout arearefs="co-qemu-net-bridge-ifname">
+            <para>
+              A subopção <literal>ifname=</literal> especifica o nome da interface de rede TAP usada para a ponte.
+            </para>
+          </callout>
+          <callout arearefs="co-qemu-net-bridge-script">
+            <para>
+              Antes que o <command>qemu-system-ARCH</command> se conecte a uma ponte de rede, ele verifica os valores de <literal>script</literal> e <literal>downscript</literal>. Se ele encontrar os scripts especificados no sistema de arquivos &vmhost;, ele executa o <literal>script</literal> antes de se conectar à ponte de rede e o <literal>downscript</literal> após sair do ambiente de rede. Você pode usar esses scripts para configurar e desativar as interfaces em ponte. Por padrão, <filename>/etc/qemu-ifup</filename> e <filename>/etc/qemu-ifdown</filename> são examinados. Se <literal>script=no</literal> e <literal>downscript=no</literal> forem especificados, a execução do script é desativada e você precisa cuidar disso manualmente.
+            </para>
+          </callout>
+          <callout arearefs="co-qemu-net-bridge-delif">
+            <para>
+              Exclui a interface TAP da ponte de rede <literal>br0</literal>.
+            </para>
+          </callout>
+          <callout arearefs="co-qemu-net-bridge-linkdown">
+            <para>
+              Define o estado do dispositivo TAP como <literal>down</literal>.
+            </para>
+          </callout>
+          <callout arearefs="co-qemu-net-bridge-deltap">
+            <para>
+              Desativa o dispositivo TAP.
+            </para>
+          </callout>
+        </calloutlist>
+      </section>
+      <section xml:id="qemu-bridge-helper">
+        <title>Conectando-se a uma ponte com qemu-bridge-helper</title>
+        <para>
+          Outra maneira de conectar uma &vmguest; a uma rede por meio de uma ponte de rede é usar o programa auxiliar <filename>qemu-bridge-helper</filename>. Ele configura a interface TAP para você e a anexa à ponte especificada. O executável auxiliar padrão é <filename>/usr/lib/qemu-bridge-helper</filename>. O executável auxiliar é um programa setuid root que só pode ser executado por membros do grupo de virtualização (<literal>kvm</literal>). Portanto, o comando <command>qemu-system-ARCH</command> em si não precisa ser executado com privilégios de &rootuser;.
+        </para>
+        <para>
+          O auxiliar é chamado automaticamente quando você especifica uma ponte de rede:
+        </para>
+<screen>qemu-system-x86_64 [...] \
+ -netdev bridge,id=hostnet0,br=br0 \
+ -device virtio-net-pci,netdev=hostnet0</screen>
+        <para>
+          Você pode especificar seu próprio script auxiliar personalizado que cuida da (des)configuração do dispositivo TAP, com a opção <option>helper=/path/to/your/helper</option>:
+        </para>
+<screen>qemu-system-x86_64 [...] \
+ -netdev bridge,id=hostnet0,br=br0,helper=/path/to/bridge-helper \
+ -device virtio-net-pci,netdev=hostnet0</screen>
+        <tip>
+          <para>
+            Para definir os direitos de acesso ao <literal>qemu-bridge-helper</literal>, inspecione o arquivo <filename>/etc/qemu/bridge.conf</filename>. Por exemplo, a seguinte diretiva
+          </para>
+<screen>allow br0</screen>
+          <para>
+            permite que o comando <command>qemu-system-ARCH</command> conecte seu &vmguest; à ponte de rede <literal>br0</literal>.
+          </para>
+        </tip>
+      </section>
+    </section>
+  </section>
+  <section xml:id="qemu-running-vnc">
+    <title>Visualizando uma &vmguest; com &nbsp;VNC</title>
+
+    <para>
+      Por padrão, o &qemu; usa uma janela GTK (uma biblioteca de ferramentas multiplataforma) para exibir a saída gráfica de uma &vmguest;. <remark condition="clarity">
+    2014-08-06 - fs: feedback from brogers: We should explain the "display
+    xxx" command line syntax to present the various display options before
+    diving into the vnc details.
+   </remark> Com a opção <literal>-vnc</literal> especificada, você pode fazer com que o &qemu; escute em uma tela VNC especificada e redirecione sua saída gráfica para a sessão VNC.
+    </para>
+
+    <tip>
+      <para>
+        Ao trabalhar com a máquina virtual do &qemu; via sessão VNC, é útil trabalhar com a opção <literal>-usbdevice tablet</literal>.
+      </para>
+      <para>
+        Além disso, se você precisar usar um layout de teclado diferente do padrão <literal>en-us</literal>, especifique-o com a opção <literal>-k</literal>.
+      </para>
+    </tip>
+
+    <para>
+      A primeira subopção de <literal>-vnc</literal> deve ser um valor <emphasis>display</emphasis>. A opção <literal>-vnc</literal> aceita as seguintes especificações de exibição:
+    </para>
+
+    <variablelist>
+      <varlistentry>
+        <term><literal>host:display</literal></term>
+        <listitem>
+          <para>
+            Apenas conexões de <literal>host</literal> no número de exibição <literal>display</literal> são aceitas. O número da porta TCP na qual a sessão VNC é executada normalmente é 5900 + <literal>display</literal>. Se você não especificar um <literal>host</literal>, as conexões são aceitas de qualquer host.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>unix:path</literal></term>
+        <listitem>
+          <para>
+            O servidor VNC escuta conexões em sockets de domínio Unix. A opção <literal>path</literal> especifica a localização do socket Unix relacionado.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>none</literal></term>
+        <listitem>
+          <para>
+            A funcionalidade do servidor VNC é inicializada, mas o servidor em si não é iniciado. Você pode iniciar o servidor VNC mais tarde com o monitor &qemu;. Para obter mais informações, consulte <xref linkend="qemu-monitor"/>.
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+
+    <para>
+      Após o valor de exibição, pode haver uma ou mais sinalizações de opção separadas por vírgulas. As opções válidas são:
+    </para>
+
+    <variablelist>
+      <varlistentry>
+        <term><literal>reverse</literal></term>
+        <listitem>
+          <para>
+            Conecte-se a um cliente VNC em escuta via uma conexão <emphasis>reverse</emphasis>.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>websocket</literal></term>
+        <listitem>
+          <para>
+            Abre uma porta de escuta TCP adicional dedicada a conexões WebSocket VNC. Por definição, a porta WebSocket é 5700+display.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>password</literal></term>
+        <listitem>
+          <para>
+            Exija que a autenticação baseada em senha seja usada para conexões de cliente.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>tls</literal></term>
+        <listitem>
+          <para>
+            Exija que os clientes usem TLS ao se comunicar com o servidor VNC.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>x509=/path/to/certificate/dir</literal></term>
+        <listitem>
+          <para>
+            Válido se TLS for especificado. Exija que credenciais x509 sejam usadas para negociar a sessão TLS.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>x509verify=/path/to/certificate/dir</literal></term>
+        <listitem>
+          <para>
+            Válido se TLS for especificado. Exija que credenciais x509 sejam usadas para negociar a sessão TLS.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>sasl</literal></term>
+        <listitem>
+          <para>
+            Exija que o cliente use SASL para se autenticar no servidor VNC.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>acl</literal></term>
+        <listitem>
+          <para>
+            Ative as listas de controle de acesso para verificar o certificado de cliente x509 e a identidade SASL.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>lossy</literal></term>
+        <listitem>
+          <para>
+            Habilite métodos de compressão com perdas (gradiente, JPEG, ...).
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>non-adaptive</literal></term>
+        <listitem>
+          <para>
+            Desabilite codificações adaptativas. As codificações adaptativas são habilitadas por padrão.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>share=[allow-exclusive|force-shared|ignore]</literal></term>
+        <listitem>
+          <para>
+            Defina a política de compartilhamento de tela.
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+
+    <note>
+      <para>
+        Para mais detalhes sobre as opções de exibição, consulte a página de manual <emphasis>qemu-doc</emphasis>.
+      </para>
+    </note>
+
+    <para>
+      Um exemplo de uso de VNC:
+    </para>
+<screen>&prompt.sudo;qemu-system-x86_64 [...] -vnc :5
+# (on the client:)
+&prompt.user;vncviewer &wsII;:5 &amp;</screen>
+
+    <figure>
+      <title>Sessão VNC do &qemu;</title>
+      <mediaobject>
+        <imageobject role="fo">
+          <imagedata fileref="qemu_sles_vnc.png" width="70%"/>
+        </imageobject>
+        <imageobject role="html">
+          <imagedata fileref="qemu_sles_vnc.png" width="70%"/>
+        </imageobject>
+      </mediaobject>
+    </figure>
+
+    <section xml:id="qemu-running-vnc-secure">
+      <title>Conexões VNC seguras</title>
+      <para>
+        A configuração padrão do servidor VNC não usa nenhuma forma de autenticação. No exemplo anterior, qualquer usuário pode se conectar e visualizar a sessão VNC do &qemu; a partir de qualquer host da rede.
+      </para>
+      <para>
+        Existem vários níveis de segurança que você pode aplicar à sua conexão cliente/servidor VNC. Você pode proteger sua conexão com uma senha, usar certificados x509, usar autenticação SASL ou até mesmo combinar vários métodos de autenticação em um comando &qemu;.
+      </para>
+      <para os="sles;sles4sap">
+        Para obter mais informações sobre como configurar certificados x509 em um &vmhost;, consulte <link os="sles" xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SLES-virtualization-libvirt/index.html#sec-libvirt-connect-remote-tls">Conexão remota TLS/SSL com certificado x509</link><link os="sles4sap" xlink:href="https://documentation.suse.com/sles-sap/&productnumber;/html/SAP-virtualization-libvirt/index.html#sec-libvirt-connect-remote-tls">Conexão remota TLS/SSL com certificado x509</link>. Para o lado do cliente, consulte <link os="sles" xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SLES-virtualization-libvirt/index.html#sec-libvirt-connect-remote-tls-client">Configuração do cliente e teste da configuração</link><link os="sles4sap" xlink:href="https://documentation.suse.com/sles-sap/&productnumber;/html/SAP-virtualization-libvirt/index.html#sec-libvirt-connect-remote-tls-client">Configuração do cliente e teste da configuração</link>.
+      </para>      
+      <para>
+        O visualizador VNC Remmina suporta mecanismos de autenticação avançados. Para este exemplo, vamos supor que os certificados x509 do servidor <filename>ca-cert.pem</filename>, <filename>server-cert.pem</filename> e <filename>server-key.pem</filename> estejam localizados no diretório <filename>/etc/pki/qemu</filename> no host. Os certificados do cliente podem ser colocados em qualquer diretório personalizado, já que o Remmina solicita o caminho deles na inicialização da conexão.
+      </para>
+      <example xml:id="ex-running-vnc-secure-pwd">
+        <title>Autenticação por senha</title>
+<screen>qemu-system-x86_64 [...] -vnc :5,password -monitor stdio</screen>
+        <para>
+          Inicia a saída gráfica de &vmguest; na tela VNC número 5, que corresponde à porta 5905. A subopção <literal>password</literal> inicializa um método de autenticação simples baseado em senha. Não há senha definida por padrão e você precisa definir uma com o comando <command>change vnc password</command> no monitor &qemu;:
+        </para>
+<screen>&qemu; 2.3.1 monitor - type 'help' for more information
+(qemu) change vnc password
+Password: ****
+</screen>
+        <para>
+          Você precisa da opção <literal>-monitor stdio</literal> aqui, porque não conseguiria gerenciar o monitor &qemu; sem redirecionar sua entrada/saída.
+        </para>
+      </example>
+      <figure>
+        <title>Caixa de diálogo de autenticação no Remmina</title>
+        <mediaobject>
+          <imageobject role="fo">
+            <imagedata fileref="qemu_vnc_pwd.png" width="70%"/>
+          </imageobject>
+          <imageobject role="html">
+            <imagedata fileref="qemu_vnc_pwd.png" width="70%"/>
+          </imageobject>
+        </mediaobject>
+      </figure>
+      <example xml:id="ex-running-vnc-secure-x509">
+        <title>autenticação por certificado x509</title>
+        <para>
+          O servidor &qemu; VNC pode usar criptografia TLS para a sessão e certificados x509 para autenticação. O servidor solicita um certificado ao cliente e o valida em relação ao certificado da CA. Use este tipo de autenticação se sua empresa fornecer uma autoridade de certificação interna.
+        </para>
+<screen>qemu-system-x86_64 [...] -vnc :5,tls,x509verify=/etc/pki/qemu</screen>
+      </example>
+      <example xml:id="ex-running-vnc-secure-pwd-x509">
+        <title>autenticação por certificado x509 e senha</title>
+        <para>
+          Você pode combinar a autenticação por senha com criptografia TLS e autenticação por certificado x509 para criar um modelo de autenticação de duas camadas para clientes. Lembre-se de definir a senha no &qemu; monitor após executar o seguinte comando:
+        </para>
+<screen>qemu-system-x86_64 [...] -vnc :5,password,tls,x509verify=/etc/pki/qemu \
+-monitor stdio</screen>
+      </example>
+      <example xml:id="ex-running-vnc-secure-sasl">
+        <title>Autenticação SASL</title>
+        <para>
+          A Camada Simples de Autenticação e Segurança (SASL) é uma estrutura para autenticação e segurança de dados em protocolos da Internet. Ele integra vários mecanismos de autenticação, como PAM, Kerberos e LDAP, entre outros. O SASL mantém seu próprio banco de dados de usuários, portanto, as contas de usuário que se conectam não precisam existir no &vmhost;.
+        </para>
+        <para>
+          Por motivos de segurança, é recomendável combinar a autenticação SASL com criptografia TLS e certificados x509:
+        </para>
+<screen>qemu-system-x86_64 [...] -vnc :5,tls,x509,sasl -monitor stdio</screen>
+      </example>
+    </section>
+  </section>
+</topic>

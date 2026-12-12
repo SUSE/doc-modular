@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="croups-io-controller"
+ role="reference" xml:lang="de-de"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+   <title>E/A-Steuerung mit cgroups</title><!-- can be changed via merge in the assembly -->
+    <!--add author's email address-->
+    <meta name="maintainer" content="shalaka.harne@suse.com" its:translate="no"/>
+    <abstract><!-- can be changed via merge in the assembly -->
+      <para>
+       Der folgende Abschnitt beschreibt, wie Ein-/Ausgabevorgänge (E/A) auf Festplatten durch die Verwendung von &systemd; zur Verwaltung des Block-E/A-Controllers des Linux-Kernels priorisiert, isoliert und gedrosselt werden können. Er definiert die obligatorischen Voraussetzungen für Dateisystem und Speicher-Scheduler, demonstriert, wie Grenzwerte sowohl für persistente Dienste als auch für transiente Scopes durchgesetzt werden, und erläutert kritische Verhaltensnuancen – wie direkte und gepufferte E/A –, die sich auf die Ressourcenverteilung im gesamten System auswirken.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sec-cgroups-prerequisites">
+    <title>Voraussetzungen</title>
+    <para>
+      Stellen Sie vor der Konfiguration der E/A-Steuerung sicher, dass Ihr System die folgenden Anforderungen erfüllt. Diese Einstellungen können im Allgemeinen nicht zur Laufzeit geändert werden.
+    </para>
+
+    <section xml:id="sec-cgroups-filesystems">
+      <title>Dateisystemunterstützung</title>
+      <para>
+        Sie müssen ein Dateisystem verwenden, das cgroup-Write-Back unterstützt, um eine genaue Write-Back-Abrechnung zu ermöglichen. Unterstützte Dateisysteme sind:
+      </para>
+      <itemizedlist>
+        <listitem><para>Btrfs (v4.3+)</para></listitem>
+        <listitem><para>Ext4 (v4.3+)</para></listitem>
+        <listitem><para>XFS (v5.3+)</para></listitem>
+      </itemizedlist>
+    </section>
+
+    <section xml:id="sec-cgroups-block-io-scheduler">
+      <title>Block-E/A-Scheduler</title>
+      <para>
+        Die proportionale E/A-Steuerung erfordert einen spezifischen Scheduler. &suse; empfiehlt den <literal>BFQ</literal>-Controller.
+      </para>
+      <para>
+        So überprüfen Sie den aktuellen Scheduler für ein Gerät (zum Beispiel <filename>sda</filename>):
+      </para>
+<screen><command>cat /sys/class/block/sda/queue/scheduler</command>
+mq-deadline kyber bfq [none]</screen>
+      <para>
+        So wechseln Sie den Scheduler zu <literal>BFQ</literal>:
+      </para>
+<screen><command>echo bfq > /sys/class/block/sda/queue/scheduler</command></screen>
+      <note>
+        <para>
+          Wenden Sie diese Einstellung auf das Festplattengerät selbst an, nicht auf eine Partition. Der optimale Weg, dieses Attribut festzulegen, ist eine gerätespezifische udev-Regel. &productnameshort; enthält <systemitem class="resource">udev</systemitem>-Regeln, die BFQ für rotierende Laufwerke automatisch aktivieren. Als Alternative zu BFQ arbeitet der io.cost-basierte E/A-Controller unabhängig vom E/A-Scheduler. Dieser proportionale Steuermechanismus erfordert jedoch eine manuelle Abstimmung seiner kostenbasierten Modellparameter.
+        </para>
+      </note>
+    </section>
+  </section>
+
+  <section xml:id="sec-cgroups-configure-control-quantities">
+    <title>Konfiguration von Steuergrößen</title>
+    <para>
+      Wenden Sie E/A-Grenzwerte dauerhaft auf Dienste an, indem Sie <command>systemctl</command> verwenden:
+    </para>
+<screen><command>sudo systemctl set-property fast.service IOWeight=400</command>
+<command>sudo systemctl set-property slow.service IOWeight=50</command>
+<command>sudo systemctl set-property throttled.service IOReadBandwidthMax="/dev/sda 1M"</command></screen>
+    <para>
+      Alternativ verwenden Sie <command>systemd-run</command>, um Grenzwerte auf transiente Scopes anzuwenden:
+    </para>
+<screen><command>sudo systemd-run --scope -p IOWeight=400 high_prioritized_command</command></screen>
+  </section>
+
+  <section xml:id="sec-cgroups-control-behavior">
+    <title>E/A-Steuerungsverhalten und Erwartungen</title>
+    <para>
+        Die folgenden Listenelemente beschreiben das E/A-Steuerungsverhalten und was Sie unter verschiedenen Bedingungen erwarten sollten.
+      </para>
+    <itemizedlist>
+        <listitem>
+          <para>
+            Die E/A-Steuerung funktioniert am besten für direkte E/A-Operationen (unter Umgehung des Page-Cache). Wenn die tatsächliche E/A vom Aufrufer entkoppelt ist (typischerweise bei Write-Back über den Page-Cache), kann sich dies unterschiedlich auswirken. Zum Beispiel verzögerte E/A-Steuerung oder sogar gar keine beobachtete E/A-Steuerung (denken Sie an kurze Lastspitzen oder konkurrierende Workloads, die zufällig nie <quote>aufeinandertreffen,</quote> also nicht gleichzeitig E/A-Anfragen stellen und die Bandbreite auslasten). Aus diesen Gründen folgt das resultierende Verhältnis des E/A-Durchsatzes nicht strikt dem Verhältnis der konfigurierten Gewichtungen.
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            systemd führt eine Skalierung der konfigurierten Gewichtungen durch (um sich an einen engeren BFQ-Gewichtungsbereich anzupassen), daher unterscheiden sich auch die resultierenden Durchsatzverhältnisse.
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            Die Write-Back-Aktivität hängt neben den globalen sysctl-Knobs (<filename>vm.dirty_background_ratio</filename> und <filename>vm.dirty_ratio</filename>) von der Menge der Dirty-Pages ab. Speichergrenzwerte einzelner Cgroups kommen ins Spiel, wenn die Dirty-Limits auf Cgroups verteilt werden, was wiederum die E/A-Intensität betroffener Cgroups beeinflussen kann.
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            Nicht alle Speichermedien sind gleich. Die E/A-Steuerung erfolgt auf der Schicht des E/A-Schedulers, was Auswirkungen auf Setups mit darauf gestapelten Geräten hat, die selbst kein Scheduling durchführen. Denken Sie an logische Volumes des Device-Mappers, die sich über mehrere physische Geräte erstrecken, MD-RAID oder sogar Btrfs-RAID. Die E/A-Steuerung bei solchen Setups kann eine Herausforderung darstellen.
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            Es gibt keine separate Einstellung für die proportionale E/A-Steuerung von Lese- und Schreibvorgängen.
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            Die proportionale E/A-Steuerung ist nur eine der Richtlinien, die miteinander interagieren können (aber ein verantwortungsvolles Ressourcendesign vermeidet dies möglicherweise).
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            Die E/A-Gerätebandbreite ist nicht die einzige gemeinsam genutzte Ressource auf dem E/A-Pfad. Globale Dateisystemstrukturen sind beteiligt, was relevant ist, wenn die E/A-Steuerung eine bestimmte Bandbreite garantieren soll; dies tut sie nicht, und es kann sogar zu einer Prioritätsumkehr führen (priorisierte Cgroup wartet auf eine Transaktion einer langsameren Cgroup).
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            Bisher haben wir nur explizite E/A von Dateisystemdaten diskutiert, aber auch Swap-in und Swap-out können gesteuert werden. Wenn ein solcher Bedarf entsteht, deutet dies allerdings auf unzureichend dimensionierten Speicher (oder unpassende Speichergrenzwerte) hin.
+          </para>
+        </listitem>
+      </itemizedlist>
+  </section>
+
+  <section xml:id="sec-cgroups-user-sessions">
+    <title>Ressourcensteuerung in Benutzersitzungen</title>
+    <para>
+      &productnameshort; wird mit einer Standard-&systemd;-Konfiguration ausgeliefert, die aus Leistungsgründen keine Controller delegiert. Um die Ressourcensteuerung innerhalb einer Benutzersitzung zu aktivieren, erstellen Sie eine Drop-in-Datei unter <filename>/etc/systemd/system/user@.service.d/60-delegate.conf</filename>:
+    </para>
+<screen>[Service]
+Delegate=pids memory</screen>
+    <para>
+      Benachrichtigen Sie nach dem Ändern der Konfiguration die Instanzen:
+    </para>
+<screen><command>sudo systemctl daemon-reload</command>
+<command>systemctl --user daemon-reexec</command></screen>
+<para>
+        Alternativ kann sich der betroffene Benutzer ab- und wieder anmelden, anstatt die zweite Zeile anzuwenden, um seine Benutzerinstanz neu zu starten.
+      </para>
+  </section>
+</topic>

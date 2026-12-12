@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/tuning_kexec.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="kdump-troubleshoot"
+ role="task" xml:lang="de-de"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Fehlersuche &kdump;</title>
+    <meta name="maintainer" content="ssarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        &kdump; schlägt normalerweise an einem von drei Punkten fehl: Die Speicherreservierung für den Crash-Kernel ist zu klein, der Capture-Kernel startet nicht oder der Dump wird nicht gespeichert. Verwenden Sie die unten stehenden Prüfungen, um einzugrenzen, welche Phase fehlschlägt.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="kdump-troubleshoot-insufficient-memory">
+    <title>Der reservierte Crash-Kernel-Speicher ist unzureichend</title>
+    <para>
+      Wenn ein Absturz Fehlermeldungen über zu wenig Speicher oder den Aufruf des Out-of-Memory-Killers (OOM-Killers) innerhalb des Capture-Kernels erzeugt, ist der reservierte Crash-Kernel-Speicher für dieses System zu klein. Die Reservierung kann selbst nach Befolgung von <xref linkend="kdump-crashkernel-memory-sizing"/> zu klein sein, da die richtige Menge von der tatsächlichen Arbeitslast abhängt, die zum Zeitpunkt des Absturzes ausgeführt wurde.
+    </para>
+    <procedure>
+      <step>
+        <para>
+          Überprüfen Sie die aktuell reservierte Menge über die Kernel-Befehlszeile:
+        </para>
+        <screen>&prompt.user; cat /proc/cmdline</screen>
+        <para>
+          Addieren Sie jeden angezeigten <literal>crashkernel=</literal>-Wert (einen einfachen Wert oder separate <literal>,low</literal>/<literal>,high</literal>-Werte), um die aktuelle Gesamtreservierung in MiB zu erhalten.
+        </para>
+      </step>
+      <step>
+        <para>
+          Bearbeiten Sie <filename>/etc/sysconfig/kdump</filename> und erhöhen Sie <literal>KDUMP_CRASHKERNEL</literal> auf etwa das Doppelte der aktuellen Gesamtsumme:
+        </para>
+        <screen>KDUMP_CRASHKERNEL="crashkernel=<replaceable>DOUBLED_SIZE</replaceable>M"</screen>
+      </step>
+      <step>
+        <para>
+          Starten Sie das System neu, um die neue Reservierung anzuwenden, und versuchen Sie dann erneut, den Absturz zu reproduzieren. Weitere Informationen hierzu finden Sie im <xref linkend="kdump-verify-capture"/>.
+        </para>
+        <screen>&prompt.sudo; reboot</screen>
+      </step>
+      <step>
+        <para>
+          Wiederholen Sie dies mit kleineren Erhöhungen, bis der Dump zuverlässig erstellt wird. Wenn Sie sich einen Wert zwischen der letzten nicht funktionierenden und der letzten funktionierenden Größe notieren, finden Sie schneller einen sinnvollen Endwert, als wenn Sie den Wert wiederholt verdoppeln.
+        </para>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="kdump-troubleshoot-other-issues">
+    <title>Weitere häufige Probleme</title>
+    <variablelist>
+      <varlistentry>
+        <term>Der Bildschirm bleibt während des Bootvorgangs des Capture-Kernels ohne Anzeige</term>
+        <listitem>
+          <para>
+            Konfigurieren Sie eine serielle Konsole, damit die Boot-Meldungen des Capture-Kernels an einem Ort erfasst werden, an dem Sie sie lesen können. Eine leere lokale Konsole liefert Ihnen keine Informationen, mit denen Sie debuggen können. Sobald Sie eine Ausgabe haben, erhöhen Sie die Protokollierung, indem Sie <literal>KDUMP_VERBOSE="11"</literal> in <filename>/etc/sysconfig/kdump</filename> festlegen. Der Wert 11 entfernt die Option <literal>quiet</literal> aus der Befehlszeile des Capture-Kernels. Er aktiviert außerdem die Debug-Ausgabe für <command>makedumpfile</command> und für das Skript <command>kdump-save</command>, das den Dump speichert.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><command>makedumpfile</command> oder Netzwerkkonfigurationsfehler während der Erfassung</term>
+        <listitem>
+          <para>
+            Setzen Sie <literal>KDUMP_CONTINUE_ON_ERROR="false"</literal> oder <literal>KDUMP_IMMEDIATE_REBOOT="false"</literal>. Anstatt automatisch neu zu starten, gelangen Sie bei einem Fehler oder nach Abschluss von <command>makedumpfile</command> in eine interaktive Shell innerhalb der Erfassungsumgebung, sodass Sie das Problem direkt untersuchen können.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Dracut-Fehler während des Starts des Capture-Kernels</term>
+        <listitem>
+          <para>
+            Fügen Sie die eigenen Debugging-Optionen von Dracut zu <literal>KDUMP_COMMANDLINE_APPEND</literal> in <filename>/etc/sysconfig/kdump</filename> hinzu; zum Beispiel <literal>KDUMP_COMMANDLINE_APPEND="rd.debug"</literal>.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Das <literal>initramfs</literal> für die Erfassung wird nicht korrekt erstellt</term>
+        <listitem>
+          <para>
+            Generieren Sie es mit aktiviertem Debugging neu, um zu sehen, wo es fehlschlägt:
+          </para>
+          <screen>&prompt.sudo; mkdumprd -f -d</screen>
+          <para>
+            Um den Inhalt des generierten Abbilds direkt zu untersuchen:
+          </para>
+          <screen>&prompt.sudo; lsinitrd --unpack /var/lib/kdump/initrd</screen>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+</topic>

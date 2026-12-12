@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="systemd-timer-troubleshoot"
+       role="task" xml:lang="ja-jp"
+       xmlns="http://docbook.org/ns/docbook" version="5.2"
+       xmlns:its="http://www.w3.org/2005/11/its"
+       xmlns:xi="http://www.w3.org/2001/XInclude"
+       xmlns:xlink="http://www.w3.org/1999/xlink"
+       xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title> &systemd;タイマー：トラブルシューティングとFAQ</title>
+    <meta name="maintainer" content="fs@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        失敗した&systemd;のタイマをデバッグしてトラブルシューティングする方法について説明します。&systemd;のタイマに関するFAQ (よくある質問と答え)の回答を参照してください。
+      </para>
+    </abstract>
+  </info>
+  <section>
+    <title>エラーの回避</title>
+    <para>
+      &systemd;のタイマでエラーを回避するには次のベストプラクティスに従います。
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          <literal>ExecStart</literal>を使用してサービスで指定した実行可能ファイルを正しく実行できることを確認します。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <command>systemd-analyze
+          verify <replaceable>FILE</replaceable></command>を実行して、サービスファイルとタイマファイルの構文を確認します。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <command>systemd-analyze calendar
+          <replaceable>CALENDER_ENTRY</replaceable></command>を実行して、カレンダのエントリの実行時間を確認します。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section>
+    <title>イベントがトリガされない</title>
+    <para>
+      &systemd;では、重大ではないエラーがあるタイマを有効にすると、それらのエラーが暗黙的に無視されます。例:
+    </para>
+    <example>
+      <title>致命的ではないエラーがある&systemd;タイマファイルの抜粋</title>
+<screen>[Timer]
+OnBootSec=5min
+OnClendar=Mon..Fri 10:00
+Unit=helloworld.service
+</screen>
+      <para>
+        3行目に、<literal>OnCalendar</literal>ではなく<literal>OnClendar</literal>を使用している構文エラーがあります。<literal>[Timer]</literal>セクションに2番目のタイマエントリ(OnBoot)があるので、このエラーは重大ではなく、暗黙的に無視されます。その結果、月曜日から金曜日までのトリガが実行されません。このエラーを検出するには<command>systemd-analyze verify</command>コマンドを使用する以外にありません。
+      </para>
+<screen>&prompt.root; systemd-analyze verify /etc/systemd/system/helloworld.timer
+/etc/systemd/system/helloworld.timer:7: Unknown key name 'OnClendar' in section 'Timer', ignoring.</screen>
+    </example>
+  </section>
+  <section>
+    <title>システムジャーナルのエラー確認</title>
+    <para>
+      &systemd;のすべてのサービスと同様に、タイマによってトリガされたイベントとアクションはシステムジャーナルに記録されます。トリガが想定どおりに動作しない場合は、<command>journalctl</command>を使用してログメッセージを確認します。ジャーナルをフィルタ処理して目的の情報を抽出するには、<option>-u</option>スイッチを使用して&systemd;のタイマとサービスファイルを指定します。このオプションを使用して、タイマ<emphasis>と</emphasis>それに対応するサービスファイルのログエントリを表示します。
+    </para>
+<screen>sudo journalctl -u  helloworld.timer -u helloworld.service</screen>
+    <para>
+      短縮形で十分な場合は次のとおりです。
+    </para>
+<screen>sudo journalctl -u  helloworld.*</screen>
+    <para>
+      <command>journalctl</command>は、多数のオプションとフィルタをサポートしているツールです。詳細については、<command>man 1 journalctl</command>を参照してください。次のオプションはタイマのトラブルシューティングで効果的です。
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          <option>-b</option>:現在のブートのエントリのみを表示します。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <option>-S today</option>:今日からのエントリのみを表示します。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <option>-x</option>:ログエントリの隣にヘルプテキストを表示します。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <option>-f</option>:最新のエントリを先頭として、新しいエントリが追加されるたびにログを継続的に出力します。短い間隔で発生するトリガの確認で有用です。<keycombo><keycap function="control"/><keycap>C</keycap></keycombo>を押すと終了します。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section>
+    <title>&systemd;のタイマ: 実行されなかったトリガの再実行</title>
+    <para>
+      &systemd;のタイマに想定したトリガ時刻にタイマが非アクティブであったかシステムがオフ状態であった場合、タイマを再度有効にすると、イベントに対して実行されなかったトリガを必要に応じて実行できます。この機能を有効にするには、次のように<literal>[Timer]</literal>セクションに設定オプション<literal>Persistent=true</literal>を追加します。
+    </para>
+    <screen>[Timer]
+OnCalendar=Mon..Fri 10:00
+Persistent=true
+Unit=helloworld.service</screen>
+  </section>
+  <section>
+    <title>cronから&systemd;のタイマへ移行する方法</title>
+    <para>
+      すべてのcronジョブを&systemd;のタイマへ移行できます。ここでは、cronジョブを移行するための一般的な手順を示します。
+    </para>
+    <procedure>
+      <step>
+        <para>
+          スクリプトを実行するサービスファイルを作成します。詳細については<xref linkend="systemd-timer-example-service"/>を参照してください。
+        </para>
+      </step>
+      <step>
+        <para>
+          サービスファイルを実行するタイマファイルを作成します。一般的な手順については、<xref linkend="systemd-timer-example-timer"/>を参照してください。
+        </para>
+        <substeps>
+          <step>
+            <para>
+              カレンダのエントリを変換します。cronと&systemd;とでは時間の指定方法が異なります。次のパターンを変換テンプレートとして使用します。
+            </para>
+<screen>Cron:               Minute Hour Day Month DayOfWeek
+systemd: OnCalendar=DayOfWeek Year-Month-Day Hour:Minute:Second</screen>
+            <para>
+              変換したカレンダエントリをテストするには<xref linkend="systemd-timer-test"/>の手順に従います。
+            </para>
+          </step>
+          <step>
+            <para>
+              次のようにcronのニックネーム(<literal>@<replaceable>NICK</replaceable></literal>)を変換します。
+            </para>
+<screen>Cron     : &systemd; timer
+-------- : ----------------------------
+@reboot  : OnBootSec=1s
+@yearly  : OnCalendar=*-01-01 00:00:00
+@annually: OnCalendar=*-01-01 00:00:00
+@monthly : OnCalendar=*-*-01 00:00:00
+@weekly  : OnCalendar=Sun *-*-* 00:00:00
+@daily   : OnCalendar=*-*-* 00:00:00
+@hourly  : OnCalendar=*-*-* *:00:00</screen>
+          </step>
+          <step>
+            <para>
+              変数の割り当てを変換します。&systemd;での変数の割り当ては<literal>[Service]</literal>セクションに記述する必要があります。<envar>MAILTO</envar>は、この方法では変換できません&mdash;その変換方法については次のステップを参照してください。
+            </para>
+<screen>cron: <replaceable>VARIABLE</replaceable>=<replaceable>VALUE</replaceable>
+systemd: Environment="<replaceable>VARIABLE</replaceable>=<replaceable>VALUE</replaceable>"</screen>
+          </step>
+          <step>
+            <para>
+              <xref linkend="systemd-mailto"/>の手順に従って、cronのMAILTO機能を置き換える電子メール通知を設定します。
+            </para>
+          </step>
+        </substeps>
+      </step>
+    </procedure>
+    <example>
+      <title>cronから&systemd;のタイマへの移行</title>
+      <para>
+        次のcrontabエントリでは、ブートの5分後と、毎週月曜日から金曜日の午前10時にスクリプト<literal>helloworld.sh</literal>を呼び出します。
+      </para>
+<screen>@reboot sleep 300 &amp;&amp; /usr/local/bin/helloworld.sh
+0 10 * * * 1-5 /usr/local/bin/helloworld.sh</screen>
+      <para>
+        このスクリプトを呼び出す&systemd;のサービスファイル(<filename>helloworld.service</filename>)は次のようになります。
+      </para>
+<screen>[Unit]
+Description="Hello World script"
+[Service]
+ExecStart=/usr/local/bin/helloworld.sh</screen>
+      <para>
+        タイマファイル(<filename>helloworld.timer</filename>)は次のようになります。
+      </para>
+<screen>[Unit]
+Description="Run helloworld.service 5min after boot and at 10am every Mon-Fri"
+[Timer]
+OnBootSec=5min
+OnCalendar=Mon..Fri *-*-* 10:00:00
+Unit=helloworld.service
+[Install]
+WantedBy=multi-user.target</screen>
+    </example>
+  </section>
+</topic>

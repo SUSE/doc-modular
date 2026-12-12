@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="minimal-vm-combustion"
+role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>使用 &combustion; 进行自动化设置</title>
+    <meta name="maintainer" content="eliska.romanova@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        了解如何使用自动化 &combustion; 部署来配置 &minimalvm; 映像。
+      </para>
+    </abstract>
+  </info>
+  <para>
+    &sleminvm; 附带 &combustion; 配置工具，该工具会在首次启动时根据您提供的脚本配置系统。当您需要部署具有相同初始配置的多个虚拟机时，此功能特别有用。当 &combustion; 成功运行时，&jeosfirstboot; 不会启动。由于 &minimalvm; 不会配置默认的 &rootuser; 密码，因此脚本必须包含一种登录方法，即 &rootuser; 密码或用于远程访问的 SSH 公钥。
+  </para>
+  <procedure>
+    <step>
+      <para>
+        创建一个名为 <filename>script</filename> 的配置文件。
+      </para>
+      <para>
+        有关如何创建脚本的更多信息，请参阅 <link xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SLES-deployment-raw-images-VM/index.html#deployment-configuring-with-combustion"></link>。
+      </para>
+    </step>
+    <step>
+      <para>
+        向脚本添加至少一种登录方法：
+      </para>
+      <itemizedlist>
+        <listitem>
+          <para>
+            要使用密码登录，请生成所需 &rootuser; 密码的哈希值：
+          </para>
+<screen>&prompt.user;openssl passwd -6</screen>
+          <para>
+            将以下行添加到脚本中，并将 <replaceable>HASH</replaceable> 替换为您刚刚生成的值：
+          </para>
+<screen>echo 'root:<replaceable>HASH</replaceable>' | chpasswd -e</screen>
+        </listitem>
+        <listitem>
+          <para>
+            要设置 SSH 密钥身份验证，请将以下行添加到脚本中：
+          </para>
+<screen>mkdir -pm 700 /root/.ssh
+echo '<replaceable>SSH_PUBLIC_KEY</replaceable>' >> /root/.ssh/authorized_keys</screen>
+        </listitem>
+      </itemizedlist>
+    </step>
+    <step>
+      <para>
+        让脚本可执行：
+      </para>
+<screen>&prompt.user;chmod +x script</screen>
+    </step>
+    <step>
+      <para>
+        将脚本传递给虚拟机。使用与您的平台相匹配的方法。
+      </para>
+      <variablelist>
+        <varlistentry>
+          <term>&kvm; 平台</term>
+          <listitem>
+            <para>
+              直接使用 <literal>fw_cfg</literal> 传递脚本文件。
+            </para>
+            <para>
+              &qemu;：
+            </para>
+<screen>&prompt.user;qemu-system-<replaceable>ARCH</replaceable> \
+    -enable-kvm \
+    -cpu host \
+    -m 1G \
+    -smp 1 \
+    -drive if=virtio,format=qcow2,file=<replaceable>IMAGE</replaceable>.qcow2 \
+    -nographic \
+    -netdev user,id=net0,hostfwd=tcp::2222-:22 \
+    -device virtio-net,netdev=net0 \
+    -fw_cfg name=opt/org.opensuse.combustion/script,file=script</screen>
+            <para>
+              <command>virt-install</command>：
+            </para>
+<screen>&prompt.user;virt-install \
+    --name <replaceable>VM_NAME</replaceable> \
+    --memory 1024 \
+    --vcpus 1 \
+    --import \
+    --disk <replaceable>IMAGE</replaceable>.qcow2,bus=virtio \
+    --osinfo detect=on,require=off \
+    --sysinfo type=fwcfg,entry0.name="opt/org.opensuse.combustion/script",entry0.file="<replaceable>ABSOLUTE_PATH_TO_SCRIPT</replaceable>"
+            </screen>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>&hyperv;、&vmware; 和其他平台</term>
+          <listitem>
+            <para>
+              在具有文件系统标签 <literal>combustion</literal> 的存储设备上提供脚本，并将脚本保存在 <literal>combustion/script</literal> 处。
+            </para>
+            <para>
+              要将此类设备构建为 ISO 映像：
+            </para>
+<screen>&prompt.user;mkdir -p iso_root/combustion
+&prompt.user;mv script iso_root/combustion/
+&prompt.user;mkisofs -output combustion.iso -volid combustion -rational-rock iso_root</screen>
+            <para>
+              使用您下载的 &minimalvm; 映像作为主虚拟硬盘创建虚拟机。在首次启动虚拟机之前，将 <filename>combustion.iso</filename> 作为虚拟光盘驱动器挂载。
+            </para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+    </step>
+  </procedure>
+  <para>
+    默认情况下，&combustion; 在运行时不会产生任何输出。它已成功运行的迹象是 &jeosfirstboot; 没有启动，并且您可以使用在脚本中配置的方法以 &rootuser; 身份登录。
+  </para>
+</topic>

@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_storage_protection.xml -->
+
+<topic xml:id="ha-sbd-setting-up-watchdog"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>设置 &sbd; 看门狗</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <xi:include href="../snippets/ha-watchdog.xml"/>
+    </abstract>
+  </info>
+
+  <para>
+    特定于硬件的看门狗驱动程序以内核模块的形式提供。然而，有时会自动加载错误的看门狗模块。使用此过程确保加载了正确的模块。
+  </para>
+  <important>
+        <title><systemitem>softdog</systemitem> 限制</title>
+        <para>
+          如果没有可用的硬件看门狗，&crmsh; 会在配置 &sbd; 时自动配置软件看门狗（<systemitem>softdog</systemitem>）。此看门狗可用于测试目的，但<emphasis>不</emphasis>建议用于生产环境。
+        </para>
+        <para>
+          <systemitem>softdog</systemitem> 驱动程序假定至少有一个处理器仍在运行，因此如果所有处理器都卡住，<systemitem>softdog</systemitem> 将无法重启系统。即使所有处理器都卡住，硬件看门狗也能工作。
+        </para>
+      </important>
+  <para>
+    在集群中的<emphasis>所有</emphasis>节点上执行此过程：
+  </para>
+  <procedure>
+    <step>
+      <para>
+        检查内核中是否已加载任何看门狗模块：
+      </para>
+<screen>&prompt.user;<command>lsmod | egrep "(wdt|dog)"</command></screen>
+      <para>
+        如果已加载正确的看门狗模块，您可以跳至 <xref linkend="sbd-watchdog-device-verify"/>。
+      </para>
+    </step>
+    <step>
+      <para>
+        如果加载了错误的看门狗模块，您可以使用以下命令将其卸载：
+      </para>
+<screen>&prompt.user;<command>sudo rmmod <replaceable>WRONG_MODULE</replaceable></command></screen>
+    </step>
+    <step>
+      <para>
+        列出已随内核版本安装的驱动程序：
+      </para>
+<screen>&prompt.user;<command>rpm -ql kernel-<replaceable>VERSION</replaceable> | grep watchdog</command></screen>
+      <para>
+        如需帮助查找适合您硬件的正确驱动程序，请参阅 <xref linkend="ha-watchdog-drivers"/>。但是，这不是一个完整的列表，对于您的特定系统可能不准确。如果可能，请检查系统的硬件配置，或向您的硬件或系统供应商咨询有关系统特定看门狗配置的详细信息。
+      </para>
+    </step>
+    <step>
+      <para>
+        启用与您的硬件匹配的看门狗模块：
+      </para>
+<screen>&prompt.user;<command>sudo bash -c "echo <replaceable>WATCHDOG_MODULE</replaceable> > /etc/modules-load.d/watchdog.conf"</command></screen>
+      <tip role="compact">
+        <para>
+          如果您以 &rootuser; 用户身份运行此命令，则可以省略 <command>bash -c</command> 和引号（""）：
+        </para>
+<screen>&prompt.root;<command>echo <replaceable>WATCHDOG_MODULE</replaceable> > /etc/modules-load.d/watchdog.conf</command></screen>
+      </tip>
+    </step>
+    <step>
+      <para>
+        重新加载内核模块：
+      </para>
+<screen>&prompt.user;<command>sudo systemctl restart systemd-modules-load</command></screen>
+    </step>
+    <step>
+      <para>
+        检查是否已正确加载看门狗模块：
+      </para>
+<screen>&prompt.user;<command>lsmod | egrep "(wdt|dog)"</command></screen>
+    </step>
+    <step xml:id="sbd-watchdog-device-verify">
+      <para>
+        验证至少有一个看门狗设备可用：
+      </para>
+<screen>&prompt.user;<command>sudo sbd query-watchdog</command></screen>
+      <para>
+        如果没有可用的看门狗设备，您可能需要使用其他驱动程序。
+      </para>
+    </step>
+    <step>
+      <para>
+        验证看门狗设备是否正常工作：
+      </para>
+<screen>&prompt.user;<command>sudo sbd -w /dev/<replaceable>WATCHDOG_DEVICE</replaceable> test-watchdog</command></screen>
+      <para>
+        如果测试成功，节点将重新启动。
+      </para>
+    </step>
+   </procedure>
+
+  <important>
+    <title>访问看门狗计时器</title>
+    <para>
+      &sbd; 必须是唯一访问看门狗计时器的软件。有些硬件供应商交付的系统管理软件（例如 HP ASR 守护程序）会使用看门狗来进行系统重置。如果是这种情况，请禁用该附加软件。
+    </para>
+  </important>
+  <table xml:id="ha-watchdog-drivers" pgwide="1">
+    <title>常用看门狗驱动程序</title>
+    <tgroup cols="2">
+    <thead>
+      <row>
+        <entry>硬件</entry><entry>驱动程序</entry>
+      </row>
+    </thead>
+    <tbody>
+      <row>
+        <entry>&hpe;</entry><entry><systemitem>hpwdt</systemitem></entry>
+      </row>
+      <row>
+        <entry>Dell、Lenovo (Intel TCO)</entry><entry><systemitem>iTCO_wdt</systemitem></entry>
+      </row>
+      <row>
+        <entry>Fujitsu</entry><entry><systemitem>ipmi_watchdog</systemitem></entry>
+      </row>
+      <row>
+        <entry>&ibm; Power 上的 LPAR</entry><entry><systemitem>pseries-wdt</systemitem></entry>
+      </row>
+      <row>
+        <entry>&ibm; z/VM 上的 VM</entry><entry><systemitem>vmwatchdog</systemitem></entry>
+      </row>
+      <row>
+        <entry>&vmware; vSphere 上的 VM</entry><entry><systemitem>wdat_wdt</systemitem></entry>
+      </row>
+    </tbody>
+    </tgroup>
+  </table>
+</topic>

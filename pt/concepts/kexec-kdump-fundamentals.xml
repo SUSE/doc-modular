@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/tuning_kexec.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="kexec-kdump-fundamentals"
+ role="concept" xml:lang="pt-br"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>O que é &kdump; e como ele usa &kexec;?</title>
+    <meta name="maintainer" content="ssarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        &kdump; é um mecanismo de despejo de memória usado para capturar uma imagem da memória do sistema no momento em que um kernel entra em pânico ou trava, permitindo que os administradores realizem a depuração após uma falha. Ele não salva o despejo do próprio kernel que travou. Em vez disso, ele inicia um segundo kernel via &kexec; e captura o despejo a partir de lá.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="kexec-kdump-fundamentals-dual-kernel">
+    <title>O modelo de kernel duplo</title>
+    <para>
+      Para salvar a memória de um kernel que travou, &kdump; depende de dois kernels:
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          <emphasis role="bold">O kernel de produção</emphasis> é o kernel que normalmente executa seu sistema e suas cargas de trabalho.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">O kernel de captura</emphasis> (também chamado de kernel de falha ou kernel &kdump;) é uma segunda imagem de kernel mínima com seu próprio <filename>initramfs</filename>. Ele é executado em uma área de memória reservada para ele. &kdump; cria o <filename>initramfs</filename> para que ele contenha os drivers e ferramentas, como <command>makedumpfile</command>, necessários para salvar o despejo.
+        </para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      Quando o kernel de produção entra em pânico, não se pode mais confiar nele para gravar suas próprias informações de falha no disco: Suas estruturas de dados podem estar corrompidas, e uma reinicialização normal sobrescreveria a memória que você está tentando inspecionar. Como o kernel de captura é executado a partir de sua própria região de memória reservada, o conteúdo da memória do kernel de produção permanece intacto e legível enquanto o kernel de captura está em execução.
+    </para>
+  </section>
+  <section xml:id="kexec-kdump-fundamentals-relation">
+    <title>Como &kdump; usa &kexec;</title>
+    <para>
+      &kexec; é o mecanismo que inicia o kernel de captura: uma chamada de sistema e o comando <command>kexec</command>, que carregam um kernel na memória e o iniciam diretamente, sem passar pelo firmware (BIOS/UEFI) e pelo carregador de boot. &kdump; é o serviço criado em torno desse mecanismo. Ele reserva a memória para o kernel de captura, cria seu <filename>initramfs</filename> e define como e onde o despejo é salvo.
+    </para>
+    <para>
+      Quando o sistema inicializa e posteriormente trava, o seguinte acontece:
+    </para>
+    <orderedlist>
+      <listitem>
+        <para>
+          Na inicialização, o kernel reserva uma área de memória para o kernel de captura. O tamanho vem da opção <literal>crashkernel=</literal> na linha de comando do kernel.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <literal>kdump.service</literal> carrega o kernel de captura e seu <filename>initramfs</filename> na área reservada com <command>kexec -p</command>. O kernel de captura permanece ocioso.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Quando o kernel de produção entra em pânico, ele usa o &kexec; para iniciar o kernel de captura. O firmware e o carregador de boot não são executados, portanto, a memória do kernel que travou permanece intacta.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          O kernel de captura salva essa memória em um arquivo <filename>vmcore</filename>, juntamente com o log do kernel, e reinicia o sistema.
+        </para>
+      </listitem>
+    </orderedlist>
+    <para>
+      Habilitar o &kdump; não altera as reinicializações normais. O &kdump; carrega o kernel de captura apenas em caso de falha, portanto, uma reinicialização normal ainda passa pelo firmware e pelo carregador de boot. Você também pode usar o &kexec; por conta própria para reiniciar mais rapidamente, conforme descrito no artigo separado <quote>Usando Kexec para reinicializações mais rápidas</quote>.
+    </para>
+  </section>
+  <section xml:id="kexec-kdump-fundamentals-services">
+    <title>Os serviços e o arquivo de configuração do &kdump;</title>
+    <para>
+      O &kdump; é executado como quatro serviços do systemd. Habilitar o <literal>kdump.service</literal> também habilita os outros três. Os serviços leem suas configurações de <filename>/etc/sysconfig/kdump</filename>, onde comentários descrevem cada opção. Para as opções usadas com frequência e como aplicar alterações, consulte <xref linkend="kdump-sysconfig-options"/>.
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term><literal>kdump-early.service</literal></term>
+        <listitem>
+          <para>
+            Carrega o kernel de captura precocemente durante a inicialização, antes que o <literal>kdump.service</literal> seja executado.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>kdump.service</literal></term>
+        <listitem>
+          <para>
+            Reconstrói o <filename>initramfs</filename> de captura, se necessário, e carrega o kernel de captura na memória reservada. O serviço falha se nenhuma memória estiver reservada.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>kdump-commandline.service</literal></term>
+        <listitem>
+          <para>
+            Executa após o <literal>kdump.service</literal> e verifica se a linha de comando do kernel contém os valores <literal>crashkernel=</literal> esperados. Se eles estiverem ausentes ou diferentes, ele atualiza a configuração do carregador de boot, a menos que <literal>KDUMP_UPDATE_BOOTLOADER</literal> esteja definido como <literal>false</literal>.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>kdump-notify.service</literal></term>
+        <listitem>
+          <para>
+            Envia uma notificação por e-mail sobre novos despejos de memória na inicialização, usando o <command>mailx</command>. Ele só faz isso se <literal>KDUMP_NOTIFICATION_TO</literal> contiver um endereço de e-mail e os despejos forem salvos localmente.
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+  <section xml:id="kexec-kdump-fundamentals-vmcore">
+    <title>Quais dados contém um arquivo <filename>vmcore</filename> gerado pela captura?</title>
+    <para>
+      Assim que o kernel de captura estiver em execução, ele grava o conteúdo da memória do kernel de produção em um arquivo chamado <filename>vmcore</filename>, juntamente com uma cópia do log do buffer circular do kernel (<filename>dmesg</filename>) do momento da falha. Dependendo do nível de despejo definido em <literal>KDUMP_DUMPLEVEL</literal>, um arquivo <filename>vmcore</filename> pode conter:
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          <emphasis role="bold">Estado do kernel:</emphasis> estruturas de dados do kernel ativas, variáveis globais e a pilha de chamadas que estava sendo executada no momento da falha
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">Informações do processo:</emphasis> a lista de processos que estavam em execução, juntamente com suas pilhas e registros individuais
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">Páginas de memória:</emphasis> os dados reais mantidos na RAM pelo kernel e pelos aplicativos do espaço do usuário
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">VMCOREINFO:</emphasis> uma seção que registra como a memória do kernel estava organizada, como a versão do kernel, o tamanho da página e os endereços dos símbolos do kernel, para que as ferramentas de análise possam interpretar a memória bruta
+        </para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      Você analisa este arquivo após o sistema ter reiniciado, usando ferramentas como <command>crash</command> ou GDB. Consulte <xref linkend="kdump-analyze-vmcore"/> para obter os detalhes.
+    </para>
+  </section>
+</topic>

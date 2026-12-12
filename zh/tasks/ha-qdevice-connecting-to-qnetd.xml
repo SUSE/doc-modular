@@ -1,0 +1,212 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_qdevice-qnetd.xml -->
+
+<topic xml:id="ha-qdevice-connecting-to-qnetd"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>将 &qdevice; 连接到 &qnet; 服务器</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <xi:include href="../snippets/ha-qdevice.xml"/>
+      <para>
+        此过程说明了如何在集群已安装并运行后配置 &qdevice;，而不是在初始集群设置期间进行配置。
+      </para>
+    </abstract>
+  </info>
+
+  <xi:include href="../snippets/ha-cluster-restart-warning.xml"/>
+  <xi:include href="../snippets/ha-dlm-warning.xml"/>
+
+  <itemizedlist>
+    <title>先决条件</title>
+    <listitem>
+      <para>
+        现有的 &ha; 集群已在运行。
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        所有节点上都已安装最新的 <package>corosync-qdevice</package> 软件包。
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        &qnet; 服务器上已安装最新的 <package>corosync-qnetd</package> 软件包。
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        <emphasis>要以 <command>sudo</command> 用户身份连接到 &qnet; 服务器：</emphasis>该用户必须具有无口令 <command>sudo</command> 权限。
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        <emphasis>要以 &rootuser; 用户身份连接到 &qnet; 服务器：</emphasis>必须在节点与 &qnet; 服务器之间配置无口令 SSH 身份验证。
+      </para>
+    </listitem>
+  </itemizedlist>
+  <para>
+    仅在一个集群节点上执行此过程：
+  </para>
+  <procedure>
+    <step>
+      <para>
+        以 &rootuser; 用户或具有 <command>sudo</command> 权限的用户身份登录。
+      </para>
+    </step>
+    <step>
+      <para>
+        检查是否有任何资源正在运行：
+      </para>
+<screen>&prompt.user;<command>sudo crm status</command></screen>
+    </step>
+    <xi:include href="../snippets/ha-dlm-stop.xml"/>
+    <xi:include href="../snippets/ha-maintenance-mode-on.xml"/>
+    <step>
+      <para>
+        运行集群设置脚本的 &qdevice; 阶段，使用 <option>--qnetd-hostname</option> 选项指定 &qnet; 服务器的 IP 地址或主机名：
+      </para>
+<screen>&prompt.user;<command>sudo crm cluster init qdevice --qnetd-hostname <replaceable>[USER@]QNETD_SERVER</replaceable></command></screen>
+      <itemizedlist>
+        <listitem>
+          <para>
+            如果您提供非 &rootuser; 用户的用户名，后续步骤将提示您输入该用户的密码，脚本将配置从节点到 &qnet; 服务器的无口令 SSH 身份验证。
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            如果您省略用户名，脚本默认会使用 &rootuser; 用户，因此必须已为节点配置好无口令 SSH 身份验证，以访问 &qnet; 服务器。
+          </para>
+        </listitem>
+      </itemizedlist>
+      <variablelist>
+        <title>附加选项</title>
+        <para>
+          设置脚本会自动使用 &qdevice; 配置的默认值。如果您需要更改其中任何设置，可以使用以下选项：
+        </para>
+        <varlistentry>
+          <term>&qnet; 通信端口</term>
+          <listitem>
+            <para>
+              默认值为 <literal>5403</literal>。您可以使用 <option>--qnetd-port</option> 选项指定不同的端口。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>投票决策算法</term>
+          <listitem>
+            <para>
+              默认值为 <literal>ffsplit</literal>。您可以使用 <option>--qdevice-algo</option> 选项指定不同的算法。
+            </para>
+            <itemizedlist>
+              <listitem>
+                <para>
+                  <literal>ffsplit</literal>（对半分裂）：如果集群分裂为两个相等的分区，其中一个分区将根据启发式检查的结果和其他因素获得投票权。此算法对节点数为偶数的集群很有帮助。
+                </para>
+              </listitem>
+              <listitem>
+                <para>
+                  <literal>lms</literal>（最后存活者）：如果只有一个剩余节点仍能与 &qnet; 服务器通信，则该节点获得投票权。此算法对仅需一个 <emphasis>活动</emphasis> 节点保持仲裁状态的集群很有帮助。
+                </para>
+              </listitem>
+            </itemizedlist>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>平票决胜方法</term>
+          <listitem>
+            <para>
+              默认值为 <literal>lowest</literal>。您可以使用 <option>--qdevice-tie-breaker</option> 选项来指定不同的方法。
+            </para>
+            <itemizedlist>
+              <listitem>
+                <para>
+                  <literal>lowest</literal>：节点 ID 最低的节点获得投票权。
+                </para>
+              </listitem>
+              <listitem>
+                <para>
+                  <literal>highest</literal>：节点 ID 最高的节点获得投票权。
+                </para>
+              </listitem>
+              <listitem>
+                <para>
+                  或者，您可以设置特定的节点 ID。指定的节点始终获得投票权。
+                </para>
+              </listitem>
+            </itemizedlist>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>用于客户端证书检查的 TLS</term>
+          <listitem>
+            <para>
+              默认值为 <literal>on</literal>。您可以使用 <option>--qdevice-tls</option> 选项来指定不同的设置。
+            </para>
+            <itemizedlist>
+              <listitem>
+                <para>
+                  <literal>off</literal>：不需要 TLS，也不应尝试使用 TLS。
+                </para>
+              </listitem>
+              <listitem>
+                <para>
+                  <literal>on</literal>：尝试通过 TLS 连接，如果 TLS 不可用则不使用 TLS 进行连接。
+                </para>
+              </listitem>
+              <listitem>
+                <para>
+                  <literal>required</literal>：TLS 是强制性的，因此如果 TLS 不可用，&qdevice; 将退出并报错。
+                </para>
+              </listitem>
+            </itemizedlist>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>启发式命令</term>
+          <listitem>
+            <para>
+              您可以使用 <option>--qdevice-heuristics</option> 选项来指定启发式命令，以辅助仲裁计算。您可以输入一条命令、用分号分隔的多条命令，或脚本文件的路径。这些命令可用任何编程语言编写。
+            </para>
+            <para>
+              如果您使用启发式命令，还必须使用 <option>--qdevice-heuristics-mode</option> 选项来指定操作模式。默认值为 <literal>sync</literal>。
+            </para>
+            <itemizedlist>
+              <listitem>
+                <para>
+                  <literal>sync</literal>：&qdevice; 在集群服务启动（或重启）、集群成员发生变化以及节点连接到 &qnet; 服务器时运行启发式检查。
+                </para>
+              </listitem>
+              <listitem>
+                <para>
+                  <literal>on</literal>：&qdevice; 在与 <literal>sync</literal> 相同的情况下运行启发式检查，并定期运行。
+                </para>
+              </listitem>
+            </itemizedlist>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+    </step>
+    <step>
+      <para>
+        如果需要，脚本会提示您输入 &qnet; 服务器的密码，然后配置集群节点与 &qnet; 服务器之间的无口令 SSH 身份验证。
+      </para>
+      <para>
+        该脚本在节点上配置 &qdevice;，完成 &qnet; 服务器的配置，并重启集群服务。
+      </para>
+    </step>
+    <xi:include href="../snippets/ha-maintenance-mode-off.xml"/>
+    <xi:include href="../snippets/ha-dlm-start.xml"/>
+  </procedure>
+</topic>

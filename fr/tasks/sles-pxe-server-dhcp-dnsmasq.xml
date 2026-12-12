@@ -1,0 +1,415 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-dhcp-dnsmasq"
+ role="task" xml:lang="fr-fr"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Configuration d'un serveur DHCP à l'aide de dnsmasq</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Cette section explique comment configurer les services DHCP à l'aide de dnsmasq afin de fournir les informations de configuration réseau et de démarrage en environnement PXE pour les installations &productname; &productnumber;. Le serveur DHCP dnsmasq utilise la configuration basée sur les balises pour prendre en charge les clients PXE IPv4 et IPv6 avec des fonctionnalités de démarrage UEFI et BIOS.
+      </para>
+    </abstract>
+  </info>
+
+  <section xml:id="sles-pxe-server-dhcp-dnsmasq-intro">
+    <title>Introduction</title>
+    <para>
+      Le serveur DHCP dnsmasq fournit des informations sur la configuration réseau et le fichier de démarrage aux clients de l'environnement PXE à l'aide d'un système basé sur les balises afin d'établir une correspondance avec les types de clients et de fournir les chargeurs de démarrage appropriés. Cette configuration prend en charge les correspondances PXEClient et HTTPClient qui fonctionnent pour DHCPv4 et DHCPv6, permettant le démarrage via les systèmes UEFI et BIOS sur de multiples architectures.
+    </para>
+    <important>
+      <title>Limites HTTPClient dans dnsmasq</title>
+      <para>
+        Les versions 2.90 et antérieures de dnsmasq ne prennent pas en charge l'envoi de l'option de classe de fournisseur (vendor-class) 6:16 aux clients DHCPv6 pour les configurations HTTPClient. Pour une prise en charge complète de HTTPClient, envisagez d'utiliser des serveurs DHCP &kea; ou ISC.
+      </para>
+    </important>
+  </section>
+
+  <section xml:id="sles-pxe-server-dhcp-dnsmasq-reqs">
+    <title>Configuration requise</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          Le paquet <package>dnsmasq</package> est installé.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Fichiers de démarrage de l'environnement PXE correctement organisés sous <filename>/srv/tftpboot</filename>.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Interface réseau configurée pour le service DHCP.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Privilèges administratifs pour configurer les services DHCP.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+
+  <section xml:id="sles-pxe-server-dhcp-dnsmasq-setup">
+    <title>Configuration des services DHCP dnsmasq</title>
+    <para>
+      La configuration DHCP dnsmasq comprend la mise en correspondance des types de clients, les plages réseau et les affectations de fichiers de démarrage pour les réseaux IPv4 et IPv6.
+    </para>
+
+    <procedure xml:id="proc-configure-dnsmasq-dhcp">
+      <title>Configuration d'un serveur DHCP dnsmasq</title>
+      <step>
+        <para>
+          Créez le fichier de configuration DHCP pour dnsmasq :
+        </para>
+<screen>&prompt.sudo;<command>cat > /etc/dnsmasq.d/dhcp.conf &lt;&lt; 'EOF'</command>
+# DHCP configuration file for dnsmasq
+
+# Log DHCP processing
+log-dhcp
+
+# This is the only DHCP server, don't ignore unknown clients/send NAK
+dhcp-authoritative
+
+# Disable re-use of the DHCPv4 servername and filename fields as extra
+# option space, which may confuse old or broken clients
+dhcp-no-override
+
+# IPv4 PXE/HTTP boot client matches (no enterprise number)
+# Match client type in PXEClient:Arch and map to a tag
+dhcp-vendorclass=set:tftp_bios_x86_pc,PXEClient:Arch:00000
+dhcp-vendorclass=set:tftp_uefi_x86_64,PXEClient:Arch:00007
+dhcp-vendorclass=set:tftp_ieee_ppc_64,PXEClient:Arch:0000e<phrase os="sles">
+dhcp-vendorclass=set:tftp_uefi_arm_64,PXEClient:Arch:00011</phrase>
+# Match client type in HTTPClient:Arch and map to a tag
+dhcp-vendorclass=set:http_uefi_x86_64,HTTPClient:Arch:00016<phrase os="sles">
+dhcp-vendorclass=set:http_uefi_arm_64,HTTPClient:Arch:00019</phrase>
+
+# IPv6 PXE/HTTP boot client matches (enterprise:343 intel)
+# Match client type in PXEClient:Arch and map to a tag
+dhcp-vendorclass=set:tftp_bios_x86_pc,enterprise:343,PXEClient:Arch:00000
+dhcp-vendorclass=set:tftp_uefi_x86_64,enterprise:343,PXEClient:Arch:00007
+dhcp-vendorclass=set:tftp_ieee_ppc_64,enterprise:343,PXEClient:Arch:0000e<phrase os="sles">
+dhcp-vendorclass=set:tftp_uefi_arm_64,enterprise:343,PXEClient:Arch:00011</phrase>
+# Match client type in HTTPClient:Arch and map to a tag
+dhcp-vendorclass=set:http_uefi_x86_64,enterprise:343,HTTPClient:Arch:00016<phrase os="sles">
+dhcp-vendorclass=set:http_uefi_arm_64,enterprise:343,HTTPClient:Arch:00019</phrase>
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          Configurez la plage et les options DHCP IPv4 :
+        </para>
+<screen>&prompt.sudo;<command>cat >> /etc/dnsmasq.d/dhcp.conf &lt;&lt; 'EOF'</command>
+
+# IPv4 range and options
+dhcp-range=set:net0v4,192.168.1.100,192.168.1.199,255.255.255.0,1h
+dhcp-option=tag:net0v4,option:domain-search,example.net
+dhcp-option=tag:net0v4,option:dns-server,192.168.1.200
+dhcp-option=tag:net0v4,option:ntp-server,192.168.1.1
+dhcp-option=tag:net0v4,option:router,192.168.1.1
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          Configurez les options de démarrage PXE IPv4 :
+        </para>
+<screen>&prompt.sudo;<command>cat >> /etc/dnsmasq.d/dhcp.conf &lt;&lt; 'EOF'</command>
+
+# IPv4 PXEClient boot
+dhcp-boot=tag:net0v4,tag:tftp_bios_x86_pc,/boot/grub2/i386-pc/core.0,192.168.1.200
+dhcp-boot=tag:net0v4,tag:tftp_uefi_x86_64,/boot/grub2/x86_64-efi/bootx64.efi,192.168.1.200
+dhcp-boot=tag:net0v4,tag:tftp_ieee_ppc_64,/boot/grub2/powerpc-ieee1275/core.elf,192.168.1.200<phrase os="sles">
+dhcp-boot=tag:net0v4,tag:tftp_uefi_arm_64,/boot/grub2/arm64-efi/bootaa64.efi,192.168.1.200</phrase>
+
+# IPv4 HTTPClient boot
+dhcp-option-force=tag:net0v4,tag:http_uefi_x86_64,option:vendor-class,HTTPClient
+dhcp-boot=tag:net0v4,tag:http_uefi_x86_64,http://192.168.1.200/boot/grub2/x86_64-efi/bootx64.efi<phrase os="sles">
+dhcp-option-force=tag:net0v4,tag:http_uefi_arm_64,option:vendor-class,HTTPClient
+dhcp-boot=tag:net0v4,tag:http_uefi_arm_64,http://192.168.1.200/boot/grub2/arm64-efi/bootaa64.efi</phrase>
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          Configurez la plage et les options DHCP IPv6 :
+        </para>
+<screen>&prompt.sudo;<command>cat >> /etc/dnsmasq.d/dhcp.conf &lt;&lt; 'EOF'</command>
+
+# IPv6 range and options
+dhcp-range=set:net0v6,2001:db8:0:1:d::,2001:db8:0:1:d::ffff,64,1h
+dhcp-option=tag:net0v6,option6:domain-search,example.net
+dhcp-option=tag:net0v6,option6:dns-server,[2001:db8:0:1::200]
+dhcp-option=tag:net0v6,option6:sntp-server,[2001:db8:0:1::1]
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          Configurez les options de démarrage PXE IPv6 :
+        </para>
+<screen>&prompt.sudo;<command>cat >> /etc/dnsmasq.d/dhcp.conf &lt;&lt; 'EOF'</command>
+
+# IPv6 PXEClient boot
+dhcp-option=tag:net0v6,tag:tftp_bios_x86_pc,option6:bootfile-url,tftp://[2001:db8:0:1::200]/boot/grub2/i386-pc/core.0
+dhcp-option=tag:net0v6,tag:tftp_uefi_x86_64,option6:bootfile-url,tftp://[2001:db8:0:1::200]/boot/grub2/x86_64-efi/bootx64.efi
+dhcp-option=tag:net0v6,tag:tftp_ieee_ppc_64,option6:bootfile-url,tftp://[2001:db8:0:1::200]/boot/grub2/powerpc-ieee1275/core.elf<phrase os="sles">
+dhcp-option=tag:net0v6,tag:tftp_uefi_arm_64,option6:bootfile-url,tftp://[2001:db8:0:1::200]/boot/grub2/arm64-efi/bootaa64.efi</phrase>
+
+# IPv6 HTTPClient boot
+# Note: dnsmasq &lt;= 2.90 does not support sending vendor-class option6:16 back to client
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          Testez la configuration dnsmasq :
+        </para>
+<screen>&prompt.sudo;<command>dnsmasq --test</command></screen>
+      </step>
+      <step>
+        <para>
+          Activez et démarrez le service dnsmasq :
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable --now dnsmasq</command></screen>
+      </step>
+    </procedure>
+    <note>
+      <title>Les chemins des fichiers de démarrage nécessitent l'étape optionnelle Secure Boot</title>
+      <para os="sles">
+        Les chemins des fichiers de démarrage <filename>bootx64.efi</filename> et <filename>bootaa64.efi</filename> ci-dessus sont ceux des fichiers signés issus de l'étape optionnelle Secure Boot dans <xref linkend="sles-pxe-server-netboot-directories-uefi-secure-boot-core-efi-fallback"/>. Si vous n'avez pas effectué cette étape, remplacez-les par <filename>core.efi</filename> (toujours sous le répertoire <filename>x86_64-efi</filename>/<filename>arm64-efi</filename> respectif), ce qui fonctionne tant que &uefisecboot; est désactivé sur le client.
+      </para>
+      <para os="sles4sap">
+        Le chemin du fichier de démarrage <filename>bootx64.efi</filename> ci-dessus est celui du fichier signé issu de l'étape optionnelle Secure Boot dans <xref linkend="sles-pxe-server-netboot-directories-uefi-secure-boot-core-efi-fallback"/>. Si vous n'avez pas effectué cette étape, remplacez-le par <filename>core.efi</filename> (toujours sous le répertoire <filename>x86_64-efi</filename>), ce qui fonctionne tant que &uefisecboot; est désactivé sur le client.
+      </para>
+    </note>
+  </section>
+
+  <section xml:id="sles-pxe-server-dhcp-dnsmasq-verify">
+    <title>Vérification de la configuration DHCP</title>
+    <para>
+      Testez la fonctionnalité de serveur DHCP pour vous assurer que la configuration réseau est correcte et que le fichier de démarrage adéquat est distribué aux clients PXE.
+    </para>
+
+    <procedure xml:id="proc-verify-dhcp-dnsmasq">
+      <title>Test du serveur DHCP dnsmasq</title>
+      <step>
+        <para>
+          Vérifiez le statut du service dnsmasq :
+        </para>
+<screen>&prompt.user;<command>systemctl status dnsmasq</command></screen>
+      </step>
+      <step>
+        <para>
+          Vérifiez la liaison de port DHCP :
+        </para>
+<screen>&prompt.user;<command>ss -ulnp | grep :67</command></screen>
+      </step>
+      <step>
+        <para>
+          Surveillez les assignations de baux DHCP :
+        </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq -f</command></screen>
+      </step>
+      <step>
+        <para>
+          Vérifiez les baux DHCP actifs :
+        </para>
+<screen>&prompt.user;<command>cat /var/lib/misc/dnsmasq.leases</command></screen>
+      </step>
+    </procedure>
+  </section>
+
+  <section xml:id="sles-pxe-server-dhcp-dnsmasq-troubleshooting">
+    <title>Dépannage de la configuration DHCP dnsmasq</title>
+    <para>
+      Problèmes courants lors de la configuration de dnsmasq pour les services DHCP dans les environnements PXE.
+    </para>
+
+    <section xml:id="sles-pxe-server-dhcp-dnsmasq-troubleshoot-service">
+      <title>Problèmes liés à la configuration et au démarrage de services</title>
+      <para>
+        dnsmasq peut ne pas démarrer en raison d'erreurs de configuration ou de conflits de ports avec d'autres services DHCP.
+      </para>
+
+      <procedure xml:id="proc-debug-dnsmasq-dhcp-service">
+        <title>Résolution des problèmes de service DHCP dnsmasq</title>
+        <step>
+          <para>
+            Testez la syntaxe de la configuration dnsmasq :
+          </para>
+<screen>&prompt.sudo;<command>dnsmasq --test</command></screen>
+        </step>
+        <step>
+          <para>
+            Recherchez les éventuels conflits de ports DHCP :
+          </para>
+<screen>&prompt.user;<command>ss -ulnp | grep :67</command></screen>
+        </step>
+        <step>
+          <para>
+            Arrêtez les services DHCP conflictuels :
+          </para>
+<screen>&prompt.sudo;<command>systemctl stop dhcpd</command></screen>
+        </step>
+        <step>
+          <para>
+            Affichez les journaux détaillés du service :
+          </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq -f</command></screen>
+        </step>
+        <step>
+          <para>
+            Redémarrez dnsmasq après avoir résolu les conflits :
+          </para>
+<screen>&prompt.sudo;<command>systemctl restart dnsmasq</command></screen>
+        </step>
+      </procedure>
+    </section>
+
+    <section xml:id="sles-pxe-server-dhcp-dnsmasq-troubleshoot-leases">
+      <title>Problèmes liés aux assignations de baux DHCP</title>
+      <para>
+        Les clients peuvent ne pas recevoir d'adresses IP en raison de problèmes de configuration de plage ou de connectivité réseau.
+      </para>
+
+      <procedure xml:id="proc-debug-dhcp-leases">
+        <title>Diagnostic des problèmes liés aux baux DHCP</title>
+        <step>
+          <para>
+            Vérifiez la configuration de la plage DHCP :
+          </para>
+<screen>&prompt.user;<command>grep dhcp-range /etc/dnsmasq.d/dhcp.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Surveillez les demandes DHCP en temps réel :
+          </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq -f | grep DHCP</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez le statut de l'interface réseau :
+          </para>
+<screen>&prompt.user;<command>ip addr show</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez le paramètre DHCP faisant autorité :
+          </para>
+<screen>&prompt.user;<command>grep dhcp-authoritative /etc/dnsmasq.d/dhcp.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Testez la réponse DHCP avec dhcping :
+          </para>
+<screen>&prompt.user;<command>dhcping -s 192.168.1.200</command></screen>
+        </step>
+      </procedure>
+    </section>
+
+    <section xml:id="sles-pxe-server-dhcp-dnsmasq-troubleshoot-pxe">
+      <title>Problèmes liés à la distribution du fichier de démarrage PXE</title>
+      <para>
+        Les clients PXE peuvent recevoir des adresses IP mais ne pas démarrer en raison d'une configuration incorrecte du fichier de démarrage ou de problèmes liés à la correspondance des types de clients.
+      </para>
+
+      <procedure xml:id="proc-debug-pxe-boot">
+        <title>Dépannage de la configuration du démarrage PXE</title>
+        <step>
+          <para>
+            Vérifiez la correspondance de la classe de fournisseur du client :
+          </para>
+<screen>&prompt.user;<command>grep dhcp-vendorclass /etc/dnsmasq.d/dhcp.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez les chemins d'accès au fichier de démarrage :
+          </para>
+<screen>&prompt.user;<command>grep dhcp-boot /etc/dnsmasq.d/dhcp.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Testez l'accès TFTP aux fichiers de démarrage :
+          </para>
+<screen>&prompt.user;<command>tftp 192.168.1.200 -c get /boot/grub2/x86_64-efi/bootx64.efi</command></screen>
+        </step>
+        <step>
+          <para>
+            Surveillez les journaux DHCP spécifiques à PXE :
+          </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq | grep -E "PXE|HTTP"</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez l'assignation des balises dans les journaux :
+          </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq | grep "tags:"</command></screen>
+        </step>
+      </procedure>
+    </section>
+
+    <section xml:id="sles-pxe-server-dhcp-dnsmasq-troubleshoot-ipv6">
+      <title>Problèmes liés à la configuration DHCP IPv6</title>
+      <para>
+        Les clients DHCP IPv6 nécessitent une configuration correcte des annonces de routeur et peuvent avoir des exigences d'adressage différentes de celles d'IPv4.
+      </para>
+
+      <procedure xml:id="proc-debug-ipv6-dhcp">
+        <title>Résolution des problèmes liés à DHCP IPv6</title>
+        <step>
+          <para>
+            Vérifiez la configuration de la plage DHCP IPv6 :
+          </para>
+<screen>&prompt.user;<command>grep "2001:db8" /etc/dnsmasq.d/dhcp.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez le statut des annonces de routeur IPv6 :
+          </para>
+<screen>&prompt.user;<command>systemctl status radvd</command></screen>
+        </step>
+        <step>
+          <para>
+            Surveillez les requêtes DHCPv6 :
+          </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq | grep "DHCPv6"</command></screen>
+        </step>
+        <step>
+          <para>
+            Testez la connectivité IPv6 :
+          </para>
+<screen>&prompt.user;<command>ping6 2001:db8:0:1::200</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez la configuration de l'option IPv6 :
+          </para>
+<screen>&prompt.user;<command>grep option6 /etc/dnsmasq.d/dhcp.conf</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+
+  <section xml:id="sles-pxe-server-dhcp-dnsmasq-next-steps">
+    <title>Étapes suivantes</title>
+    <para>
+      dnsmasq fournit désormais des informations de configuration réseau et de fichier de démarrage aux clients de l'environnement PXE via IPv4 et IPv6. Son système basé sur des balises attribue le fichier de démarrage correct pour chaque architecture client et méthode de démarrage.
+    </para>
+  </section>
+</topic>

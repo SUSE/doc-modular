@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_concepts.xml -->
+
+<topic xml:id="ha-architecture"
+ role="concept" xml:lang="pt-br"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Visão geral da arquitetura</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+         Esta seção explica a arquitetura de um cluster &sleha; e como os diferentes componentes interoperam.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="ha-architecture-layers">
+    <title>Camadas de arquitetura</title>
+    <para>
+      O &sleha; possui uma arquitetura em camadas. A figura a seguir mostra as diferentes camadas e os componentes associados.
+    </para>
+    <figure xml:id="fig-ha-architecture-layers">
+      <title>Arquitetura de um cluster &sleha;</title>
+      <mediaobject>
+      <imageobject role="fo">
+        <imagedata fileref="ha-cluster-stack-arch.svg" width="100%"/>
+      </imageobject>
+      <imageobject role="html">
+        <imagedata fileref="ha-cluster-stack-arch.svg" width="100%"/>
+      </imageobject>
+      <textobject role="description">
+        <phrase>
+          Este diagrama mostra as camadas dos componentes em dois nós do cluster. Alguns componentes são locais a cada nó, e outros se comunicam entre os nós, como o &corosync; e o CIB.
+        </phrase>
+      </textobject>
+      </mediaobject>
+    </figure>
+    <variablelist>
+      <varlistentry>
+        <term>Associação e troca de mensagens (&corosync;)</term>
+        <listitem>
+          <para>
+            O &cce; é um sistema de comunicação em grupo que fornece informações sobre mensagens, composição e quórum do cluster.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Gerenciador de recursos de cluster (&pace;)</term>
+        <listitem>
+          <para>
+            O &pace; é o gerenciador de recursos de cluster que reage aos eventos que ocorrem no cluster. Os eventos podem ser nós que entram ou saem do cluster, falhas de recursos ou atividades programadas, como manutenção. O daemon <systemitem>pacemakerd</systemitem> inicia e monitora todos os outros daemons relacionados.
+          </para>
+          <para>
+            Os seguintes componentes também fazem parte da camada do &pace;:
+          </para>
+          <itemizedlist>
+            <listitem>
+              <para>
+                <emphasis role="bold">Cluster Information Database (CIB)</emphasis>
+              </para>
+              <para>
+                Em cada nó, o &pace; mantém o banco de dados de informações do cluster (CIB). Trata-se de uma representação XML da configuração do cluster (incluindo opções, nós, recursos, restrições e relacionamentos entre os clusters). O CIB também reflete o status atual do cluster. O gerenciador do CIB (<systemitem>pacemaker-based</systemitem>) mantém o CIB sincronizado com o cluster e processa a leitura e a gravação da configuração e do status do cluster.
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                <emphasis role="bold">Coordenador designado (DC)</emphasis>
+              </para>
+              <para>
+                O daemon <systemitem>pacemaker-controld</systemitem> é o controlador do cluster, que coordena todas as ações. Esse daemon tem uma instância em cada nó do cluster, mas apenas uma instância é escolhida para atuar como DC. A escolha do DC é feita quando os serviços do cluster são iniciados, ou se o DC atual falhar ou sair do cluster. O DC decide se deve ser feita uma alteração em todo o cluster, como fencing de nó ou movimentação de recursos.
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                <emphasis role="bold">Programador</emphasis>
+              </para>
+              <para>
+                O programador é executado em cada nó como o daemon <systemitem>pacemaker-schedulerd</systemitem>, mas fica ativo apenas no DC. Quando uma transição de cluster é necessária, o programador calcula o próximo estado esperado do cluster e determina as ações que precisam ser programadas para alcançar esse estado.
+              </para>
+            </listitem>
+          </itemizedlist>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Executor local</term>
+        <listitem>
+          <para>
+            O executor local está localizado entre a camada do &pace; e a camada de recursos em cada nó. O daemon <systemitem>pacemaker-execd</systemitem> permite que o &pace; inicie, pare e monitore os recursos.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Recursos e agentes de recursos</term>
+        <listitem>
+          <para>
+            Em um cluster &ha;, os serviços que precisam estar altamente disponíveis são chamados de <emphasis>recursos</emphasis>. Os agentes de recursos (RAs, Resource Agents) são scripts que iniciam, param e monitoram os recursos do cluster.
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+
+  <section xml:id="ha-architecture-process">
+    <title>Fluxo do processo</title>
+    <para>
+      Muitas ações executadas no cluster provocam mudanças em todo o cluster, por exemplo, adição ou remoção de um recurso do cluster ou alteração das restrições de recursos. O seguinte exemplo explica o que acontece no cluster quando você executa esse tipo de ação:
+    </para>
+    <example>
+      <title>Processo no cluster quando você adiciona um novo recurso</title>
+    <procedure>
+      <step>
+        <para>
+          Você usa o &crmshell; ou o &hawk; para adicionar um novo recurso de cluster. É possível fazer isso em qualquer nó no cluster. A adição do recurso modifica o CIB.
+        </para>
+      </step>
+      <step>
+        <para>
+          A alteração do CIB é replicada a todos os nós do cluster.
+        </para>
+      </step>
+      <step>
+        <para>
+          Com base nas informações do CIB, o <systemitem>pacemaker-schedulerd</systemitem> calcula o estado ideal do cluster e como alcançá-lo. Ele encaminha uma lista de instruções ao DC.
+        </para>
+      </step>
+      <step>
+        <para>
+          O DC envia comandos pelo &corosync;, que são recebidos pelas instâncias do <systemitem>pacemaker-controld</systemitem> nos outros nós.
+        </para>
+      </step>
+      <step>
+        <para>
+          Cada nó usa seu executor local (<systemitem>pacemaker-execd</systemitem>) para modificar os recursos. O daemon <systemitem>pacemaker-execd</systemitem> não reconhece clusters e interage diretamente com agentes de recursos.
+        </para>
+      </step>
+      <step>
+        <para>
+          Todos os nós relatam os resultados de suas operações ao DC.
+        </para>
+      </step>
+      <step>
+        <para>
+          Se for necessário fencing, o <systemitem>pacemaker-fenced</systemitem> chamará o agente para fazer fencing do nó.
+        </para>
+      </step>
+      <step>
+        <para>
+          Depois que o DC concluir que todas as operações necessárias foram executadas com êxito, o cluster retornará ao estado inativo e aguardará outros eventos.
+        </para>
+      </step>
+      <step>
+        <para>
+          Se alguma operação não foi realizada conforme o planejado, o <systemitem>pacemaker-schedulerd</systemitem> é invocado novamente com as novas informações registradas no CIB.
+        </para>
+      </step>
+    </procedure>
+  </example>
+  </section>
+</topic>

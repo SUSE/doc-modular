@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="cockpit-troubleshooting-selinux"
+ role="task" xml:lang="fr-fr"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Dépannage des erreurs &systemd;</title><!-- can be changed via merge
+in the assembly -->
+    <!-- add author's e-mail -->
+    <meta name="maintainer" content="shalaka.harne@suse.com" its:translate="no"/>
+    <abstract><!-- can be changed via merge in the assembly -->
+     <para>
+   Cette section présente des moyens d'interpréter et de corriger les messages de journal récupérés via <command>journalctl</command>.
+  </para>
+      </abstract>
+  </info>
+  <section><title>Afficher les erreurs &systemd;</title>
+<procedure>
+  <step><para>Affichez la liste des unités &systemd; ayant échoué :</para>
+  <screen>systemctl --failed</screen>
+<para>La liste de tous les services ayant échoué apparaît.</para></step>
+  <step><para>Identifiez la gravité et le contenu de l'erreur.</para>
+    <screen>journalctl -p 0..7 -b</screen>
+    <para>La liste des erreurs avec les niveaux de priorité <literal>0 to 7</literal> apparaît. Les erreurs sont classées par niveau de priorité :
+    </para>
+    <itemizedlist>
+  <listitem><para><guimenu>0-2</guimenu> : <command>emerg, alert, crit</command> : Problèmes critiques, effondrement du système imminent.</para></listitem>
+  <listitem><para><guimenu>3</guimenu> : <command>err (Error)</command> : Un service ou une application n'a pas réussi à terminer une opération demandée.</para></listitem>
+  <listitem><para><guimenu>4</guimenu> : <command>warning </command> : Un événement indésirable s'est produit, mais il ne s'agit pas d'une défaillance immédiate.</para></listitem>
+  <listitem><para><guimenu>5-7</guimenu>: <command>notice, info, debug</command>: Informations opérationnelles normales et diagnostics destinés aux développeurs.</para></listitem>
+</itemizedlist>
+</step>
+<step><para>Affichez le journal des erreurs du service défaillant à l'aide de la commande suivante :</para>
+<screen>journalctl -u &lt;failing_service_name&gt;</screen>
+<para>Les lignes précédant le message de terminaison incluent des informations sur l'erreur.</para>
+<itemizedlist>
+  <listitem><para><guimenu>État de sortie</guimenu> : Si un service s'arrête, recherchez un message tel que <literal>Process xxx exited</literal> avec le statut 1/FAILURE. Un statut de 0 indique un succès. Tout statut différent de zéro indique une erreur. </para></listitem>
+  <listitem><para><guimenu>Erreurs de configuration</guimenu> : Les messages contenant des expressions comme <literal>No such file or directory</literal>, <literal>Permission denied</literal> ou <literal>Address already in use</literal> indiquent généralement un problème dans le fichier de configuration du service.</para></listitem>
+  <listitem><para><guimenu>Mémoire insuffisante (OOM)</guimenu> : Le service a été arrêté car il a dépassé les limites de mémoire.</para></listitem>
+ </itemizedlist>
+</step>
+<step><para>Utilisez des vues détaillées des journaux pour obtenir des informations détaillées sur l'erreur.</para>
+<screen>journalctl -xe</screen>
+<para>Par exemple, pour afficher tous les messages du service Apache depuis le démarrage actuel, avec des explications détaillées, exécutez la commande suivante :</para>
+<screen>journalctl -u httpd.service -b -xe</screen></step>
+</procedure>
+</section>
+<section>
+  <title>Dépannage de l'erreur &systemd;</title>
+<procedure>
+    <para>
+   Cette section présente un exemple pour illustrer comment trouver et corriger l'erreur signalée par &systemd; lors du démarrage de <command>apache2</command>.</para>
+    <step>
+    <para>Démarrez le service apache2 :</para>
+<screen>systemctl start apache2
+Job for apache2.service failed. See 'systemctl status apache2' and 'journalctl -xn' for details.</screen>
+   </step>
+   <step><para>Affichez le statut du service :</para>
+<screen>&prompt.sudo;systemctl status apache2
+apache2.service - The Apache Webserver
+   Loaded: loaded (/usr/lib/systemd/system/apache2.service; disabled)
+   Active: failed (Result: exit-code) since Tue 2025-09-03 11:08:13 EDT; 7min ago
+  Process: 11026 ExecStop=/usr/sbin/start_apache2 -D SYSTEMD -DFOREGROUND \
+           -k graceful-stop (code=exited, status=1/FAILURE)</screen>
+    <para>L'ID du processus causant l'échec est 11026.</para>
+   </step>
+   <step>
+    <para>Affichez la version détaillée des messages liés à l'ID du processus 11026 :</para>
+<screen>&prompt.sudo;journalctl -o verbose _PID=11026
+[...]
+MESSAGE=AH00526: Syntax error on line 6 of /etc/apache2/default-server.conf:
+[...]
+MESSAGE=Invalid command 'DocumenttRoot', perhaps misspelled or defined by a module
+[...]</screen>
+   </step>
+   <step><para>Corrigez la faute de frappe dans <filename>/etc/apache2/default-server.conf</filename>, démarrez le service apache2 et affichez son statut :</para>
+<screen>&prompt.sudo;systemctl start apache2 &amp;&amp; systemctl status apache2
+apache2.service - The Apache Webserver
+   Loaded: loaded (/usr/lib/systemd/system/apache2.service; disabled)
+   Active: active (running) since Tue 2025-09-03 11:26:24 EDT; 4ms ago
+  Process: 11026 ExecStop=/usr/sbin/start_apache2 -D SYSTEMD -DFOREGROUND
+           -k graceful-stop (code=exited, status=1/FAILURE)
+ Main PID: 11263 (httpd2-prefork)
+   Status: "Processing requests..."
+   CGroup: /system.slice/apache2.service
+           ├─11263 /usr/sbin/httpd2-prefork -f /etc/apache2/httpd.conf -D [...]
+           ├─11280 /usr/sbin/httpd2-prefork -f /etc/apache2/httpd.conf -D [...]
+           ├─11281 /usr/sbin/httpd2-prefork -f /etc/apache2/httpd.conf -D [...]
+           ├─11282 /usr/sbin/httpd2-prefork -f /etc/apache2/httpd.conf -D [...]
+           ├─11283 /usr/sbin/httpd2-prefork -f /etc/apache2/httpd.conf -D [...]
+           └─11285 /usr/sbin/httpd2-prefork -f /etc/apache2/httpd.conf -D [...]
+</screen>
+   </step>
+  </procedure>
+  </section>
+</topic>

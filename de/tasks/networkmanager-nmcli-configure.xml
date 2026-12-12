@@ -1,0 +1,745 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="networkmanager-nmcli-configure"
+ role="task" xml:lang="de-de"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Erstellen von Netzwerkverbindungen</title><!-- can be changed via merge
+in the assembly -->
+    <!-- add author's e-mail -->
+    <meta name="maintainer" content="shalaka.harne@suse.com" its:translate="no"/>
+    <abstract>
+        <para>Sie können mit dem <command>nmcli</command>-Kommando ein Netzwerkverbindungsprofil erstellen.</para></abstract>
+   </info>
+<para>&nm; speichert alle Netzwerkkonfigurationen als ein Verbindungsprofil, d. h. eine Sammlung von Daten, die beschreiben, wie ein Netzwerk erstellt oder eine Verbindung zu einem Netzwerk hergestellt wird. Diese Verbindungsprofile werden standardmäßig als Dateien im Verzeichnis <filename>/etc/NetworkManager/system-connections/</filename> gespeichert. Jedes Netzwerkverbindungsprofil (WLAN, Ethernet, VPN) wird durch eine separate Datei in diesem Verzeichnis dargestellt.</para>
+<para>Eine Verbindung ist eine Instanz eines bestimmten Verbindungsprofils, das aktiv ist, wenn ein bestimmtes Gerät die Verbindung verwendet. Für das Gerät ist möglicherweise mehr als ein Verbindungsprofil konfiguriert. Die anderen Verbindungen können Sie nutzen, um schnell von einer Verbindung zur anderen zu wechseln. Wenn zum Beispiel die aktive Verbindung nicht verfügbar ist, versucht &nm;, das Gerät mit einer anderen konfigurierten Verbindung zu verbinden.</para>
+<para>Der &nm;-Daemon verwaltet Netzwerkverbindungen. Sie können über eine Kommandozeilenschnittstelle damit interagieren: <command>nmcli</command> oder über die ncurses-Schnittstelle: <command>nmtui</command></para>
+<section><title>Erstellen einer Ethernet-Verbindung</title>
+  <para>Konfigurieren Sie die Ethernet-Verbindung mit dem <command>nmcli</command>-Kommando und gehen Sie wie folgt vor:</para>
+  <procedure xml:id="networkmanager-ethernet">
+  <step>
+    <para>Listen Sie die verfügbaren Geräte auf, um den genauen Gerätenamen zu erhalten:</para>
+    <screen>&prompt.user;nmcli device</screen>
+  </step>
+  <step>
+    <para>Sehen Sie sich die Liste der Verbindungen an, um sicherzustellen, dass der Profilname, den Sie verwenden möchten, nicht bereits vergeben ist:</para>
+    <screen>nmcli connection show</screen>
+    <para>Der &nm; erstellt für jede Netzwerkschnittstellenkarte (Network Interface Controller, NIC) ein Profil. Um die Netzwerkkarte mit Netzwerken mit unterschiedlichen Einstellungen zu verbinden, müssen Sie für jedes Netzwerk separate Profile erstellen.</para>
+  </step>
+  <step>
+    <para>Erstellen Sie neue Verbindungsprofile:</para>
+    <screen>&prompt.sudo;nmcli connection add con-name <replaceable>CONNECTION_NAME</replaceable> ifname <replaceable>DEVICE_NAME</replaceable> type ethernet</screen>
+  </step>  
+  <step>
+    <para>Zeigen Sie die vorhandenen Netzwerkeinstellungen des neuen Verbindungsprofils an:</para>
+    <screen>&prompt.user;nmcli connection show <replaceable>CONNECTION_NAME</replaceable></screen>    
+  </step>
+  <step>
+    <para>Konfigurieren Sie das Verbindungsprofil.</para>
+    <para>Die generische Kommandosyntax lautet wie folgt:</para>
+    <screen>&prompt.sudo;nmcli connection modify <replaceable>CONNECTION_NAME</replaceable> <replaceable>SETTING</replaceable> <replaceable>VALUE</replaceable></screen>
+    <para>Zum Beispiel ist die automatische IP-Adresszuweisung über DHCP oder SLAAC standardmäßig aktiviert. Sie möchten möglicherweise eine statische IP-Adresse konfigurieren:</para>
+    <itemizedlist>
+      <listitem>
+        <para>für IPv4</para>
+        <screen>&prompt.sudo;nmcli connection modify <replaceable>CONNECTION_NAME</replaceable> ipv4.method manual ipv4.addresses 192.0.2.1/24 ipv4.gateway 192.0.2.254 ipv4.dns 192.0.2.200 ipv4.dns-search example.com</screen>
+      </listitem>
+      <listitem>
+        <para>für IPv6</para>
+        <screen>&prompt.sudo;nmcli connection modify <replaceable>INTERNAL-LAN</replaceable> ipv6.method manual ipv6.addresses 2001:db8:1::fffe/64 ipv6.gateway 2001:db8:1::fffe ipv6.dns 2001:db8:1::ffbb ipv6.dns-search example.com</screen>
+      </listitem>
+    </itemizedlist>
+  </step>     
+   <step>
+    <para>Konfigurieren Sie das System so, dass es netzwerkabhängige Dienste ausführen kann. Um zu verhindern, dass Dienste fehlschlagen oder Race Conditions auftreten, wenn sie aktiviert werden, bevor die statische IP-Adresse vollständig von NetworkManager zugewiesen wurde, wählen Sie eine der folgenden Methoden:</para>
+   <stepalternatives>
+    
+    <step>
+    <substeps>
+      <step>
+        <para>Aktivieren Sie <filename>NetworkManager-wait-online.service</filename>, um das System zu zwingen, zu warten, bis die Netzwerkschnittstellen aktiv sind, bevor mit dem Boot-Ziel fortgefahren wird:</para>
+        <screen>&prompt.sudo;systemctl enable NetworkManager-wait-online.service</screen>
+      </step>
+      <step>
+        
+            <para>Individuelle systemd-Unit-Überschreibungen: Erstellen Sie für jeden Dienst, der an eine bestimmte statische IP gebunden ist, manuell ein systemd-Unit-Override, das eine ordnungsgemäße Startreihenfolge und ein entsprechendes Verhalten erzwingt:</para>
+            <screen>/etc/systemd/system/sshd.service.d/override.conf
+[Unit]
+After=network-online.target
+[Service]
+Restart=always</screen>
+</step>
+</substeps>
+</step>
+<step>
+  <substeps>
+    <step>
+      <para>Zentralisierte nicht-lokale Bindung (Alternative): Anstatt Overrides pro Dienst zu verwalten, können Sie Anwendungen erlauben, sich sicher an IPv4- und IPv6-Adressen zu binden, die auf dem System noch nicht vollständig initialisiert sind. Erstellen Sie eine benutzerdefinierte sysctl-Datei unter <filename>/etc/sysctl.d/90-nonlocal_bind.conf</filename> mit den folgenden Zeilen:</para>
+            <screen>net.ipv4.ip_nonlocal_bind = 1
+net.ipv6.ip_nonlocal_bind = 1</screen>
+    </step>
+    <step>
+      <para>Wenden Sie die sysctl-Konfiguration sofort an, indem Sie Folgendes ausführen:</para>
+            <screen>&prompt.sudo;sysctl --system</screen>
+            <note>
+              <para>Die nicht-lokale Bindung sollte standardmäßig nicht aktiviert werden, es sei denn, dies ist erforderlich, da sie in bestimmten strikten oder älteren Anwendungen zu unerwartetem Verhalten oder Fehlern führen kann.</para>
+            </note>
+    </step>
+  </substeps>
+</step>
+</stepalternatives>
+</step>
+         
+  <step>
+    <para>Aktivieren Sie das Profil:</para>
+    <screen>&prompt.sudo;nmcli connection up <replaceable>CONNECTION_NAME</replaceable></screen>
+  </step>
+  <step>
+    <para>Überprüfen Sie die Konfigurationen:</para>
+    <substeps>
+      <step>
+        <para>Überprüfen Sie die IP-Einstellungen des NIC:</para>
+        <screen>&prompt.user;ip address show <replaceable>HOSTNAME</replaceable></screen>
+      </step>
+      <step>
+        <para>Überprüfen Sie das Standard-IPv4-Gateway:</para>
+        <screen>&prompt.user;ip route show default</screen>
+      </step>
+      <step>
+        <para>Überprüfen Sie das Standard-IPv6-Gateway:</para>
+        <screen>&prompt.user;ip -6 route show default</screen>
+      </step>
+      <step>
+        <para>Zeigen Sie die DNS-Einstellungen an:</para>
+        <screen>&prompt.user;cat /etc/resolv.conf</screen>
+      </step>
+    </substeps>
+  </step>
+</procedure>
+</section>
+<section xml:id="configure-wifi"><title>Erstellen eines WLAN-Verbindungsprofils</title>
+<para>Sie können mit dem <command>nmcli</command>-Kommando eine Verbindung zu einem WLAN herstellen. Der &nm; erstellt ein neues Verbindungsprofil, wenn Sie zum ersten Mal eine Verbindung zu einem WLAN-Netzwerk herstellen. Sie können das Profil konfigurieren, nachdem Sie eine Verbindung zum WLAN-Netzwerk hergestellt haben.</para>
+<procedure>
+  <step>
+    <para>Aktivieren Sie den WLAN-Radio-Modus:</para>
+      <screen>&prompt.sudo;nmcli radio wifi on</screen>
+  </step>
+  <step><para>Zeigen Sie eine Liste der verfügbaren Geräte an: </para>
+  <screen>&prompt.sudo;nmcli device</screen> 
+</step>
+  <step><para>Bauen Sie eine Verbindung mit dem WLAN auf:
+     </para>
+     <screen>&prompt.sudo;nmcli device wifi connect <replaceable>WI-FI_CONNECTION_NAME</replaceable>
+     <replaceable>PASSWORD</replaceable> </screen></step>
+     <step>
+    <para>Zeigen Sie die vorhandenen Netzwerkeinstellungen des neuen Verbindungsprofils an:</para>
+    <screen>&prompt.sudo;nmcli connection show <replaceable>CONNECTION_NAME</replaceable></screen>    
+  </step>
+     <step>
+     <para>
+     Konfigurieren Sie das Verbindungsprofil nach Bedarf mit dem folgenden Kommando:
+     </para>
+     <screen>&prompt.sudo;nmcli connection modify <replaceable>CONNECTION_NAME</replaceable>
+  <replaceable>SETTING</replaceable> <replaceable>VALUE</replaceable></screen>
+  <para>
+  So konfigurieren Sie beispielsweise ein statisches IPv4:
+  </para>
+  <screen>&prompt.sudo;nmcli connection modify <replaceable>WI-FI_CONNECTION_NAME</replaceable> ipv4.method manual ipv4.addresses <replaceable>IP_ADDRESS/SUBNET_MASK</replaceable></screen>
+  <para>
+  So konfigurieren Sie eine statische IPv6-Adresse:
+  </para>
+  <screen>&prompt.sudo;nmcli connection modify <replaceable>WI-FI_CONNECTION_NAME</replaceable> ipv6.method manual ipv6.addresses <replaceable>IP_ADDRESS/SUBNET_MASK</replaceable></screen>
+     </step>
+ 
+<step><para>Starten Sie die Verbindung neu:</para>
+<screen>&prompt.sudo;nmcli connection up <replaceable>WI-FI_CONNECTION_NAME</replaceable></screen>
+</step>
+<step><para>Testen Sie die Verbindung mit dem Kommando:</para>
+<screen>&prompt.user;<command>nmcli connection show --active</command></screen>
+<para>Die Liste der verfügbaren aktiven Verbindungen wird angezeigt.</para>
+</step>
+</procedure>
+</section>
+<section xml:id="configure-network-bond">
+  <title>Erstellen eines Netzwerk-Bondings</title>
+<para>Ein Netzwerk-Bonding kombiniert physische und virtuelle Netzwerkschnittstellen und stellt eine logische Schnittstelle bereit. Sie können Netzwerk-Bondings auf Ethernet-Geräten, virtuellen LANs usw. erstellen. Netzwerk-Bonding kann die Bandbreite erhöhen und/oder Redundanz bieten.</para>
+    <itemizedlist><title>Anforderungen</title>
+      <listitem>
+        <para>
+        Netzwerkverbindung: zwei oder mehr physische oder virtuelle Netzwerke auf dem Server.
+</para></listitem>
+      <listitem>
+        <para>
+          Vorhandene Netzwerkschnittstellen zum Einbinden in das Bond-Gerät
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Switch-Unterstützung, je nach Bonding-Modus
+        </para>
+      </listitem><listitem><para>Um Ethernet-Geräte für Netzwerk-Bonding zu verwenden, müssen Sie die physischen oder virtuellen Ethernet-Geräte auf dem Server installieren.</para></listitem>
+<listitem><para>Wenn Sie Netzwerkteams, Bridges oder VLAN-Geräte als Ports für ein Bonding verwenden, können Sie diese entweder während des Bonding-Prozesses oder vorher erstellen.</para></listitem>
+    </itemizedlist>
+    <itemizedlist>
+    <title>Einschränkungen</title>
+         <listitem><para>Teilen Sie Bonds nicht auf mehrere Switches auf.</para>
+          <para>
+            In den meisten Hardwareeinrichtungen müssen alle Netzwerkschnittstellen in einem Bond-Gerät mit demselben Switch verbunden werden. Weitere Informationen finden Sie in der Dokumentation des Switch-Herstellers.
+          </para>
+        </listitem>
+        <listitem arch="power"><para>IBM &power;: Die Bonding-Modi 5 und 6 (<literal>balance-tlb</literal> und <literal>balance-alb</literal>) werden von ibmveth nicht unterstützt.</para>
+          <para>
+            Der Bonding-Treiber in den Modi <literal>tlb</literal> und <literal>alb</literal> sendet Ethernet-Loopback-Pakete mit den Ursprungs- und Ziel-MAC-Adressen, die als virtuelle Ethernet-MAC-Adressen aufgelistet sind. Diese Pakete werden von der &power;-Firmware nicht unterstützt. Daher werden die Bonding-Modi 5 und 6 von ibmveth nicht mehr unterstützt.
+          </para>
+        </listitem>
+        <listitem>
+        <para>Bonding und Virtualisierung: Bond-Geräte bestehen aus mehreren Netzwerkschnittstellen. In den meisten Konfigurationen sollten Sie das Bonding lediglich auf dem Host konfigurieren. Virtuelle Schnittstellen zu Gästen werden dann als Bridge zu den Bond-Geräten erstellt, wodurch die Erstellung und Bereitstellung von Gästen vereinfacht wird.
+          </para>
+          <para>
+            Es ist möglich, das Bonding auf einem Gast zu konfigurieren; dies wird jedoch nicht empfohlen. Wenn Sie das Bonding in einem Gast konfigurieren, müssen Sie dem Gast mehrere Schnittstellen zuweisen und den Host ohne Bonding konfigurieren. Sie müssen auch darauf achten, den Host und seine Netzwerk-Bridges so zu konfigurieren, dass Sie das Bonding zwischen Host und Gästen nicht vermischen.
+          </para>
+        </listitem>
+      </itemizedlist>
+  <itemizedlist>
+    <title>Bonding-Modi</title>
+    <para>
+      Die folgenden Bonding-Modi sind verfügbar:
+    </para>
+     <listitem>
+     <para>(<guimenu>0</guimenu>) <guimenu>balance-rr</guimenu></para>
+     <para>
+            Die Pakete werden per Round-Robin von der ersten bis zur letzten verfügbaren Schnittstelle übertragen. Bietet Fehlertoleranz und Lastausgleich. Erfordert Switch-Unterstützung. Bei bestimmten Switches kann dieser Modus zu Fehlern führen.
+          </para>
+        </listitem>
+       <listitem>
+       <para>(<guimenu>1</guimenu>) <guimenu>active-backup</guimenu></para>
+       <para>
+            Nur eine Netzwerkschnittstelle ist aktiv. Wenn diese Schnittstelle ausfällt, wird eine andere Schnittstelle aktiv. Bietet Fehlertoleranz. Dies ist der Standardmodus. Eine spezielle Switch-Unterstützung ist nicht erforderlich.
+      </para>
+      </listitem>
+      <listitem>
+      <para>(<guimenu>2</guimenu>) <guimenu>balance-xor</guimenu></para>
+          <para>
+            Der Datenverkehr wird auf alle verfügbaren Schnittstellen aufgeteilt, je nach der Anzahl der Schnittstellen im Bond-Gerät. Bietet Fehlertoleranz und Lastausgleich. Erfordert Switch-Unterstützung. Bei bestimmten Switches kann dieser Modus zu Fehlern führen.
+          </para>
+        </listitem>
+         <listitem>
+         <para>(<guimenu>3</guimenu>) <guimenu>broadcast</guimenu></para>
+          <para>
+            Der gesamte Datenverkehr wird per Broadcast an alle Schnittstellen übertragen. Bietet Fehlertoleranz. Erfordert Switch-Unterstützung. Bei bestimmten Switches kann dieser Modus zu Fehlern führen. Verwenden Sie stattdessen nach Möglichkeit den Modus <guimenu>1</guimenu>. Alternativ können Sie mit diesem Modus eine Sniffing-Funktion einrichten, wenn Sie jedes Mitglied des Bonds mit einem anderen Switch oder Gerät verbinden.
+          </para>
+        </listitem>
+        <listitem>
+        <para>(<guimenu>4</guimenu>) <guimenu>802.3ad</guimenu></para>
+          <para>
+            Auch als <emphasis>LACP</emphasis> bezeichnet. Alle Schnittstellen in der LACP-Gruppe müssen die gleichen Geschwindigkeits- und Duplexeinstellungen aufweisen und mit demselben Switch verbunden sein. Bietet Fehlertoleranz und Lastausgleich. Erfordert <command>ethtool</command>-Unterstützung durch die Schnittstellentreiber sowie einen Switch, der die dynamische Link-Aggregation nach IEEE 802.3ad unterstützt und entsprechend konfiguriert ist. Wenn Ihr Switch diesen Modus unterstützt, ist dies der bevorzugte Modus.
+          </para>
+        </listitem>
+        <listitem><para>(<guimenu>5</guimenu>) <guimenu>balance-tlb</guimenu></para>
+          <para>
+            Adaptiver Übertragungslastausgleich. Bietet Fehlertoleranz und Lastausgleich. Erfordert <command>ethtool</command>-Unterstützung durch die Schnittstellentreiber. Eine spezielle Switch-Unterstützung ist nicht erforderlich, doch bei bestimmten Switches kann dieser Modus zu Fehlern führen.
+          </para>
+        </listitem>
+       <listitem>
+       <para>(<guimenu>6</guimenu>) <guimenu>balance-alb</guimenu></para>
+          <para>
+            Adaptiver Lastausgleich. Bietet Fehlertoleranz und Lastausgleich. Erfordert <command>ethtool</command>-Unterstützung durch die Schnittstellentreiber. Eine spezielle Switch-Unterstützung ist nicht erforderlich, doch bei bestimmten Switches kann dieser Modus zu Fehlern führen.
+          </para>
+        </listitem>
+   
+    </itemizedlist> <para>
+      Schlagen Sie im Hardware-Handbuch nach, welche Modi durch den Switch unterstützt werden.
+    </para>
+    <para>
+      Eine ausführlichere Beschreibung der Modi finden Sie unter <link xlink:href="https://www.kernel.org/doc/Documentation/networking/bonding.txt"></link>.
+    </para>
+  <procedure xml:id="network-bond-configuration">
+  <title>Erstellen eines Netzwerk-Bondings</title>
+  <step><para>Erstellen Sie eine Bonding-Schnittstelle:</para>
+  <screen>&prompt.sudo;nmcli connection add type bond con-name <replaceable>NWBOND</replaceable> ifname <replaceable>NWBOND</replaceable> bond.options "mode=active-backup"</screen>
+  <!-- JH: Please consider adding description of bond.options here -->
+  <para>
+   Ein Netzwerk-Bonding, <replaceable>NETWORK_BOND</replaceable> das den <varname>active-backup</varname>-Modus verwendet, wird erstellt.
+  </para>
+  </step>
+  <step><para>Zeigen Sie die Liste der Netzwerkschnittstellen an:</para>
+  <screen>&prompt.user;nmcli device status
+
+    DEVICE         TYPE      STATE                   CONNECTION    
+    wlan0          wifi      connected               Vision 
+    virbr0         bridge    connected (externally)  virbr0        
+    p2p-dev-wlan0  wifi-p2p  disconnected            --            
+    eth0           ethernet  unavailable             --            
+    lo             loopback  unmanaged               --   </screen>
+<para>Die Liste mit verfügbaren Schnittstellen wird angezeigt. Sie können auch Geräte hinzufügen, die nicht für das Bonding konfiguriert sind. In der angegebenen Liste ist <literal>p2p-dev-wlan0</literal> nicht konfiguriert, während <literal>virbr0</literal> konfiguriert ist und über ein Verbindungsprofil verfügt.</para>
+</step>
+<step><para>Wenn Sie <literal>p2p-dev-wlan0</literal> als Port konfigurieren möchten, erstellen Sie ein Verbindungsprofil:</para>
+<screen>&prompt.sudo;nmcli connection add type wifi-p2p slave-type bond con-name bond0-port1 ifname p2p-dev-wlan0 master bond0</screen>
+<para>Dies erstellt ein neues Profil für <literal>p2p-dev-wlan0</literal> und fügt es der <literal>bond0</literal>-Verbindung hinzu. Der Name des Bondings ist <literal>bond0</literal>.</para></step>
+<step><para>So weisen Sie <literal>virbr0</literal> zu einem Bonding zu:</para>
+<screen>&prompt.sudo;nmcli connection modify virbr0 master bond0</screen>
+<para>Das Verbindungsprofil für <literal>virbr0</literal> wird der <literal>bond0</literal>-Verbindung hinzugefügt.</para>
+</step>
+<step><para>Aktivieren Sie die Verbindung:</para>
+<screen>&prompt.sudo;nmcli connection up virbr0</screen></step>
+<step><para>Konfigurieren Sie die IPv4-Einstellungen:</para>
+<itemizedlist>
+<listitem>
+<para>So verwenden Sie <literal>bond0</literal> als Port für andere Geräte:</para>
+    <screen>&prompt.sudo;nmcli connection modify bond0 ipv4.method disabled</screen>
+</listitem>
+<listitem>
+ <para>Für die Verwendung von DHCP ist keine Konfiguration erforderlich.</para>
+</listitem>
+<listitem>
+<para>So konfigurieren Sie eine statische IPv4-Adresse, Netzwerkmaske, Standard-Gateway und DNS-Server für die <literal>bond0</literal>-Verbindung:</para>
+<screen>&prompt.sudo;nmcli connection modify bond0 ipv4.addresses '192.0.2.1/24' ipv4.gateway '192.0.2.254' ipv4.dns '192.0.2.253' ipv4.dns-search 'example.com' ipv4.method manual</screen>
+</listitem>
+</itemizedlist>  
+</step>
+<step><para>Konfigurieren Sie die IPv6-Einstellungen:</para>
+<itemizedlist>
+<listitem>
+<para>So verwenden Sie dieses Bonding-Gerät als Port für andere Geräte:</para>
+      <screen>&prompt.sudo;nmcli connection modify bond0 ipv6.method disabled</screen>
+</listitem>
+<listitem>
+<para>Zur Verwendung der zustandslosen Adressautokonfiguration (Stateless Address Autoconfiguration, SLAAC) ist keine Aktion erforderlich. </para>
+</listitem>
+<listitem>
+<para>So legen Sie eine statische IPv6-Adresse, eine Netzwerkmaske, ein Standard-Gateway und einen DNS-Server für die <literal>bond0</literal>-Verbindung fest:</para>
+      <screen>&prompt.sudo;nmcli connection modify bond0 ipv6.addresses '2001:db8:1::1/64' ipv6.gateway '2001:db8:1::fffe' ipv6.dns '2001:db8:1::fffd' ipv6.dns-search 'example.com' ipv6.method manual</screen>
+</listitem>
+</itemizedlist>    
+</step>
+<step>
+    <para>Aktivieren Sie die Verbindung:</para>
+      <screen>&prompt.sudo;nmcli connection up bond0</screen>
+</step>
+<step>
+  <para>Zeigen Sie die Verbindungen an und überprüfen Sie sie:</para>
+      <screen>&prompt.user;nmcli device</screen>
+  <para>Die Liste der Verbindungen wird angezeigt.</para>
+</step>
+</procedure></section>
+<section xml:id="configure-network-team">
+  <title>Konfigurieren eines Netzwerk-Teams</title>
+<para> Netzwerk-Teaming kombiniert zwei oder mehr Netzwerkschnittstellen in einem einzigen Team-Gerät, um die Bandbreite zu erhöhen und/oder Redundanz bereitzustellen. Das Verhalten des Teamgeräts wird mithilfe von Teaming-Modi konfiguriert. Netzwerk-Teaming kann die Bandbreite erhöhen und/oder Redundanz bieten. 
+</para>
+    
+    <itemizedlist>
+    <title>Anforderungen</title>
+      <listitem>
+        <para>
+          Netzwerkverbindung
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Vorhandene Netzwerkschnittstellen zum Einbinden in das Teamgerät
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Switch-Unterstützung im Kernel, je nach Teaming-Modus
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Das Paket <package>libteam-tools</package> ist installiert
+        </para>
+      </listitem>
+      <listitem>
+<para>Installieren Sie die Pakete <literal>teamd</literal> und <literal>NetworkManager-team</literal>:</para>
+<screen>&prompt.sudo; zypper install teamd
+&prompt.sudo; zypper install NetworkManager-team</screen>
+<para>Die Pakete <literal>teamd</literal>, <literal>NetworkManager-team</literal> und <literal>libteam-tools</literal> laufen in &productname; &productnumber; aus, da auch die Upstream-Aktivitäten auslaufen. Sie müssen bestehende Team-Schnittstellen zu Bonding-Konfigurationen migrieren, die über NetworkManager verwaltet werden. NetworkManager-Bonding unterstützt viele Bonding-Szenarien, einschließlich LACP.</para></listitem>
+<listitem>
+  <para>Installieren Sie zwei oder mehr physische oder virtuelle Geräte auf dem Server:</para>
+</listitem>
+<listitem>
+  <para>
+    Um Ethernet-Geräte als Ports des Teams zu verwenden, müssen die physischen oder virtuellen Ethernet-Geräte auf dem Server installiert und mit einem Switch verbunden sein.
+  </para>
+</listitem>
+<listitem>
+  <para>Um Bonding-, Bridge- oder VLAN-Geräte als Ports des Teams zu verwenden, erstellen Sie sie im Voraus oder wenn Sie das Team erstellen.</para>
+</listitem>
+    </itemizedlist>
+    
+    <itemizedlist>
+    <title>Einschränkungen</title>
+      <listitem>
+        <para>Teilen Sie Teams nicht auf mehrere Switches auf.</para>
+            <para>
+            In den meisten Hardwareeinrichtungen müssen alle Netzwerkschnittstellen in einem Teamgerät mit demselben Switch verbunden werden. Weitere Informationen finden Sie in der Dokumentation des Switch-Herstellers.
+          </para>
+        </listitem>
+       <listitem>
+        <para>Teaming und Virtualisierung:</para>
+        
+          <para>
+            Teamgeräte bestehen aus mehreren Netzwerkschnittstellen. In den meisten Konfigurationen sollten Sie das Teaming lediglich auf dem Host konfigurieren. Virtuelle Schnittstellen zu Gästen werden dann als Bridge zu den Team-Geräten erstellt, wodurch die Erstellung und Bereitstellung von Gästen vereinfacht wird.
+          </para>
+          <para>
+            Es ist möglich, das Teaming auf einem Gast zu konfigurieren; dies wird jedoch nicht empfohlen. Wenn Sie das Teaming in einem Gast konfigurieren, müssen Sie dem Gast mehrere Schnittstellen zuweisen und den Host ohne Teaming konfigurieren. Sie müssen auch darauf achten, den Host und seine Netzwerk-Bridges so zu konfigurieren, dass Sie das Teaming zwischen Host und Gästen nicht vermischen.
+      </para>
+        </listitem>
+    </itemizedlist>
+    <itemizedlist>
+        <title>Teaming-Modi</title>
+    <para>
+      Die folgenden Teaming-Modi sind verfügbar:
+    </para>
+    <listitem> <para><guimenu>broadcast</guimenu></para>
+          <para>
+            Der gesamte Datenverkehr wird per Broadcast an alle Schnittstellen übertragen. Bietet Fehlertoleranz. Erfordert Switch-Unterstützung.
+          </para>
+        </listitem>
+        <listitem><para><guimenu>roundrobin</guimenu></para>
+        
+          <para>
+            Die Pakete werden per Round-Robin von der ersten bis zur letzten verfügbaren Schnittstelle übertragen. Bietet Fehlertoleranz und Lastausgleich. Erfordert Switch-Unterstützung.
+          </para>
+        </listitem>
+         <listitem><para><guimenu>activebackup</guimenu></para>
+        
+          <para>
+            Nur eine Netzwerkschnittstelle ist aktiv. Wenn diese Schnittstelle ausfällt, wird eine andere Schnittstelle aktiv. Bietet Fehlertoleranz.
+          </para>
+        </listitem><listitem><para><guimenu>loadbalance</guimenu></para>
+        
+          <para>
+            Das Teamgerät überträgt Pakete über sämtliche Schnittstellen und nimmt den Lastausgleich (passiv oder aktiv) mithilfe von Hashfunktionen vor. Beim passiven Lastausgleich wird nur die BPF-Hashfunktion verwendet. Beim aktiven Lastausgleich ermittelt das Ausführungsprogramm die optimale Balance durch Verschieben der Hashes zwischen den verfügbaren Schnittstellen. Bietet Fehlertoleranz und Lastausgleich. Eine spezielle Switch-Unterstützung ist nicht erforderlich.
+          </para>
+        </listitem><listitem><para><guimenu>lacp</guimenu></para>
+        
+          <para>
+            Alle Schnittstellen in der LACP-Gruppe müssen die gleichen Geschwindigkeits- und Duplexeinstellungen aufweisen und mit demselben Switch verbunden sein. Bietet Fehlertoleranz und Lastausgleich. Erfordert <command>ethtool</command>-Unterstützung durch die Schnittstellentreiber sowie einen Switch, der die dynamische Link-Aggregation nach IEEE 802.3ad unterstützt und entsprechend konfiguriert ist. Wenn Ihr Switch diesen Modus unterstützt, ist dies der bevorzugte Modus.
+          </para>
+        </listitem>
+        </itemizedlist>
+    <para>
+      Schlagen Sie im Hardware-Handbuch nach, welche Modi durch den Switch unterstützt werden.
+    </para>
+  <procedure>
+  <title>Erstellen eines Netzwerk-Teams</title>
+  <step><para>Erstellen Sie eine Team-Schnittstelle:</para>
+  <screen>&prompt.sudo;nmcli connection add type team con-name <replaceable>CONNECTION_NAME</replaceable> ifname <replaceable>TEAM_NAME</replaceable> team.runner <replaceable>RUNNER-TYPE</replaceable></screen>
+  <para>
+  Wenn Sie beispielsweise ein Netzwerkteam <literal>team0</literal> mit dem <literal>activebackup</literal>-Runner erstellen möchten, führen Sie Folgendes aus:
+  </para>
+  <screen>&prompt.sudo;nmcli connection add type team con-name team0 ifname team0 team.runner active.backup</screen>
+  </step>
+  <step>
+  <para>Zeigen Sie die Liste der Netzwerkschnittstellen an:</para>
+  <screen>&prompt.user;nmcli device status
+  </screen>
+  <screen>DEVICE         TYPE      STATE                   CONNECTION    
+    wlan0          wifi      connected               Vision 
+    virbr0         bridge    connected (externally)  virbr0        
+    p2p-dev-wlan0  wifi-p2p  disconnected            --            
+    eth0         ethernet  unavailable             --            
+    lo             loopback  unmanaged               --     
+    </screen>
+<para>Sie können die aufgelisteten Geräte dem Team hinzufügen. In den folgenden Beispielen wird <literal>p2p-dev-wlan0</literal> und <literal>virbr0</literal> verwendet. Beachten Sie, dass <literal>p2p-dev-wlan0</literal> nicht konfiguriert ist, während <literal>virbr0</literal> ein Verbindungsprofil aufweist.
+  </para>
+</step>
+<step><para>Konfigurieren Sie die Portschnittstellen für das Team:</para>
+<!-- JH: Not sure the following commands are correct. I think this should be similar to the bond
+creation. which means to run the nmcli command twice. In the second command you operate with bond0,
+but you have not created any bond0 in this section. -->
+<screen>&prompt.sudo;nmcli connection add type wifi-p2p slave-type team con-name team0-port1 ifname p2p-dev-wlan0 master team0</screen>
+<para>Ein neues Profil wird für <literal>p2p-dev-wlan0</literal> erstellt und der <literal>team0</literal>-Verbindung hinzugefügt.</para></step>
+<step><para>Weisen Sie die bestehende Verbindung dem Team zu:</para>
+<screen>&prompt.sudo;nmcli connection modify bond0 master team0</screen>
+<para>Das Verbindungsprofil für <literal>bond0</literal> wird der <literal>team0</literal>-Verbindung hinzugefügt.</para>
+</step>
+<step><para>Aktivieren Sie die Verbindung:</para>
+<screen>&prompt.sudo;nmcli connection up bond0</screen></step>
+<step><para>Konfigurieren Sie die IPv4-Einstellungen:</para>
+<itemizedlist>
+<listitem>
+<para>So verwenden Sie dieses Team-Gerät als Port für andere Geräte:</para>
+<screen>&prompt.sudo;nmcli connection modify team0 ipv4.method disabled</screen>
+</listitem>
+<listitem>
+<para>Für die Verwendung von DHCP ist keine Konfiguration erforderlich.
+</para>
+</listitem>
+<listitem>
+<para>Konfigurieren Sie mit folgendem Kommando eine statische IPv4-Adresse, Netzwerkmaske, Standard-Gateway und DNS-Server für die <literal>bond0</literal>-Verbindung:</para>
+<screen>&prompt.sudo;nmcli connection modify team0 ipv4.addresses '192.0.2.1/24' ipv4.gateway '192.0.2.254' ipv4.dns '192.0.2.253' ipv4.dns-search 'example.com' ipv4.method manual</screen>
+</listitem>
+</itemizedlist>
+</step>
+<step><para>Konfigurieren Sie die IPv6-Einstellungen:</para>
+<itemizedlist>
+<listitem>
+<para>So verwenden Sie dieses Team-Gerät als Port für andere Geräte:</para>
+<screen>&prompt.sudo;nmcli connection modify team0 ipv6.method disabled</screen>
+</listitem>
+<listitem>
+<para>Zur Verwendung der zustandslosen Adressautokonfiguration (Stateless Address Autoconfiguration, SLAAC) ist keine Aktion erforderlich.</para>
+</listitem>
+<listitem>
+<para>So legen Sie eine statische IPv6-Adresse, eine Netzwerkmaske, ein Standard-Gateway und einen DNS-Server für die <literal>team0</literal>-Verbindung fest:</para>
+<screen>&prompt.sudo;nmcli connection modify team0 ipv6.addresses '2001:db8:1::1/64' ipv6.gateway '2001:db8:1::fffe' ipv6.dns '2001:db8:1::fffd' ipv6.dns-search 'example.com' ipv6.method manual
+</screen>
+</listitem>
+</itemizedlist>
+</step>
+<step><para>Aktivieren Sie die Verbindung:</para>
+<screen>&prompt.sudo;nmcli connection up team0</screen>
+</step>
+<step><para>So zeigen Sie den Status des Teams an:</para>
+<screen>&prompt.sudo;teamdctl team0 state</screen></step>
+</procedure>
+</section>
+<section xml:id="configure-network-bridge">
+  <title>Konfigurieren einer Netzwerk-Bridge</title>
+  <para>
+  Eine Netzwerk-Bridge ist ein Gerät, das die Kommunikation zwischen zwei oder mehr Netzwerksegmenten erleichtert und ein einziges Netzwerk aus mehreren Segmenten erstellt.
+  </para>
+<para>Wenn Sie eine Netzwerk-Bridge konfigurieren möchten, stellen Sie Folgendes sicher:</para>
+<itemizedlist>
+<listitem>
+  <para>Installieren Sie zwei oder mehr physische oder virtuelle Geräte auf dem Server.</para>
+</listitem>
+<listitem>
+  <para>
+    Wenn Sie Ethernet-Geräte als Ports für die Bridge verwenden möchten, stellen Sie sicher, dass auf dem Server physische oder virtuelle Ethernet-Geräte installiert und mit einem Switch verbunden sind.
+  </para>
+</listitem>
+<listitem>
+  <para>Wenn Sie Team-, Bonding- oder VLAN-Geräte als Ports für die Bridge verwenden, können Sie diese Geräte entweder während der Bridge-Erstellung oder vorher erstellen.</para>
+</listitem>
+</itemizedlist>
+<procedure xml:id="network-bridge-configuration">
+  <title>Erstellen einer Netzwerk-Bridge</title>
+  <step><para>Erstellen Sie eine Bridge-Schnittstelle:</para>
+  <screen>&prompt.sudo;nmcli connection add type bridge con-name <replaceable>CONNECTION_NAME</replaceable> ifname <replaceable>BRIDGE_NAME</replaceable></screen>
+  <para>
+   Erstellen Sie beispielsweise eine Bridge <literal>bridge0</literal>, indem Sie den folgenden Befehl ausführen:
+  </para>
+  <screen>&prompt.sudo;nmcli connection add type bridge con-name bridge0 ifname bridge0</screen>
+  </step>
+  <step><para>Zeigen Sie die Liste der Netzwerkschnittstellen an, um sicherzustellen, dass <literal>bridge0</literal> erstellt wird:</para>
+  <screen>&prompt.user;nmcli device status
+  
+    DEVICE         TYPE      STATE                                    CONNECTION    
+    wlan0                wifi      connected                                Vision 
+    virbr0               bridge    connected (externally)                   virbr0        
+    p2p-dev-wlan0        wifi-p2p  disconnected                             --            
+    eth0                 ethernet  unavailable                              --            
+    lo                   loopback  unmanaged                                --      
+    bridge0              bridge    connecting (getting IP configuration)    brdige0    
+    </screen>
+<para>Die Bridge befindet sich im Status zum <emphasis>Abrufen der IP-Konfiguration</emphasis>, da Sie ihr noch keine Schnittstellen zugewiesen haben. Später weisen Sie die Schnittstellen zu: <literal>p2p-dev-wlan0</literal> (nicht konfiguriert) und <literal>virbr0</literal> (mit einem Verbindungsprofil konfiguriert).
+  </para>
+</step>
+<step><para>Fügen Sie der Bridge Schnittstellen hinzu:</para>
+<screen>&prompt.sudo;nmcli connection add type wifi-p2p slave-type bridge con-name bridge0-port1 ifname p2p-dev-wlan0 master bridge0</screen>
+<para>Dies erstellt ein neues Profil für p2p-dev-wlan0 und fügt es der <literal>bridge0</literal>-Verbindung hinzu.</para></step>
+<step><para>Weisen Sie der Bridge die bestehende Verbindung zu:</para>
+<screen>&prompt.sudo;nmcli connection modify bond0 master bridge0</screen>
+<para>Dies fügt das Verbindungsprofil für <literal>bond0</literal> der <literal>bridge0</literal>-Verbindung hinzu.</para>
+</step>
+<step><para>Starten Sie die Verbindung neu:</para>
+<screen>&prompt.sudo;nmcli connection up bond0</screen></step>
+<step><para>Konfigurieren Sie die IPv4-Einstellungen:</para>
+<itemizedlist>
+<listitem>
+<para>So verwenden Sie dieses Bridge-Gerät als Port für andere Geräte:</para>
+<screen>&prompt.sudo;nmcli connection modify bridge0 ipv4.method disabled</screen>
+</listitem>
+<listitem>
+<para>Für die Verwendung von DHCP ist keine Konfiguration erforderlich.
+</para>
+</listitem>
+<listitem>
+<para>So konfigurieren Sie eine statische IPv4-Adresse, Netzwerkmaske, Standard-Gateway und DNS-Server für die <literal>bridge0</literal>-Verbindung:</para>
+<screen>&prompt.sudo;nmcli connection modify bridge0 ipv4.addresses '192.0.2.1/24' ipv4.gateway '192.0.2.254' ipv4.dns '192.0.2.253' ipv4.dns-search 'example.com' ipv4.method manual</screen>
+</listitem>
+</itemizedlist>
+</step>
+<step><para>Konfigurieren Sie die IPv6-Einstellungen:</para>
+<itemizedlist>
+<listitem>
+<para>So verwenden Sie dieses Bridge-Gerät als Port für andere Geräte:</para>
+<screen>&prompt.sudo;nmcli connection modify bridge0 ipv6.method disabled</screen>
+</listitem>
+<listitem>
+<para>Zur Verwendung der zustandslosen Adressautokonfiguration (Stateless Address Autoconfiguration, SLAAC) ist keine Aktion erforderlich.</para>
+</listitem>
+<listitem>
+<para>So legen Sie eine statische IPv6-Adresse, eine Netzwerkmaske, ein Standard-Gateway und einen DNS-Server für die <literal>bridge0</literal>-Verbindung fest:</para>
+<screen>&prompt.sudo;nmcli connection modify bridge0 ipv6.addresses '2001:db8:1::1/64' ipv6.gateway '2001:db8:1::fffe' ipv6.dns '2001:db8:1::fffd' ipv6.dns-search 'example.com' ipv6.method manual</screen>
+</listitem>
+</itemizedlist>
+</step>
+<step><para>Aktivieren Sie die Verbindung:</para>
+<screen>&prompt.sudo;nmcli connection up bridge0</screen>
+</step>
+<step><para>Überprüfen Sie die Verbindung:</para>
+<screen>&prompt.user;nmcli device</screen>
+<para>Wenn Sie einen beliebigen Port der Verbindung aktivieren, aktiviert &nm; auch die Bridge, jedoch nicht die anderen Ports davon.</para>
+<para>Alle Ports automatisch aktivieren, wenn die Bridge aktiviert ist:</para>
+<screen>&prompt.sudo;nmcli connection modify bridge0 connection.autoconnect-slaves 1</screen>
+</step>
+<step>
+  <para>Zeigen Sie den Verbindungsstatus von Ethernet-Geräten an, die Ports einer bestimmten Bridge sind.</para>
+  <screen>&prompt.sudo;ip link show master bridge0</screen>
+</step>
+<step>
+  <para>
+    Zeigen Sie den Status von Ethernet-Geräten an, die Ports eines beliebigen Bridge-Geräts sind. 
+  </para>
+  <screen>&prompt.sudo;bridge link show</screen>
+</step>
+</procedure>
+</section>
+<section xml:id="configure-vpn-connection">
+  <title>Konfigurieren einer VPN-Verbindung</title>
+  <para>
+  Eine VPN-Verbindung (Virtual Private Network) ist ein sicherer, verschlüsselter Tunnel zwischen Ihrem Gerät und einem anderen Netzwerk über das Internet.
+  </para>
+<para>Sie können eine VPN-Verbindung mit dem <command>nmcli</command>-Kommando konfigurieren.</para>
+<procedure xml:id="configure-vpn-connections">
+  <title>Installieren und Konfigurieren einer VPN-Verbindung</title>
+  <step>
+  <para>Installieren Sie OpenVPN:</para>
+  <screen>&prompt.sudo; zypper install networkmanager-openvpn</screen>
+  </step>
+  <step>
+    <para>Erstellen Sie eine VPN-Verbindung:</para>
+  <screen>&prompt.sudo;nmcli connection add type vpn con-name MyOpenVPN ifname -- vpn-type openvpn
+  </screen>
+  </step>
+  <step>
+    <para>Konfigurieren Sie die Einstellungen:</para>
+  <screen>&prompt.sudo;nmcli connection modify MyOpenVPN vpn.data "remote=<replaceable>VPN-SERVER-ADDRESS</replaceable>,username=<replaceable>YOUR-USERNAME</replaceable>"</screen>
+  <screen>&prompt.sudo;nmcli connection modify MyOpenVPN vpn.secrets "password=<replaceable>YOUR-PASSWORD</replaceable>"</screen>
+  </step>
+<step><para>Konfigurieren Sie die DNS-Einstellungen:</para>
+<screen>&prompt.sudo;nmcli connection modify MyOpenVPN ipv4.dns "8.8.8.8 8.8.4.4"</screen></step>
+<step><para>Fügen Sie Routen hinzu:</para>
+<screen>&prompt.sudo;nmcli connection modify MyOpenVPN ipv4.routes "192.168.1.0/24 192.168.1.1"</screen>
+</step>
+<step><para>Aktivieren Sie die VPN-Verbindungen:</para>
+<screen>&prompt.sudo;nmcli connection up MyOpenVPN</screen></step>
+<step><para>Stellen Sie sicher, dass die konfigurierte Verbindung aktiv ist:</para>
+<screen>&prompt.user;nmcli connection show --active</screen>
+</step>
+</procedure>
+</section>
+
+<section xml:id="migrate-teamd">
+  <title>Konvertieren der teamd-Konfiguration in &nm;</title>
+  <para>In &productname;&productnumber; laufen <command>libteam</command> und <command>teamd</command> aus, weshalb Konfigurationen für den Netzwerklastenausgleich, die in der Vergangenheit auf <command>libteam</command> basierten, in eine auf NetworkManager basierende Bonding-Schnittstelle konvertiert werden müssen.</para>
+<procedure xml:id="active-load-balancing-lacp">
+  <title>Aktiver Lastenausgleich mit LACP</title>
+    <step>
+    <para>Nachfolgend finden Sie eine Beispielkonfiguration für eine <literal>team0</literal>-Schnittstelle (<filename>/etc/sysconfig/network/ifcfg-team0</filename>), auf der die beschriebenen Befehle basieren.</para>
+    <screen>BOOTPROTO="static"
+STARTMODE="onboot"
+
+TEAM_RUNNER="lacp"
+TEAM_LACP_TX_HASH="l4,l3,eth,vlan"
+TEAM_LACP_TX_BALANCER_NAME="basic"
+TEAM_LACP_TX_BALANCER_INTERVAL="100"
+TEAM_LACP_ACTIVE=true
+TEAM_LACP_SELECT_POLICY="lacp_prio"
+TEAM_LW_NAME="ethtool"
+TEAM_LW_ETHTOOL_DELAY_UP="10"
+TEAM_LW_ETHTOOL_DELAY_DOWN="10"
+IPADDR="10.1.1.1"
+NETMASK="255.255.255.0"
+IPADDR_0="2001:db8::1"
+PREFIXLEN_0="64"
+TEAM_PORT_DEVICE_0="eth0"
+TEAM_PORT_DEVICE_1="eth3"</screen>
+<para>Diese Konfiguration beschreibt ein Netzwerk-Bonding mit aktivem Lastausgleich für ausgehenden Datenverkehr. Der Lastenausgleich für eingehenden Datenverkehr wird vom Switch übernommen.</para>
+</step>
+  <step>
+<para>Führen Sie die folgenden <command>nmcli</command>-Befehle aus, um eine Bonding-Schnittstelle (bond0) zu konfigurieren und die Ethernet-Ports hinzuzufügen:</para>
+<screen>
+&prompt.sudo; nmcli connection add type bond bond-options "...." \
+ifname bond0 con-name bond0 \
+ipv4.method manual ipv4.address 10.1.1.1/24 \
+ipv6.method manual ipv6.address 2001:db8::1/64
+&prompt.sudo; nmcli connection add type ethernet ifname eth0 con-name eth0 master bond0
+&prompt.sudo; nmcli connection add type ethernet ifname eth3 con-name eth3 master bond0
+&prompt.sudo; nmcli connection modify bond0 connection.autoconnect-slaves yes</screen>
+</step>
+<step><para>Für das oben gezeigte spezifische <literal>ifcfg-team0</literal>-Beispiel können Sie die LACP-Einstellungen in Optionen für das Bond-Gerät übersetzen, die wie folgt als „...“ dargestellt werden:</para>
+<itemizedlist>
+<listitem>
+<para><command>TX_BALANCER_NAME=basic</command> gibt den aktiven Lastenausgleich an. Es gibt keinen anderen Balancer in <literal>teamd</literal>, daher ist dies eigentlich redundant und kann ignoriert werden.</para>
+</listitem>
+<listitem>
+<para>Das für die Verwaltung des Bonds gewählte Protokoll muss dem Kernel über die Option „mode“ mitgeteilt werden. Die obige Variable <command>TEAM_RUNNER</command> spezifiziert LACP, das Link Aggregation Protocol. Dies ist durch IEEE 802.3ad definiert, und das ist auch der Name, unter dem es in der Kernel-Bond-Dokumentation bezeichnet wird. Die entsprechende Option ist also <command>mode=802.3ad</command></para>
+</listitem>
+<listitem>
+<para>Die <command>TX_HASH</command>-Einstellung beschreibt, welche Header verwendet werden, um ausgehende Pakete auf Links zu verteilen. Das Bonding-Äquivalent zu den obigen Einstellungen ist <command>xmit_hash_policy=layer3+4</command></para>
+</listitem>
+<listitem><para>Die Einstellung <command>TX_BALANCER_INTERVAL</command> beschreibt, wie häufig der Status der Ethernet-Ports überprüft wird (in Millisekunden). Die entsprechende Option ist <command>miimon=100</command>.</para></listitem>
+<listitem><para>Die <command>LW_NAME</command>-Variable spezifiziert die Link-Watch-Methode. Der Bonding-Treiber kann die Verfügbarkeit eines Links mit einer von zwei Methoden überprüfen; entweder durch die Verwendung einiger generischer ioctls oder durch die Verwendung der internen <command>netif_carrier_ok</command>-Logik des NIC-Treibers. Wenn <command>LW_NAME</command> auf <command>ethtool</command> gesetzt ist, wählen Sie <command>use_carrier=0</command>; andernfalls wählen Sie <command>use_carrier=1</command>.</para>
+<para>Wenn ethtool verwendet wird, können die entsprechenden DELAY-Werte in die Bonding-Optionen updelay bzw. downdelay übersetzt werden.</para>
+<para>Mit allen oben genannten Einstellungen verwendet der erste <command>nmcli</command>-Befehl also bond-options <command>mode=802.3ad,miimon=100,xmit_hash_policy=layer3+4,use_carrier=0,updelay=10,downdelay=10</command>.</para><para>Die resultierende Konfiguration ist persistent; sie wird bei jedem Neustart des Systems aktiviert.</para></listitem>
+</itemizedlist>
+</step>
+</procedure>
+<procedure xml:id="active-passive">
+<title>Aktiv-Passiv-Setups mit MII-Überwachung</title>
+<step><para>Dies ist eine weitere Art der Verwendung von Active-Backup, bei der zwei oder mehr Ethernet-Ports zur Redundanz bei Netzwerkausfällen genutzt werden. Normalerweise ist jede NIC mit einem anderen Switch verbunden, um einen separaten Netzwerkpfad aufzubauen. Wenn der aktive Link ausfällt, wird die Verbindung automatisch auf den sekundären Port umgeschaltet.</para>
+<para>Eine typische ifcfg-Datei für ein Teaming-basiertes Active-Backup-Setup würde wie folgt aussehen (ohne die BOOTPROTO- und IPADDR-Einstellungen usw. aus dem oben genannten Beispiel).</para>
+<screen>TEAM_RUNNER="activebackup"
+TEAM_LW_NAME="ethtool"
+TEAM_PORT_DEVICE_0="eth0"
+TEAM_PORT_DEVICE_1="eth3"</screen>
+</step>
+<step>
+<para>Führen Sie den folgenden Befehl aus, um Konfigurationen auf NetworkManager-basierte Bonding-Verbindungen zu migrieren.</para>
+<itemizedlist>
+<listitem><para>Der Parameter mode muss auf <command>mode=active-backup</command> gesetzt werden.</para></listitem>
+<listitem><para>Die hier gewählte Link-Watch-Methode ist ethtool, was <command>miimon=100 use_carrier=0</command> entspricht.</para></listitem>
+</itemizedlist>
+</step>
+</procedure>
+<procedure xml:id="active-passive-arp">
+<title>Aktiv-Passiv-Setups mit ARP zur Link-Überwachung</title>
+<step><para>Der activebackup-Runner in teamd unterstützt neben ethtool auch andere Methoden zur Link-Überwachung, insbesondere ARP-Pings. Ein typischer Konfigurationsausschnitt würde wie folgt aussehen:</para>
+<screen>TEAM_RUNNER="activebackup"
+TEAM_LW_NAME="arp_ping"
+TEAM_LW_ARP_PING_TARGET=10.1.2.3
+TEAM_LW_ARP_PING_INTERVAL=60
+</screen>
+</step>
+<step>
+<para>Dies entspricht bond-options <command>mode=active-backup arp_ip_target=10.1.2.3 arp_interval=60</command>.</para>
+<para>Andere von Teams unterstützte Methoden zur Link-Überwachung werden vom Kernel-Bonding-Treiber nicht unterstützt. Insbesondere wenn Sie <command>nsna_ping</command> verwenden, müssen Sie auf die Verwendung von ARP-Pings umstellen.</para>
+</step>
+</procedure>
+<procedure xml:id="manage-unused-interface">
+<title>Verwaltung nicht verwendeter Schnittstellen</title>
+<para>Standardmäßig verwaltet NetworkManager alle auf dem System verfügbaren Netzwerkschnittstellen. Dies kann in einigen Konfigurationen manchmal zu Problemen führen. In diesem Fall können Sie NetworkManager so konfigurieren, dass die NICs nicht verwaltet werden, indem Sie sie zu <command>/etc/NetworkManager/conf.d/unmanaged-devices.conf</command> hinzufügen.</para>
+<step><para>Um eth1 vollständig zu ignorieren, auch nach einem Neustart, fügen Sie den folgenden Inhalt zu <command>/etc/NetworkManager/conf.d/unmanaged-devices.conf</command> hinzu:</para>
+<screen>[keyfile]
+unmanaged-devices=interface-name:eth1</screen>
+</step>
+</procedure>
+</section>
+</topic>

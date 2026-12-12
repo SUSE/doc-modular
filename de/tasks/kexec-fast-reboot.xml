@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/tuning_kexec.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="kexec-fast-reboot"
+ role="task" xml:lang="de-de"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Neustart eines Systems mit &kexec;</title>
+    <meta name="maintainer" content="ssarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Der Neustart mit &kexec; ist ein zweistufiger Prozess: Laden eines Ziel-Kernels und dessen initrd in den Arbeitsspeicher, entweder automatisch über den Standard-Bootloader-Eintrag oder manuell mit benutzerdefinierten Parametern, und Auslösen des Neustarts mit <command>systemctl kexec</command>.
+      </para>
+    </abstract>
+  </info>
+  <para>
+    Das Paket <package>kexec-tools</package> stellt den Befehl <command>kexec</command> bereit. <command>kexec-bootloader</command>, das den Standard-Boot-Eintrag lädt, ist Teil des Pakets <package>update-bootloader</package>. Beide Pakete werden standardmäßig installiert. Um zu bestätigen, dass sie vorhanden sind:
+  </para>
+  <screen>&prompt.user; rpm -q kexec-tools update-bootloader</screen>
+  <important>
+    <title>Nicht angewendete Bootloader-Änderungen werden wirksam</title>
+    <para>
+      <command>kexec-bootloader</command> lädt den Standard-Boot-Eintrag mit den Kernel-Optionen, die aktuell in der Bootloader-Konfiguration festgelegt sind. Diese Optionen beinhalten Änderungen in <filename>/etc/default/grub</filename>, die Sie noch nicht angewendet haben.
+    </para>
+  </important>
+  <procedure>
+    <step>
+      <para>
+        Stellen Sie sicher, dass keine wichtigen Dienste ausgeführt werden und außer Ihnen keine Benutzer angemeldet sind, da ein &kexec;-Neustart das System sofort nach dem Auslösen neu startet.
+      </para>
+    </step>
+    <step>
+      <para>
+        Optional: Überprüfen Sie, welcher Kernel, welche initrd und welche Kernel-Optionen geladen werden, ohne etwas zu laden:
+      </para>
+      <screen>&prompt.sudo; kexec-bootloader --dry-run -D</screen>
+      <para os="sles;sles4sap">Beispielausgabe von einem &x86-64;-System:</para>
+      <screen os="sles;sles4sap">Image  : /usr/lib/modules/6.12.0-160099.49-default/vmlinuz
+Initrd : /boot/initrd-6.12.0-160099.49-default
+Append : splash=silent mitigations=auto quiet security=selinux crashkernel=72M,low crashkernel=394M,high
+Root   : root=UUID=b06935f0-ff2e-49e7-9aec-e72b252abc7d
+Kexec call: kexec --kexec-syscall-auto --load '/usr/lib/modules/6.12.0-160099.49-default/vmlinuz' --initrd='/boot/initrd-6.12.0-160099.49-default' --append='root=UUID=b06935f0-ff2e-49e7-9aec-e72b252abc7d splash=silent mitigations=auto quiet security=selinux crashkernel=72M,low crashkernel=394M,high'</screen>
+    </step>
+    <step>
+      <para>
+        Standard-Boot-Eintrag in den Arbeitsspeicher laden:
+      </para>
+      <screen>&prompt.sudo; kexec-bootloader</screen>
+    </step>
+    <step>
+      <para>
+        Optional: Um doch einen vollständigen Neustart durchzuführen, zum Beispiel für ein ausstehendes Firmware-Update, entladen Sie den Kernel:
+      </para>
+      <screen>&prompt.sudo; kexec -u</screen>
+      <para>
+        Solange ein Kernel geladen ist, verwendet jeder Neustart &kexec;, einschließlich eines Neustarts mit <command>systemctl reboot</command>. Nach dem Entladen starten Sie mit <command>systemctl
+        reboot</command> neu, anstatt mit dem nächsten Schritt fortzufahren.
+      </para>
+    </step>
+    <step>
+      <para>
+        Neustart mit &kexec;:
+      </para>
+      <screen>&prompt.sudo; systemctl kexec</screen>
+      <para>
+        <command>systemctl kexec</command> fährt das System ordnungsgemäß herunter und startet dann den geladenen Kernel. Wenn kein Kernel geladen ist, versucht der Befehl, selbst einen zu finden. Automatisches Laden funktioniert nur auf Systemen, die mit UEFI booten und Boot-Einträge verwenden, die der Boot Loader Specification entsprechen. Andernfalls schlägt der Befehl mit <literal>No kexec kernel loaded and
+        autodetection failed.</literal> fehl. Laden Sie in diesem Fall den Kernel zuerst mit <command>kexec-bootloader</command>.
+      </para>
+    </step>
+    <step>
+      <para>
+        Sobald das System wieder läuft, überprüfen Sie die Kernel-Meldungen des aktuellen Bootvorgangs auf Warnungen:
+      </para>
+      <screen>&prompt.sudo; journalctl -k -p warning -b</screen>
+      <para>
+        Bestätigen Sie dann, dass das System den erwarteten Kernel ausführt:
+      </para>
+      <screen>&prompt.user; uname -r</screen>
+    </step>
+  </procedure>
+  <remark>ssarkar: tested on SLES 16.1 x86-64 with BIOS boot (2026-10-30): systemctl kexec
+  without a loaded kernel fails with the autodetection message; kexec-bootloader followed by
+  systemctl kexec reboots with kexec and uses the current /etc/default/grub options; with a
+  kernel loaded, systemctl reboot also reboots with kexec; kexec -u unloads it. 16.0 ships the
+  same kexec-load.service and systemd 257. Not run on UEFI, AArch64, POWER or IBM Z. The
+  kernel image names per architecture are from the kernel-default package file lists
+  (6.12.0-160000.26.1) and the SL-16.1 kernel spec.</remark>
+  <section xml:id="kexec-fast-reboot-manual">
+    <title>Manuelles Laden eines Kernels</title>
+    <para>
+      Um einen anderen Kernel als den des Standard-Booteintrags oder einen Kernel mit anderen Optionen zu starten, laden Sie ihn mit <command>kexec -l</command> und geben Sie Kernel, Initrd und Kernel-Optionen selbst an:
+    </para>
+    <screen>&prompt.sudo; kexec -l <replaceable>KERNEL_IMAGE</replaceable> --initrd=<replaceable>INITRD_IMAGE</replaceable> --append="<replaceable>KERNEL_OPTIONS</replaceable>"</screen>
+    <para>
+      Auf &productnameshort; befinden sich Kernel-Images in <filename>/usr/lib/modules/<replaceable>KERNEL_VERSION</replaceable>/</filename> und Initrds in <filename>/boot/initrd-<replaceable>KERNEL_VERSION</replaceable></filename>. <phrase os="sles4nvidia">Die Kernel-Image-Datei heißt <filename>Image</filename>.</phrase><phrase os="sles;sles4sap">Der Name der Kernel-Image-Datei, <replaceable>IMAGE_NAME</replaceable>, hängt von der Architektur ab:</phrase>
+    </para>
+    <itemizedlist os="sles;sles4sap">
+      <listitem>
+        <para>
+          &x86-64;: <filename>vmlinuz</filename>
+        </para>
+      </listitem>
+      <listitem os="sles">
+        <para>
+          &aarch64;: <filename>Image</filename>
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          &power;: <filename>vmlinux</filename>
+        </para>
+      </listitem>
+      <listitem os="sles">
+        <para>
+          &zseries;: <filename>image</filename>
+        </para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      Um die Kernel-Optionen des laufenden Systems wiederzuverwenden, verwenden Sie <option>--reuse-cmdline</option> anstelle von <option>--append</option>.
+    </para>
+    <example>
+      <title>Erneutes Laden des laufenden Kernels mit seinen aktuellen Optionen</title>
+      <screen os="sles;sles4sap">&prompt.sudo; kexec -l /usr/lib/modules/$(uname -r)/<replaceable>IMAGE_NAME</replaceable> \
+    --initrd=/boot/initrd-$(uname -r) --reuse-cmdline</screen>
+      <screen os="sles4nvidia">&prompt.sudo; kexec -l /usr/lib/modules/$(uname -r)/Image \
+    --initrd=/boot/initrd-$(uname -r) --reuse-cmdline</screen>
+    </example>
+    <para>
+      Starten Sie dann mit <command>systemctl kexec</command> neu, was das System sauber herunterfährt, bevor es den geladenen Kernel startet. <command>kexec -e</command> startet den geladenen Kernel ebenfalls, jedoch sofort und ohne <command>shutdown</command>(8) aufzurufen, sodass Dienste nicht sauber beendet werden.
+    </para>
+  </section>
+</topic>

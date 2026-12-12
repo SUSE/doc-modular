@@ -1,0 +1,475 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="virt-v2v-vmware-migration"
+  role="reference" xml:lang="ja-jp"
+  xmlns="http://docbook.org/ns/docbook" version="5.2"
+  xmlns:its="http://www.w3.org/2005/11/its"
+  xmlns:xi="http://www.w3.org/2001/XInclude"
+  xmlns:xlink="http://www.w3.org/1999/xlink"
+  xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title><command>virt-v2v</command> を使用した VMware 仮想マシンから KVM への変換</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        <command>virt-v2v</command> は、&vmware; やその他のハイパーバイザーから仮想マシンを変換し、&kvm; 上で実行できるようにします。このガイドでは、Windows Server 2022 ゲストの変換に焦点を当て、前提条件、準備、および変換プロセスについて説明します。
+      </para>
+    </abstract>
+  </info>
+
+  <section xml:id="sec-virt-v2v-overview">
+    <title>機能の概要</title>
+    <para>
+      <command>virt-v2v</command> は、サードパーティの仮想マシンを &qemu;/&kvm; 上で実行可能な形式に変換するためのコマンドラインツールです。これは <command>virt-v2v</command> パッケージの一部であり、内部で libguestfs を使用しています。
+    </para>
+    <para>
+      &svirtualization; は、VMware 仮想マシンを変換するために、Forklift 移行ツール経由で <command>virt-v2v</command> を使用します。同じツールをコマンドラインで直接使用して、個別に変換することもできます。
+    </para>
+    <note>
+      <title>サポートされているソース形式</title>
+      <para>
+        <command>virt-v2v</command> は、VMware (VMX/VMDK)、Xen、libvirt、および物理マシンからの変換をサポートしています。このセクションでは、VMware から &kvm; への変換について説明します。
+      </para>
+    </note>
+  </section>
+
+  <section xml:id="sec-virt-v2v-prerequisites">
+    <title>前提条件</title>
+    <para>
+      仮想マシンを変換する前に、&kvm; ホストで以下の要件が満たされていることを確認してください。
+    </para>
+    <itemizedlist mark="bullet" spacing="normal">
+      <listitem>
+        <para>
+          インストール済みの <literal>virt-v2v</literal> パッケージ:
+        </para>
+        <screen>&prompt.sudo;<command>zypper install virt-v2v</command></screen>
+      </listitem>
+      <listitem>
+        <para>
+          インストール済みの <literal>guestfs-winsupport</literal> パッケージ (Windows ゲストに必要):
+        </para>
+        <screen>&prompt.sudo;<command>zypper install guestfs-winsupport</command></screen>
+      </listitem>
+      <listitem>
+        <para>
+          &vmdp; ISOイメージ。&scc; または SUSE ダウンロードポータルから最新の &vmdpa; ISO をダウンロードします。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          &kvm; ホスト上でローカルまたは NFS 経由でアクセス可能なソース VMware VM ファイル (VMX および VMDK)。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          変換された VM ディスクイメージを保存するために、ターゲットホスト上に十分なディスク容量があること。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+
+  <section xml:id="sec-virt-v2v-preparation">
+    <title>VMDP ドライバーの準備</title>
+    <para>
+      Windows ゲストの場合、<command>virt-v2v</command> を使用するには、ホスト上で virtio ドライバーと Windows ツールを利用できる必要があります。&vmdpa; ISO には、正しいディレクトリ構造を設定するヘルパースクリプトが用意されています。
+    </para>
+
+    <section xml:id="pro-virt-v2v-prepare-vmdp">
+      <title>VMDP ドライバーのセットアップ</title>
+      <para>
+        &vmdpa; ISO をマウントし、<filename>v2v_scripts</filename> ディレクトリから <command>virt-v2v-vmdp.sh</command> スクリプトを実行します。
+      </para>
+      <procedure>
+       <step>
+        <para>
+         &vmdpa; ISO をマウントします。
+        </para>
+        <screen>&prompt.sudo;<command>mount -o loop /path/to/vmdp-<replaceable>VERSION</replaceable>.iso /mnt</command></screen>
+       </step>
+       <step>
+        <para>
+         セットアップスクリプトを実行します。
+        </para>
+        <screen>&prompt.sudo;<command>/mnt/v2v_scripts/virt-v2v-vmdp.sh /mnt/vmdp-<replaceable>VERSION</replaceable></command></screen>
+       </step>
+       <step>
+        <para>
+         ISOをアンマウントします。
+        </para>
+        <screen>&prompt.sudo;<command>umount /mnt</command></screen>
+       </step>
+      </procedure>
+      <para>
+        スクリプトは次の処理を実行します。
+      </para>
+      <itemizedlist mark="bullet" spacing="normal">
+        <listitem>
+          <para>
+            <command>virt-v2v</command> が想定するディレクトリレイアウトで、<filename>/usr/share/virtio-win/</filename> に virtio ドライバーをインストールします。
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            <filename>pvxsvc.exe</filename> およびその他の必要な Windows ツールを <filename>/usr/share/virt-tools/</filename> に配置します。
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            重要ではない警告を抑制するために、QEMU Guest Agent MSI および Balloon Server のプレースホルダーファイルを作成します。
+          </para>
+        </listitem>
+      </itemizedlist>
+      <important>
+        <title>ドライバーファイルを手動でコピーしないでください</title>
+        <para>
+          VMDP ファイルを <filename>/usr/share/virt-tools/</filename> または <filename>/usr/share/virtio-win/</filename> に手動で展開してコピーしないでください。&productnameshort; &productnumber; 上の <command>virt-v2v</command> が想定するディレクトリ構造は、以前のバージョンとは異なります。正しいレイアウトを確保するために、必ず <command>virt-v2v-vmdp.sh</command> スクリプトを使用してください。
+        </para>
+      </important>
+    </section>
+  </section>
+
+  <section xml:id="sec-virt-v2v-conversion">
+    <title>VMware VM の変換</title>
+    <para>
+      <command>virt-v2v</command> コマンドを使用して VMware VM を変換します。次の例では、Windows Server 2022 VM を変換します。
+    </para>
+    <screen>&prompt.sudo;<command>virt-v2v -i vmx /path/to/windows2022.vmx \
+  -o local -of qcow2 -os /path/to/output/dir \
+  --network vmware-network-name:target-bridge-name</command></screen>
+    <para>
+      主なコマンドオプション:
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term><option>-i vmx</option></term>
+        <listitem>
+          <para>
+            入力モード: VMware VMX 設定ファイルを読み取ります。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><option>-o local</option></term>
+        <listitem>
+          <para>
+            出力モード: ディスクイメージと XML 設定をローカルファイルシステムに書き込みます。<option>-o libvirt</option> を使用して libvirt で VM を直接定義します（事前に設定されたストレージプールが必要です）。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><option>-of qcow2</option></term>
+        <listitem>
+          <para>
+            出力ディスク形式。スペース効率の観点から <literal>qcow2</literal> が推奨されます。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><option>-os</option> <replaceable>output-storage</replaceable></term>
+        <listitem>
+          <para>
+            出力ストレージパス。<option>-o local</option> の場合、これはディレクトリパスです。<option>-o libvirt</option> の場合、これは libvirt ストレージプール名です。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><option>--network</option> <replaceable>source:target</replaceable></term>
+        <listitem>
+          <para>
+            VMware ネットワーク名をターゲットブリッジまたは libvirt ネットワーク名にマッピングします。省略した場合、生成された XML でネットワークデバイスのマッピングを手動で調整する必要がある場合があります。
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+
+    <section xml:id="sec-virt-v2v-conversion-libvirt">
+      <title>libvirt 出力モードの使用</title>
+      <para>
+        変換された VM を libvirt で直接定義するには、<option>-o libvirt</option> を使用します。
+      </para>
+      <screen>&prompt.sudo;<command>virt-v2v -i vmx /path/to/windows2022.vmx \
+  -o libvirt -of qcow2 -os default \
+  --network vm-network:default</command></screen>
+      <para>
+        <option>-os</option> パラメーターは、libvirt ストレージプール名を指定します。変換を実行する前に、プールが存在し、十分な空き容量があることを確認してください。
+      </para>
+    </section>
+  </section>
+
+  <section xml:id="sec-virt-v2v-post-conversion">
+    <title>変換後の手順</title>
+    <para>
+      変換が正常に完了したら、以下の手順に従って移行を完了してください。
+    </para>
+    <orderedlist numeration="arabic" spacing="normal">
+      <listitem>
+        <para>
+          変換された VM を起動します。初回起動時に、VM は virtio ドライバーをインストールします。この処理中に、VM が 1 回または 2 回再起動する場合があります。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          VM が安定したら、電源を切り、最適なグラフィックスパフォーマンスを得るためにビデオアダプターを virtio（viogpudo）に変更します。これは <command>virsh edit</command> または &vmm; GUI を使用して実行できます。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          VM を再度起動します。ドライバーのインストールが完了し、通常通り起動します。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Windows デバイスマネージャーで、ディスク、ネットワーク、およびグラフィックスに対して virtio ドライバーがアクティブであることを確認します。
+        </para>
+      </listitem>
+    </orderedlist>
+    <note>
+      <title>UEFIブート要件</title>
+      <para>
+        Windows Server 2022 およびその他の最新の Windows ゲストでは、ターゲット上で UEFI ブートファームウェアが必要になる場合があります。<command>virt-v2v</command> はこれを自動的に検出し、適切なファームウェアタイプを設定します。VM が起動しない場合は、VM 設定のファームウェア設定を確認してください。
+      </para>
+    </note>
+  </section>
+
+  <section xml:id="sec-virt-v2v-warnings">
+    <title>変換中に予想される警告</title>
+    <para>
+      以下の警告は情報提供を目的としたものであり、無視しても問題ありません。
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term>QEMU Guest Agent MSI が見つかりません</term>
+        <listitem>
+          <para>
+            <literal>virt-v2v: warning: QEMU Guest Agent MSI not found on tools ISO/directory.</literal>
+          </para>
+          <para>
+            &vmdpa; は、スタンドアロンの QEMU Guest Agent MSI パッケージを提供していません。ゲストエージェントは VMDP <filename>setup.exe</filename> に含まれており、変換された VM の初回起動時に自動的にインストールされます。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Balloon Server が見つかりません</term>
+        <listitem>
+          <para>
+            <literal>virt-v2v: warning: Balloon Server (blnsvr.exe) not found on tools ISO/directory.</literal>
+          </para>
+          <para>
+            &vmdpa; は、バルーン機能を提供するために <filename>blnsvr.exe</filename> の代わりに <filename>pvxsvc.exe</filename> を使用します。このサービスは、変換された VM の初回起動時にインストールされます。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>乱数シードを設定できませんでした</term>
+        <listitem>
+          <para>
+            <literal>virt-v2v: warning: random seed could not be set for this type of guest</literal>
+          </para>
+          <para>
+            この警告は、<command>virt-v2v</command> がゲストの乱数シードを設定できなかったことを示しています。これは変換結果に影響しません。
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+
+  <section xml:id="sec-virt-v2v-troubleshooting">
+    <title>トラブルシューティング</title>
+
+    <section xml:id="sec-virt-v2v-trouble-hivex">
+      <title>検査中の <literal>Hivex.Error</literal></title>
+      <para>
+        <command>virt-v2v</command> が次のエラーで失敗する場合:
+      </para>
+      <screen>virt-v2v: error: libguestfs error: inspect_os: internal error:
+inspect_os: unhandled exception thrown: Hivex.Error</screen>
+      <para>
+        このエラーは、libguestfs が Windows レジストリハイブファイルを解析できない場合に発生します。考えられる原因と解決策:
+      </para>
+      <itemizedlist mark="bullet" spacing="normal">
+        <listitem>
+          <para>
+            必ず、最新バージョンの <literal>virt-v2v</literal> および <literal>guestfs-winsupport</literal> を実行してください。
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            変換を実行する前に、環境変数 <envar>LIBGUESTFS_BACKEND=direct</envar> を設定してください:
+          </para>
+          <screen>&prompt.user;<command>export LIBGUESTFS_BACKEND=direct</command></screen>
+        </listitem>
+        <listitem>
+          <para>
+            変換前に VMware VM でディスクチェックを実行し、ソース VMDK ディスクが破損していないことを確認してください。
+          </para>
+        </listitem>
+      </itemizedlist>
+    </section>
+
+    <section xml:id="sec-virt-v2v-trouble-drivers-missing">
+      <title>virtio ドライバーが見つかりません</title>
+      <para>
+        警告が表示された場合:
+      </para>
+      <screen>virt-v2v: warning: there are no virtio drivers available for this
+version of Windows (10.0 x86_64 Server win2k22).  virt-v2v looks
+for drivers in /usr/share/virtio-win</screen>
+      <para>
+        これは、<command>virt-v2v</command> が検出された Windows バージョンの virtio ドライバーを見つけられなかったことを意味します。ゲストは virtio の代わりに、より低速なエミュレートデバイスで構成されます。
+      </para>
+      <para>
+        解決策: &vmdpa; ISO から <command>virt-v2v-vmdp.sh</command> スクリプトを実行してください。このスクリプトは、正しいディレクトリレイアウトでドライバーをインストールします。SLES 16 では、Windows Server 2022 の想定されるドライバーパスは <filename>/usr/share/virtio-win/drivers/amd64/2k22/</filename> です。
+      </para>
+      <important>
+        <title>回避策として手動でシンボリックリンクを作成しないでください</title>
+        <para>
+          <filename>2k22</filename> から別のドライバーディレクトリ（例: <filename>win11</filename>）へのシンボリックリンクを作成すると警告は抑制される可能性がありますが、サポートされている設定ではありません。常に最新の &vmdpa; ISO を使用して <command>virt-v2v-vmdp.sh</command> スクリプトを実行してください。
+        </para>
+      </important>
+    </section>
+
+    <section xml:id="sec-virt-v2v-trouble-boot-fail">
+      <title>変換後にVMが起動しない（Windows Server 2019/2022/2025）</title>
+      <para>
+        Windows Server 2019、2022、または2025を変換した後、<quote>Inaccessible Boot Device</quote>エラーまたはページフォールトのブルースクリーンが発生し、VMが起動しない場合があります。
+      </para>
+      <para>
+        この問題は、virtioブロックドライバーのインストールパスが原因です。これらのWindowsバージョンでは、VMDPセットアップは更新されたvirtioブロックドライバーをDIRID 13を使用してドライバーストアディレクトリ（<filename>\windows\system32\driverstore\filerepository</filename>）にインストールし、同時に<filename>\windows\system32\drivers</filename>（DIRID 12）からドライバーを削除します。Windowsは次回の起動時にブロックドライバーを見つけることができません。
+      </para>
+      <para>
+        解決策：修正が含まれている比較的新しい&vmdpa; ISO（バージョン2.5以降）を使用していることを確認してください。更新されたVMDP <filename>setup.exe</filename>はドライバーを両方の場所にコピーするため、VMは正しく起動できます。
+      </para>
+      <para>
+        古いVMDPバージョンでVMが起動しない場合は、ドライバーストアから<filename>\windows\system32\drivers</filename>へvirtioブロックドライバーを手動でコピーすることで、起動機能を復元できます。
+      </para>
+    </section>
+
+    <section xml:id="sec-virt-v2v-trouble-network">
+      <title>ネットワークマッピングの問題</title>
+      <para>
+        <option>--network</option>マッピングが失敗した場合、変換されたVMのネットワークインタフェースが正しく構成されない可能性があります。解決方法：
+      </para>
+      <itemizedlist mark="bullet" spacing="normal">
+        <listitem>
+          <para>
+            ソースネットワーク名がVMware VMXファイルで定義されているネットワーク名と一致していることを確認してください。
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            変換前に、ターゲットのブリッジまたはlibvirtネットワークがホスト上に存在することを確認してください。
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            <option>-o libvirt</option>を使用している場合は、<command>virsh net-create</command>を使用して一致する名前のlibvirtネットワークを作成してください。
+          </para>
+        </listitem>
+      </itemizedlist>
+    </section>
+
+    <section xml:id="sec-virt-v2v-trouble-debug">
+      <title><command>virt-v2v</command>のデバッグ</title>
+      <para>
+        デバッグ用に詳細な出力を有効にするには、<option>-v</option>オプションを指定して<command>virt-v2v</command>を実行します。
+      </para>
+      <screen>&prompt.sudo;<command>virt-v2v -v -i vmx /path/to/vm.vmx -o local -of qcow2 -os /output/dir</command></screen>
+      <para>
+        libguestfsの追加デバッグを行うには、以下を設定します。
+      </para>
+      <screen>&prompt.user;<command>export LIBGUESTFS_DEBUG=1</command></screen>
+      <screen>&prompt.user;<command>export LIBGUESTFS_TRACE=1</command></screen>
+    </section>
+  </section>
+
+  <section xml:id="sec-vmdp-iso-contents">
+    <title>VMDP ISOの内容およびその他の用途</title>
+
+    <section xml:id="sec-vmdp-iso-install-drivers">
+      <title>VM作成時のドライバーのインストール</title>
+      <para>
+        VMDP ISOは、KVM VMで仮想CDとして読み込むことで、Windowsのインストール中にVirtIO BlockまたはSCSIドライバーを提供できます。<guimenu>Windowsのインストール場所を選択してください</guimenu>画面で、<guimenu>ドライバーの読み込み</guimenu>を選択し、プロンプトに従って適切なドライバーを選択します。
+      </para>
+    </section>
+
+    <section xml:id="sec-vmdp-iso-full-content">
+      <title>XenおよびKVM向けのVMDPの全内容</title>
+      <para>
+        このISOには、インストールを柔軟に行えるよう拡張されたコンテンツとともに、完全なVMDP <filename>setup.exe</filename>も含まれています。これらは、XenとKVMのどちらでホストされるWindows VMでも使用できます。
+      </para>
+    </section>
+  </section>
+
+  <section xml:id="sec-virt-v2v-example-w2k22">
+    <title>完全な例：Windows Server 2022</title>
+    <para>
+      以下の例は、VMwareから&kvm;へのWindows Server 2022 VMの完全な変換を示しています。
+    </para>
+    <procedure>
+     <step>
+      <para>
+       &vmdpa; ISOをマウントします。
+      </para>
+      <screen>&prompt.sudo;<command>mount -o loop /data/isos/vmdp/vmdp-VERSION.iso /mnt</command></screen>
+     </step>
+     <step>
+      <para>
+       セットアップスクリプトを実行します。
+      </para>
+      <screen>&prompt.sudo;<command>/mnt/v2v_scripts/virt-v2v-vmdp.sh /mnt/vmdp-VERSION</command></screen>
+     </step>
+     <step>
+      <para>
+       ISOをアンマウントします。
+      </para>
+      <screen>&prompt.sudo;<command>umount /mnt</command></screen>
+     </step>
+     <step>
+      <para>
+       直接バックエンドを使用して<literal>Hivex.Error</literal>の問題を回避します。
+      </para>
+      <screen>&prompt.user;<command>export LIBGUESTFS_BACKEND=direct</command></screen>
+     </step>
+     <step>
+      <para>
+       VMを変換し、libvirtで直接定義します。
+      </para>
+      <screen>&prompt.sudo;<command>virt-v2v -i vmx /srv/vmware/windows2022/windows2022.vmx \
+  -o libvirt -of qcow2 -os default \
+  --network "VM Network":default</command></screen>
+     </step>
+    </procedure>
+    <para>
+      変換の完了後：
+    </para>
+    <orderedlist numeration="arabic" spacing="normal">
+      <listitem>
+        <para>
+          VMを起動します：<command>virsh start windows2022</command>
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          VMを再起動させます（virtio ドライバーのインストール）
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          安定したら、電源を切り、ビデオデバイスをvirtioに切り替えます
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          再起動し、すべてのvirtio ドライバーがアクティブであることを確認します
+        </para>
+      </listitem>
+    </orderedlist>
+  </section>
+</topic>

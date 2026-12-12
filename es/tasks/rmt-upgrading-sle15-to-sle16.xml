@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/rmt_install.xml -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="rmt-upgrading-sle15-to-sle16"
+ role="task" xml:lang="es-es"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Actualización de un servidor &rmt; de &sle;&nbsp;15 a &productnameshort;&nbsp;&productnumber;</title>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Después de actualizar un servidor &rmt; existente de &sle;&nbsp;15&nbsp;SP7 a &productname;&nbsp;&productnumber;, repare dos cambios de plataforma. Hasta que lo haga, &rmt; seguirá sin estar disponible.</para>
+    </abstract>
+  </info>
+  <para>Repare los dos cambios de plataforma siguientes:</para>
+<itemizedlist>
+<listitem><para><emphasis role="bold">Sustitución de la pila de red:</emphasis> &productnameshort;&nbsp;&productnumber; elimina el marco de trabajo de red heredado <literal>wicked</literal> y estandariza &nm; como la única pila de control de red.</para></listitem>
+  <listitem><para><emphasis role="bold">Marco de control de acceso obligatorio:</emphasis> &productnameshort;&nbsp;&productnumber; sustituye <literal>AppArmor</literal> por &selnx; en modo <literal>enforcing</literal> de forma predeterminada.</para></listitem>
+</itemizedlist>
+  <para>
+    Actualice el propio host utilizando el sistema de migración de la distribución, tal como se describe en <link os="sles" xlink:href="https://documentation.suse.com/sles/&productnumber;1/html/SLES-upgrading/">Actualización a &productname;&nbsp;&productnumber;</link><link os="sles4sap" xlink:href="https://documentation.suse.com/sles-sap/&productnumber;1/html/SAP-upgrading/">Actualización a &productname;&nbsp;&productnumber;</link>. Esta sección solo cubre los pasos específicos para un host que ejecuta &rmt;.
+  </para>
+
+  <important>
+    <title>Una actualización correcta puede dejar &rmt; sin estar disponible aun así</title>
+    <para>
+      El sistema de migración de la distribución informa de que la actualización de la distribución se ha realizado correctamente, pero no de los servicios que se ejecutan en el host. Incluso cuando cada unidad de <literal>suse-migration-*</literal> finaliza con <literal>Result=success</literal> y <filename>/var/log/distro_migration.exitcode</filename> contiene <literal>0</literal>, &rmt; no se inicia hasta que complete los pasos siguientes.
+    </para>
+  </important>
+
+  <section xml:id="rmt-upgrading-sle15-to-sle16-before">
+    <title>Preparación de la actualización</title>
+
+    <procedure>
+      <step>
+        <para>
+          Realice una copia de seguridad del archivo de configuración de &rmt; y de la base de datos &rmt; en una ubicación fuera del host:
+        </para>
+<screen>&prompt.root;<command>cp /etc/rmt.conf /root/rmt.conf.backup</command>
+&prompt.root;<command>mysqldump --single-transaction rmt > /root/rmt.sql</command></screen>
+      </step>
+      <step>
+        <para>
+          Registre la propiedad del directorio de datos de &mariadb;. En &sle;&nbsp;15, pertenece al grupo <literal>root</literal>, lo que interrumpe &mariadb; después de la actualización:
+        </para>
+<screen>&prompt.root;<command>ls -ld /var/lib/mysql</command>
+drwx------ 1 mysql root 442 /var/lib/mysql</screen>
+      </step>
+    </procedure>
+
+    <note>
+      <title>Los clientes registrados dependen de la dirección del servidor &rmt;</title>
+      <para>
+        La actualización sustituye <systemitem class="daemon">wicked</systemitem> por &nm;, lo que cambia el identificador de cliente DHCP. En consecuencia, es probable que un host que utilice DHCP reciba una nueva dirección IP. Dado que los clientes registrados en este servidor &rmt; acceden a él a través de la URL almacenada en sus definiciones de servicio &zypper;, asigne al servidor una dirección IP o un nombre de host estable antes de actualizar.
+      </para>
+    </note>
+  </section>
+
+  <section xml:id="rmt-upgrading-sle15-to-sle16-after">
+    <title>Finalización de la actualización</title>
+
+    <procedure>
+      <step>
+        <para>
+          Compruebe qué servicios se están ejecutando. &rmt; depende de &mariadb; a través de <literal>Requires=mariadb.service</literal>, por lo que, si falla la base de datos, &rmt; permanece inactivo:
+        </para>
+<screen>&prompt.root;<command>systemctl --failed</command>
+&prompt.root;<command>systemctl is-active mariadb nginx rmt-server</command></screen>
+      </step>
+      <step>
+        <para>
+          Corrija la propiedad del grupo del directorio de datos &mariadb;:
+        </para>
+<screen>&prompt.root;<command>chgrp -R mysql /var/lib/mysql</command></screen>
+        <para>
+          En &productname;&nbsp;&productnumber;, <filename>mariadb.service</filename> combina <literal>StateDirectory=mysql</literal> con <literal>User=mysql</literal> y <literal>Group=mysql</literal>. Por tanto, systemd ajusta la propiedad de <filename>/var/lib/mysql</filename> en cada inicio, y la propiedad <literal>mysql:root</literal> heredada de &sle;&nbsp;15 hace que falle:
+        </para>
+<screen>mariadb.service: Failed to set up special execution directory in /var/lib: Permission denied
+mariadb.service: Control process exited, code=exited, status=238/STATE_DIRECTORY</screen>
+        <para>
+          El error se notifica como un problema de permisos en lugar de uno de propiedad, lo que hace que sea fácil confundirlo con un fallo del sistema de archivos o de &selnx;.
+        </para>
+      </step>
+      <step>
+        <para>
+          Inicie &mariadb;:
+        </para>
+<screen>&prompt.root;<command>systemctl start mariadb</command></screen>
+      </step>
+      <step>
+        <para>
+          Permita que nginx se conecte al sistema secundario de &rmt;:
+        </para>
+<screen>&prompt.root;<command>setsebool -P httpd_can_network_connect on</command></screen>
+        <para>
+          &productname;&nbsp;&productnumber; utiliza &selnx; en modo de cumplimiento en lugar de AppArmor. El booleano <literal>httpd_can_network_connect</literal> está desactivado por defecto, lo que impide que nginx abra una conexión al sistema secundario de &rmt; en <literal>127.0.0.1:4224</literal>. Sin este ajuste, nginx responde con <literal>502</literal> a cada solicitud que envía a &rmt; mediante proxy.
+        </para>
+      </step>
+      <step>
+        <para>
+          Verifique que &rmt; responde correctamente:
+        </para>
+<screen>&prompt.root;<command>curl -o /dev/null -w '%{http_code}\n' http://localhost/connect/subscriptions/products</command>
+401
+&prompt.root;<command>curl -o /dev/null -w '%{http_code}\n' http://localhost/repo/</command>
+200</screen>
+        <para>
+          <literal>401</literal> es la respuesta esperada en el punto final de registro: muestra que la aplicación &rmt; es accesible y requiere autenticación. Un <literal>502</literal> significa que el paso anterior está incompleto.
+        </para>
+      </step>
+      <step>
+        <para>
+          Reinicie el host y repita las comprobaciones. Confirmar los cambios tras un reinicio es esencial: El booleano &selnx; solo persiste cuando se establece con <option>-P</option>, y &mariadb; puede no estar habilitado de forma independiente porque <filename>rmt-server.service</filename> lo gestiona a través de <literal>Requires=</literal>.
+        </para>
+      </step>
+    </procedure>
+
+    <note>
+      <title>&rmt;&nbsp;2 se actualiza a &rmt;&nbsp;3</title>
+      <para>
+        &sle;&nbsp;15 SP7 ofrece tanto &rmt;&nbsp;2 como &rmt;&nbsp;3, mientras que &productname;&nbsp;&productnumber; solo incluye &rmt;&nbsp;3. Por tanto, un host que todavía ejecute &rmt;&nbsp;2 pasa a &rmt;&nbsp;3 como parte de la actualización de la distribución.
+      </para>
+      <para>
+        No se requiere ninguna acción. <filename>/etc/rmt.conf</filename> y el contenido de la base de datos se conservan, y <filename>rmt-server-migration.service</filename> actualiza el esquema de la base de datos antes de que <filename>rmt-server.service</filename> se inicie. &rmt;&nbsp;3 difiere de &rmt;&nbsp;2 en las versiones de Ruby y Rails en las que se ejecuta, no en su archivo de configuración o en sus comandos <command>rmt-cli</command>.
+      </para>
+      <para>
+        Confirme la versión después de la actualización:
+      </para>
+<screen>&prompt.root;<command>rmt-cli version</command></screen>
+    </note>
+
+    <warning>
+      <title>Los repositorios espejo siguen funcionando aunque el registro no funcione</title>
+      <para>
+        nginx sirve <literal>/repo/</literal> directamente desde el disco, por lo que los clientes siguen descargando paquetes incluso cuando la aplicación &rmt; no está disponible y ningún cliente puede registrarse. Compruebe el punto final de registro, no solo las vías de acceso a los repositorios.
+      </para>
+    </warning>
+  </section>
+</topic>

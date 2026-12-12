@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/tuning_kexec.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="kdump-enable-and-configure"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>&kdump; をインストールして有効にする</title>
+    <meta name="maintainer" content="ssarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        システムのインストール方法によっては、&kdump; がインストールされていないか、有効になっていない可能性があります。クラッシュが発生した際に後で分析できるダンプが生成されるよう、インストールされ、有効になっていることを確認してください。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="kdump-enable-and-configure-standard">
+    <title><phrase os="sles">標準（不変ではない）システムへの</phrase> &kdump; のインストール</title>
+    <procedure>
+      <step>
+        <para>
+          &kdump;パッケージをインストールします。パッケージは依存関係として <package>kexec-tools</package> と <package>makedumpfile</package> を取り込みます：
+        </para>
+        <screen>&prompt.sudo; zypper install kdump</screen>
+      </step>
+      <step>
+        <para>
+          &kdump;サービスを有効にして開始します。
+        </para>
+        <screen>&prompt.sudo; systemctl enable --now kdump</screen>
+        <para>
+          クラッシュカーネルメモリがまだ予約されていない場合、<literal>kdump.service</literal> は起動に失敗します。その後、ジャーナルには <literal>No crashkernel memory reserved, Kdump cannot
+          start.</literal> が表示されます。<literal>kdump-commandline.service</literal> は引き続き <literal>crashkernel=</literal> の値をブートローダー設定に追加します。&kdump; は次のステップで再起動すると起動します。
+        </para>
+      </step>
+      <step>
+        <para>
+          クラッシュカーネルメモリの予約を有効にするため、再起動します：
+        </para>
+        <screen>&prompt.sudo; reboot</screen>
+      </step>
+    </procedure>
+    <para>
+      デフォルトの <literal>KDUMP_CRASHKERNEL="auto"</literal> は自動計算されたメモリ量を予約し、ほとんどのシステムで機能します。値を確認したり、独自の値を設定したりするには、<xref linkend="kdump-crashkernel-memory-sizing"/> を参照してください。
+    </para>
+  </section>
+  <section xml:id="kdump-enable-and-configure-immutable" os="sles">
+    <title>不変版への &kdump; のインストール</title>
+    <para>
+      &productnameshort; の不変版では、<command>transactional-update setup-kdump</command> を使用して &kdump; をインストールし、有効にします。新しいスナップショットで、コマンドは &kdump; をインストールして有効にし、計算された <literal>crashkernel=</literal> の値をブートローダー設定に書き込みます：
+    </para>
+    <screen>&prompt.sudo; transactional-update setup-kdump</screen>
+    <para>
+      自動計算されたサイズではなく、カスタムのクラッシュカーネルメモリサイズを指定するには、<literal>--crashkernel</literal> を追加します：
+    </para>
+    <screen>&prompt.sudo; transactional-update setup-kdump --crashkernel=<replaceable>LOW</replaceable>[,<replaceable>HIGH</replaceable>]</screen>
+    <para>
+      サイズはメガバイト単位で指定してください。<replaceable>LOW</replaceable> のみの場合、コマンドは固定サイズ <literal>crashkernel=<replaceable>LOW</replaceable>M</literal> を設定します。両方の値を指定すると、&x86-64; が使用する形式である <literal>crashkernel=<replaceable>LOW</replaceable>M,low
+      crashkernel=<replaceable>HIGH</replaceable>M,high</literal> が設定されます。&aarch64;、&power;、&zseries; では、<replaceable>LOW</replaceable> のみを指定してください。
+    </para>
+    <para>
+      再起動して新しいスナップショットを有効にし、更新された &kdump; の設定を使用し始めます：
+    </para>
+    <screen>&prompt.sudo; reboot</screen>
+    <important>
+      <title>クラッシュカーネルメモリの予約を変更するには、明示的なブートローダーの更新が必要です</title>
+      <para>
+        <command>transactional-update setup-kdump</command> は <literal>KDUMP_UPDATE_BOOTLOADER="false"</literal> を設定します。不変ではないシステムとは異なり、このバリアントでは再起動後であっても <literal>kdump-commandline.service</literal> はブートローダーを自動的に更新しません：実行中のカーネルコマンドラインが <literal>KDUMP_CRASHKERNEL</literal> の想定と一致しない場合、サービスは警告をログに記録してエラーで終了し、古い予約をそのまま残します。<literal>KDUMP_CRASHKERNEL</literal> を直接編集した後は、変更をブートローダー設定に明示的に反映させてください：
+      </para>
+      <screen>&prompt.sudo; transactional-update run kdumptool commandline -u</screen>
+      <para>
+        その後、再起動して新しいスナップショットを有効にします。これを行って初めて、新しい <literal>crashkernel=</literal> 値がカーネルコマンドラインに表示されます。
+      </para>
+    </important>
+  </section>
+  <section xml:id="kdump-enable-and-configure-startup-flow">
+    <title>&kdump; の起動時の動作</title>
+    <para>
+      <literal>kdump.service</literal> が開始されると、必要に応じてキャプチャ <filename>initramfs</filename> を再構築し、キャプチャカーネルと <filename>initramfs</filename> を予約メモリ領域にロードします。その後、<literal>kdump-commandline.service</literal> は実行中のカーネルのコマンドライン（<filename>/proc/cmdline</filename>）に <literal>KDUMP_CRASHKERNEL</literal> が指定する <literal>crashkernel=</literal> 値が含まれているかどうかを確認します。デフォルトの <literal>KDUMP_CRASHKERNEL="auto"</literal> では、これらは <command>kdumptool calibrate</command> が計算する値であり、サイズのわずかな違いは無視されます。値が欠落しているか異なる場合で、かつ <literal>KDUMP_UPDATE_BOOTLOADER</literal> が <literal>true</literal>（デフォルト）であるとき、<literal>kdump-commandline.service</literal> は <command>pbl</command>(8) を介してブートローダー設定を更新します。
+    </para>
+    <para>
+      サービスが変更を検出して適用したかどうかを確認するには：
+    </para>
+    <screen>&prompt.sudo; journalctl -u kdump-commandline.service</screen>
+    <para os="sles;sles4sap">クラッシュカーネルメモリがまだ予約されていない &x86-64; システムからの出力例：</para>
+    <screen os="sles;sles4sap">Oct 27 10:12:31 sles16 systemd[1]: Started Check and update kdump options on the kernel command line.
+Oct 27 10:12:31 sles16 kdumptool[4136]: Kdump expects these crashkernel= values on the kernel command line:
+Oct 27 10:12:31 sles16 kdumptool[4136]:     crashkernel=72M,low crashkernel=384M,high
+Oct 27 10:12:31 sles16 kdumptool[4136]: (based on the output of 'kdumptool calibrate')
+Oct 27 10:12:31 sles16 kdumptool[4136]: No crashkernel= found in /proc/cmdline. Kdump can't be started.
+Oct 27 10:12:31 sles16 kdumptool[4136]: Updated the command line options in the bootloader.
+Oct 27 10:12:31 sles16 kdumptool[4136]: Changes will take effect on next boot.
+Oct 27 10:12:31 sles16 systemd[1]: kdump-commandline.service: Deactivated successfully.</screen>
+    <para>
+      <literal>kdump-commandline.service</literal> がブートローダー設定を更新した場合、新しい <literal>crashkernel=</literal> 値が有効になり &kdump; がダンプのキャプチャを開始できるようになる前に、再起動が必要です。
+    </para>
+    <important>
+      <title>手動の <literal>crashkernel=</literal> 値を <literal>GRUB_CMDLINE_LINUX</literal> に含めないでください</title>
+      <para>
+        <literal>KDUMP_UPDATE_BOOTLOADER</literal> が <literal>true</literal> であるシステムでは、<literal>kdump-commandline.service</literal> は <filename>/etc/default/grub</filename> 内の <literal>GRUB_CMDLINE_LINUX_DEFAULT</literal> にある <literal>crashkernel=</literal> 値を置き換え、<literal>GRUB_CMDLINE_LINUX</literal> を変更することはありません。<literal>GRUB_CMDLINE_LINUX</literal> 内の <literal>crashkernel=</literal> の値は、通常はメモリの予約がないリカバリエントリも含め、すべてのブートエントリに適用されます。通常のブートエントリでは、サービスが設定する値と並んで表示されるため、コマンドラインには競合する2つの予約が含まれることになります。
+      </para>
+      <para>
+        <literal>crashkernel=</literal> を手動で設定するには、サービスが書き換えないように <filename>/etc/sysconfig/kdump</filename> で <literal>KDUMP_UPDATE_BOOTLOADER="false"</literal> を設定し、その値を <literal>GRUB_CMDLINE_LINUX_DEFAULT</literal> にのみ記述してください。
+      </para>
+    </important>
+  </section>
+</topic>

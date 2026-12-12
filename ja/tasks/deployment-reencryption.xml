@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="deployment-reencryption"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>暗号化されたシステムの再暗号化</title><!-- can be changed via merge
+in the assembly -->
+    <!-- add author's e-mail -->
+    <meta name="maintainer" content="jsindelarova@suse.com" its:translate="no"/>
+    <abstract><!-- can be changed via merge in the assembly -->
+      <para>
+       このトピックでは、暗号化イメージをデプロイした後にデフォルトのパスフレーズを変更する方法について説明します。
+      </para>
+    </abstract>
+  </info>
+  <warning>
+    <title>システムはセキュリティ保護されていない</title>
+    <para>
+      システムはセキュリティ保護されていません。したがって、ディスクの再暗号化が完了するまで機密データを保存しないでください。
+    </para>
+  </warning>
+  <note>
+    <title>&jeosfirstboot;を使用してシステムをデプロイした場合、この手順は不要です。</title>
+    <para>
+    &jeosfirstboot;により、デプロイメントの段階で新しいパスフレーズの入力が求められます。入力すると、システムは自動的に再暗号化されるため、それ以上のアクションは必要はありません。
+    </para>
+  </note>
+  <para>
+    &productname;の暗号化イメージは、デフォルトのLUKSパスフレーズを使用して提供されています。初回起動時に、システムはディスクの再暗号化を試みます。再暗号化が行われない、または失敗した場合は、デプロイメント後にディスクを再暗号化して新しいパスフレーズを設定するか、TPMにキーを登録します。再暗号化が成功した場合は、新しいパスフレーズを設定するか、TPMにキーを登録するだけです。いずれの場合も、以下に説明するように進めてください。次の手順は同じシェルセッションで実行してください。 
+     
+  </para>
+  
+  <procedure>
+    <step>
+      <para>
+        ファイルを削除します。
+      </para>
+      <screen>&prompt.root;<command>rm /root/.root.keyfile /etc/dracut.conf.d/99-luks-boot.conf</command></screen>
+    </step>
+    <step>
+      <para>
+        必要な関数をシェルにインポートします。
+      </para>
+      <screen>&prompt.root;source /usr/share/fde/luks</screen>
+    </step>
+        <step>
+      <para>
+        基礎となるLUKSデバイスを特定し、さらに使用される変数を定義します。
+      </para>
+      <screen>&prompt.root;luks_name=$(expr "`df --output=source / | grep /dev/`" :
+      ".*/\(.*\)")</screen>
+      <para>
+        また、以下を実行します。
+      </para>
+      <screen>&prompt.root;luks_dev=$(luks_get_underlying_device "$luks_name")</screen>
+    </step>    
+    <step>
+      <para>
+        イメージがすでに再暗号化されているかどうかを確認します。
+      </para>
+      <substeps>
+        <step>
+      <para> ファイル<filename>root/.luks.header</filename>がinitramfs内にあるかどうかを確認します。</para>    
+      <screen>&prompt.root;<command>lsinitrd --file root/.luks.header</command></screen> 
+      <para>
+        ファイルが存在しない場合、ディスクは再暗号化されておらず、直接<xref linkend="reencrypting-the-disk"/>に進むことができます。
+      </para>
+      </step>
+      <step>
+      <para>
+        ファイルが存在する場合は、その内容を次のコマンドの出力と比較します。
+      </para>
+      <screen>&prompt.root;<command>cryptsetup luksHeaderBackup "$luks_dev" --header-backup-file current_header
+sha256sum current_header | cut -f1 -d" "; rm -f current_header</command></screen>
+<para>
+  2つのコマンドの出力が異なる場合、ディスクは再暗号化されており、<xref linkend="setting-new-passhprase"/>に進むことができます。出力が同じ場合は、<xref linkend="reencrypting-the-disk"/>に従って進みます。
+</para>
+    </step>
+    </substeps>
+    </step>
+  </procedure>
+  <para>
+    以下の手順は、初回起動時の再暗号化が成功しなかった場合に特化したものです。
+  </para>
+<procedure xml:id="reencrypting-the-disk">
+  <title>ディスクの再暗号化と新しいパスフレーズの設定</title>
+  <step>
+      <para>
+        デフォルトのパスフレーズ<emphasis>1234</emphasis>を保存するキーファイルと、新しいパスフレーズを含むキーファイルを作成します。10文字以上の強力なパスフレーズを使用してください。
+      </para>
+    </step>
+    <step>
+      <para>
+        回復パスワードを変更します。
+      </para>
+      <screen>&prompt.root;cryptsetup luksChangeKey --key-file
+      <replaceable>PATH_TO_DEFAULT</replaceable> --pbkdf pbkdf2 "${luks_dev}"
+      <replaceable>PATH_TO_NEW</replaceable></screen>
+   <para>
+    <replaceable>PATH_TO_DEFAULT</replaceable>は、デフォルトのパスフレーズ<emphasis>1234</emphasis>を含むキーファイルのパスです。<replaceable>PATH_TO_NEW</replaceable>は、新しいパスフレーズを含むキーファイルのパスです。
+   </para>
+    </step>
+    <step>
+      <para>
+        LUKSデバイスを再暗号化します。
+      </para>
+      <screen>&prompt.root;cryptsetup reencrypt --key-file <replaceable>PATH_TO_NEW</replaceable> ${luks_dev}</screen>
+    </step>
+    <step>
+      <para>
+        新しいランダムキーを作成してTPMで封印します。
+      </para>
+      <screen>&prompt.root;fdectl regenerate-key --passfile <replaceable>PATH_TO_NEW</replaceable></screen>
+    </step>    
+    <step>
+      <para>次のコマンドを実行して、<filename>grub.cfg</filename>ファイルを更新します。</para>
+      <screen>&prompt.root;transactional-update grub.cfg</screen>
+    </step>  
+    <step>
+      <para>
+        デフォルトのパスフレーズを含むキーファイルを削除します。
+      </para>
+    </step>  
+    <step>
+      <para>
+        システムを再起動します。
+      </para>
+    </step>
+</procedure>
+
+<para>
+  以下の手順では、新しいパスフレーズの設定とTPMへのキーの登録のみを説明します。
+</para>
+<procedure xml:id="setting-new-passhprase">
+  <title>新しいパスフレーズの設定とTPMへのキーの登録</title>
+  <step>
+      <para>
+        新しいパスフレーズを含むキーファイルを作成します。10文字以上の強力なパスフレーズを使用してください。
+      </para>
+    </step> 
+    <step>
+      <para>
+        回復パスワードを変更します。
+      </para>
+      <screen>&prompt.root;cryptsetup luksChangeKey --key-file
+      <replaceable>PATH_TO_DEFAULT</replaceable> --pbkdf pbkdf2 "${luks_dev}"
+      <replaceable>PATH_TO_NEW</replaceable></screen>
+   <para>
+    <replaceable>PATH_TO_DEFAULT</replaceable>は、ディスクの再暗号化中に生成されたパスフレーズを含む<filename>/run/.kiwi_reencrypt.keyfile</filename>キーファイルのパスです。<replaceable>PATH_TO_NEW</replaceable>は、新しいパスフレーズを含むキーファイルのパスです。
+   </para>
+    </step>
+    <step>
+      <para>
+        新しいランダムキーを作成してTPMで封印します。
+      </para>
+      <screen>&prompt.root;fdectl regenerate-key --passfile <replaceable>PATH_TO_NEW</replaceable></screen>
+    </step>    
+    <step>
+      <para>次のコマンドを実行して、<filename>grub.cfg</filename>ファイルを更新します。</para>
+      <screen>&prompt.root;transactional-update grub.cfg</screen>
+    </step>
+    <step>
+      <para>
+        <filename>/run/.kiwi_reencrypt.keyfile</filename>ファイルを削除します。
+      </para>
+    </step>
+    <step>
+      <para>
+        システムを再起動します。
+      </para>
+    </step>
+</procedure>    
+</topic>

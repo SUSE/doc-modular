@@ -1,0 +1,563 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+<!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to https://github.com/SUSE/doc-sle/blob/main/xml/vt_guestfs.xml -->
+<topic xml:id="virtual-guestfs"
+ role="reference" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+ <info>
+  <title>libguestfs</title>
+  <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+  <abstract>
+   <para>
+    &vmguest;は、ディスクイメージと定義ファイルで構成されています。これらのゲストコンポーネントに（通常のハイパーバイザープロセス外で）手動でアクセスして操作することは可能ですが、本質的に危険であり、データの整合性を損なうリスクがあります。libguestfsは、通常のハイパーバイザープロセス外で&vmguest;のディスクイメージ&mdash;に安全にアクセスして変更するために設計されたCライブラリおよび対応するツールセットですが、手動編集に伴う通常のリスクはありません。
+   </para>
+  </abstract>
+ </info>
+ <important>
+  <title>サポートされるアーキテクチャ</title>
+  <para>
+   libguestfsツールの使用は、&x86-64;アーキテクチャでのみ完全にサポートされています。
+  </para>
+ </important>
+ <section xml:id="sec-guestfs-intro">
+  <title>&vmguest;操作の概要</title>
+
+  <section xml:id="sec-guestfs-intro-risk">
+   <title>&vmguest;操作のリスク</title>
+   <para>
+    ディスクイメージと定義ファイルはLinux環境における単なるファイルの一種であるため、多くのツールを使用してこれらのファイルにアクセス、編集、書き込みを行うことが可能です。正しく使用すれば、このようなツールはゲスト管理の重要な一部となり得ます。しかし、これらのツールを正しく使用してもリスクがないわけではありません。ゲストのディスクイメージを手動で操作する際に考慮すべきリスクは以下の通りです。
+   </para>
+   <itemizedlist mark="bullet" spacing="normal">
+    <listitem>
+     <para>
+      <emphasis>データの破損</emphasis>：ホストマシンやクラスター内の別のノードからイメージに同時にアクセスすると、仮想化の保護階層を迂回した場合に、変更が失われたり、データが破損したりする可能性があります。
+     </para>
+    </listitem>
+    <listitem>
+     <para>
+      <emphasis>セキュリティ</emphasis>：ディスクイメージをループデバイスとしてマウントするには、ルートアクセス権が必要です。イメージがループマウントされている間、他のユーザーやプロセスがディスクの内容にアクセスできる可能性があります。
+     </para>
+    </listitem>
+    <listitem>
+     <para>
+      <emphasis>管理者のエラー</emphasis>：仮想化の階層を正しく迂回するには、仮想コンポーネントとツールに関する高度な理解が必要です。イメージを分離できなかったり、変更後に適切にクリーンアップできなかったりすると、仮想化制御に戻った後にさらなる問題を引き起こす可能性があります。
+     </para>
+    </listitem>
+   </itemizedlist>
+  </section>
+
+  <section xml:id="sec-guestfs-intro-design">
+   <title>libguestfs design</title>
+   <para>
+    libguestfs Cライブラリは、仮想マシン（&vmguest;）のディスクイメージを安全かつ確実に作成し、それにアクセスして変更できるように設計されています。また、<link xlink:href="https://libguestfs.org/guestfs-perl.3.html">Perl</link>、<link xlink:href="https://libguestfs.org/guestfs-python.3.html">Python</link>、<link xlink:href="https://libguestfs.org/guestfs-ruby.3.html">Ruby</link>用の追加の言語バインディングも提供しています。libguestfsは、ルート権限を必要とせずに&vmguest;のディスクイメージにアクセスでき、不正なディスクイメージに対する複数の防御層を備えています。
+   </para>
+   <para>
+    libguestfsは、&vmguest;のディスクイメージとその内容にアクセスし、変更するために設計された多くのツールを提供します。これらのツールは、ゲスト内のファイルの表示や編集、&vmguest;に対する変更のスクリプト化、ディスクの使用量/空き容量統計の監視、ゲストの作成、V2VまたはP2V移行の実行、バックアップの実行、&vmguest;のクローン作成、ディスクのフォーマット、ディスクのサイズ変更といった機能を提供します。
+   </para>
+   <warning>
+    <title>ベストプラクティス</title>
+    <para>
+     稼働中の仮想マシンに対してlibguestfsツールを使用してはいけません。そうすると、&vmguest;のディスクが破損する可能性があります。libguestfsツールはそうした操作を防ごうとしますが、すべての場合を検知できるわけではありません。
+    </para>
+    <para>
+     ただし、ほとんどのコマンドには<option>--ro</option>（読み取り専用）オプションがあります。このオプションを使用すると、稼働中の仮想マシンに対してコマンドを実行できます。結果が奇妙になったり不整合が生じたりする可能性はありますが、ディスク破損のリスクはありません。
+    </para>
+   </warning>
+  </section>
+ </section>
+ <section xml:id="sec-guestfs-package">
+  <title>パッケージのインストール</title>
+
+  <para>
+   libguestfsは4つのパッケージを通じて提供されます。
+  </para>
+
+  <itemizedlist mark="bullet" spacing="normal">
+   <listitem>
+    <para>
+     <systemitem class="resource">libguestfs0</systemitem>：メインのCライブラリを提供します。
+    </para>
+   </listitem>
+   <listitem>
+    <para>
+     <systemitem class="resource">guestfs-data</systemitem>：イメージを起動する際に使用されるアプライアンスファイル（<filename>/usr/lib64/guestfs</filename>に格納）が含まれています。
+    </para>
+   </listitem>
+   <listitem>
+    <para>
+     <systemitem class="resource">guestfs-tools</systemitem>：コアとなるguestfsツール、マニュアルページ、および<filename>/etc/libguestfs-tools.conf</filename>設定ファイル。
+    </para>
+   </listitem>
+   <listitem>
+    <para>
+     <systemitem class="resource">guestfs-winsupport</systemitem>：guestfsツールでWindowsゲストのファイルを扱うためのサポートを提供します。このパッケージは、Windowsゲストを扱う場合にのみインストールする必要があります。例えば、WindowsゲストをKVMに変換する場合などです。
+    </para>
+   </listitem>
+  </itemizedlist>
+
+  <para>
+   guestfsツールをインストールするには、以下を実行します。
+  </para>
+
+  <screen>&prompt.sudo;<command>zypper in guestfs-tools</command></screen>
+ </section>
+ <section xml:id="sec-guestfs-tools">
+  <title>Guestfsツール</title>
+
+  <section xml:id="sec-guestfs-tools-intro">
+   <title>仮想マシンの変更</title>
+   <para>
+    guestfs-toolsパッケージに含まれるツールセットは、仮想マシンのディスクイメージへのアクセスと、その変更に使用されます。この機能は、イメージの整合性を確保するビルトインの保護機能を備えた、使い慣れたシェルインターフェースを通じて提供されます。Guestfsツールシェルは、guestfs APIのすべての機能を公開し、マシンにインストールされているパッケージと<filename>/usr/lib64/guestfs</filename>にあるファイルを使用して、オンザフライでアプライアンスを作成します。
+   </para>
+  </section>
+
+  <section xml:id="sec-guestfs-tools-supportedfs">
+   <title>サポートされているファイルシステムとディスクイメージ</title>
+   <para>
+    Guestfsツールは、以下を含む複数のファイルシステムをサポートしています。
+   </para>
+   <itemizedlist mark="bullet" spacing="normal">
+    <listitem>
+     <para>Ext2, Ext3, Ext4</para>
+    </listitem>
+    <listitem>
+     <para>XFS</para>
+    </listitem>
+    <listitem>
+     <para>Btrfs</para>
+    </listitem>
+   </itemizedlist>
+   <para>
+    以下のような複数のディスクイメージ形式もサポートされています。
+   </para>
+   <itemizedlist mark="bullet" spacing="normal">
+    <listitem>
+     <para>raw</para>
+    </listitem>
+    <listitem>
+     <para>qcow2</para>
+    </listitem>
+   </itemizedlist>
+   <warning>
+    <title>サポートされていないファイルシステム</title>
+    <para>
+     Guestfsは、Windows*ファイルシステム（VFAT、NTFS）、BSD*およびApple*ファイルシステム、その他のディスクイメージ形式（VMDK、VHDX...）もサポートしている場合があります。ただし、これらのファイルシステムおよびディスクイメージ形式は&productname;ではサポートされていません。
+    </para>
+   </warning>
+  </section>
+
+  <section xml:id="sec-guestfs-tools-virt-rescue">
+   <title><command>virt-rescue</command></title>
+   <para>
+    <command>virt-rescue</command>はレスキューCDに似ていますが、仮想マシン用であり、CDを必要としません。<command>virt-rescue</command>は、仮想マシンやディスクイメージ内の問題を調査および修正するために使用できるレスキューシェルといくつかの単純なリカバリツールをユーザーに提供します。
+   </para>
+   <screen>&prompt.user;<command>virt-rescue -a sles.qcow2</command>
+Welcome to virt-rescue, the libguestfs rescue shell.
+
+Note: The contents of / are the rescue appliance.
+You need to mount the guest's partitions under /sysroot
+before you can examine them. A helper script for that exists:
+mount-rootfs-and-chroot.sh /dev/sda1
+
+&lt;rescue&gt;
+[   67.194384] EXT4-fs (sda1): mounting ext3 file system
+using the ext4 subsystem
+[   67.199292] EXT4-fs (sda1): mounted filesystem with ordered data
+mode. Opts: (null)
+mount: /dev/sda1 mounted on /sysroot.
+mount: /dev bound on /sysroot/dev.
+mount: /dev/pts bound on /sysroot/dev/pts.
+mount: /proc bound on /sysroot/proc.
+mount: /sys bound on /sysroot/sys.
+Directory: /root
+Thu Jun  5 13:20:51 UTC 2014
+(none):~ #</screen>
+   <para>
+    現在、&vmguest;をレスキューモードで実行しています。
+   </para>
+   <screen>(none):~ # <command>cat /etc/fstab</command>
+devpts  /dev/pts          devpts  mode=0620,gid=5 0 0
+proc    /proc             proc    defaults        0 0
+sysfs   /sys              sysfs   noauto          0 0
+debugfs /sys/kernel/debug debugfs noauto          0 0
+usbfs   /proc/bus/usb     usbfs   noauto          0 0
+tmpfs   /run              tmpfs   noauto          0 0
+/dev/disk/by-id/ata-QEMU_HARDDISK_QM00001-part1 / ext3 defaults 1 1</screen>
+  </section>
+
+  <section xml:id="sec-guestfs-tools-virt-resize">
+   <title><command>virt-resize</command></title>
+   <para>
+    <command>virt-resize</command>は、仮想マシンディスクのサイズを変更し、全体を大きくしたり小さくしたり、含まれているパーティションのサイズを変更または削除したりするために使用されます。
+   </para>
+   <section xml:id="pro-guestfs-tools-virt-resize">
+    <title>ディスクの拡張</title>
+    <para>
+     まず、仮想マシンの電源を切った状態で、この仮想マシンで使用可能なパーティションのサイズを確認します。
+    </para>
+    <screen>&prompt.user;<command>virt-filesystems --long --parts --blkdevs -h -a sles.qcow2</command>
+
+Name       Type       MBR  Size  Parent
+/dev/sda1  partition  83   16G   /dev/sda
+/dev/sda   device     -    16G   -</screen>
+    <para>
+     <command>virt-resize</command>はディスクのインプレース変更を行うことができません。&mdash;サイズ変更後の出力ディスクを保存するための十分な空き容量が必要です。<command>truncate</command>コマンドを使用して、適切なサイズのファイルを作成します。
+    </para>
+    <screen>&prompt.user;<command>truncate -s 32G outdisk.img</command></screen>
+    <para>
+     <command>virt-resize</command>を使用してディスクイメージのサイズを変更します。<command>virt-resize</command>には、入力イメージと出力イメージの2つの必須パラメータが必要です。
+    </para>
+    <screen>&prompt.user;<command>virt-resize --expand /dev/sda1 sles.qcow2 outdisk.img</command>
+
+Examining sles.qcow2 ...
+**********
+Summary of changes:
+
+/dev/sda1: This partition will be resized from 16,0G to 32,0G.  The
+    filesystem ext3 on /dev/sda1 will be expanded using the 'resize2fs'
+    method.
+
+**********
+Setting up initial partition table on outdisk.img ...
+Copying /dev/sda1 ...
+Expanding /dev/sda1 using the 'resize2fs' method ...
+
+Resize operation completed with no errors.  Before deleting the old
+disk, carefully check that the resized disk boots and works correctly.</screen>
+    <para>
+     イメージのサイズが正しく変更されたことを確認します。
+    </para>
+    <screen>&prompt.user;<command>virt-filesystems --long --parts --blkdevs -h -a outdisk.img</command>
+
+Name       Type       MBR  Size  Parent
+/dev/sda1  partition  83   32G   /dev/sda
+/dev/sda   device     -    32G   -</screen>
+    <para>
+     新しいディスクイメージを使用して&vmguest;を起動し、古いイメージを削除する前に正しく動作することを確認します。
+    </para>
+   </section>
+  </section>
+
+  <section xml:id="sec-guestfs-tools-others">
+   <title>その他のvirt-*ツール</title>
+   <para>
+    管理タスクを簡素化するguestfsツールがあります&mdash;ファイルの表示や編集、仮想マシンに関する情報の取得などがその例です。
+   </para>
+
+   <section xml:id="sec-guestfs-tools-others-filesystem">
+    <title><command>virt-filesystems</command></title>
+    <para>
+     このツールは、ディスクイメージまたは仮想マシン内のファイルシステム、パーティション、論理ボリュームに関する情報を報告するために使用されます。
+    </para>
+    <screen>&prompt.user;<command>virt-filesystems -l -a sles.qcow2</command>
+
+Name       Type        VFS   Label  Size         Parent
+/dev/sda1  filesystem  ext3  -      17178820608  -</screen>
+   </section>
+
+   <section xml:id="sec-guestfs-tools-others-ls">
+    <title><command>virt-ls</command></title>
+    <para>
+     <command>virt-ls</command>は、仮想マシンまたはディスクイメージからファイル名、ファイルサイズ、チェックサム、拡張属性などを一覧表示します。複数のディレクトリ名を指定でき、その場合はそれぞれの出力が連結されます。libvirtゲストからディレクトリを一覧表示するには、<option>-d</option>オプションを使用してゲスト名を指定します。ディスクイメージの場合は、<option>-a</option>オプションを使用してください。
+    </para>
+    <screen>&prompt.user;<command>virt-ls -h -lR -a sles.qcow2 /var/log/</command>
+
+d 0755        776 /var/log
+- 0640          0 /var/log/NetworkManager
+- 0644        23K /var/log/Xorg.0.log
+- 0644        23K /var/log/Xorg.0.log.old
+d 0700        482 /var/log/YaST2
+- 0644        512 /var/log/YaST2/_dev_vda
+- 0644         59 /var/log/YaST2/arch.info
+- 0644        473 /var/log/YaST2/curl_log
+- 0644       1.5K /var/log/YaST2/disk_vda.info
+- 0644       1.4K /var/log/YaST2/disk_vda.info-1
+[...]</screen>
+   </section>
+
+   <section xml:id="sec-guestfs-tools-others-cat">
+    <title><command>virt-cat</command></title>
+    <para>
+     <command>virt-cat</command>は、指定された仮想マシン（またはディスクイメージ）内に存在するファイルの内容を表示するためのコマンドラインツールです。複数のファイル名を指定でき、その場合はそれらが連結されます。各ファイル名は、ルートディレクトリを示す<literal>/</literal>で始まる絶対パスで指定する必要があります。
+    </para>
+    <screen>&prompt.user;<command>virt-cat -a sles.qcow2 /etc/fstab</command>
+
+devpts /dev/pts devpts mode=0620,gid=5 0 0
+proc   /proc    proc   defaults        0 0</screen>
+   </section>
+
+   <section xml:id="sec-guestfs-tools-others-df">
+    <title><command>virt-df</command></title>
+    <para>
+     <command>virt-df</command>は、仮想マシンのファイルシステムの空き容量を表示するためのコマンドラインツールです。他のツールとは異なり、仮想マシンに割り当てられたディスクのサイズを表示するだけでなく、ディスクイメージの内部を調べて使用されている容量を表示することもできます。
+    </para>
+    <screen>&prompt.user;<command>virt-df -a sles.qcow2</command>
+
+Filesystem                           1K-blocks       Used  Available  Use%
+sles.qcow2:/dev/sda1                  16381864     520564   15022492  4%</screen>
+   </section>
+
+   <section xml:id="sec-guestfs-tools-others-edit">
+    <title><command>virt-edit</command></title>
+    <para>
+     <command>virt-edit</command>は、指定された仮想マシン（またはディスクイメージ）内に存在するファイルを編集できるコマンドラインツールです。
+    </para>
+   </section>
+
+   <section xml:id="sec-guestfs-tools-others-tar">
+    <title><command>virt-tar-in/out</command></title>
+    <para>
+     <command>virt-tar-in</command>は、非圧縮のTARアーカイブを仮想マシンディスクイメージまたは指定されたlibvirtドメインに展開します。<command>virt-tar-out</command>は、仮想マシンディスクイメージディレクトリをTARアーカイブにパックします。
+    </para>
+    <screen>&prompt.user;<command>virt-tar-out -a sles.qcow2 /home homes.tar</command></screen>
+   </section>
+
+   <section xml:id="sec-guestfs-tools-others-copy">
+    <title><command>virt-copy-in/out</command></title>
+    <para>
+     <command>virt-copy-in</command>は、ローカルディスクから仮想マシンディスクイメージまたは指定されたlibvirtドメインにファイルやディレクトリをコピーします。<command>virt-copy-out</command>は、仮想マシンディスクイメージまたは指定されたlibvirtドメインからファイルやディレクトリをコピーして取り出します。
+    </para>
+    <screen>&prompt.user;<command>virt-copy-in -a sles.qcow2 data.tar /tmp/</command></screen>
+    <screen>&prompt.user;<command>virt-ls -a sles.qcow2 /tmp/</command>
+
+.ICE-unix
+.X11-unix
+data.tar</screen>
+   </section>
+
+   <section xml:id="sec-guestfs-tools-others-log">
+    <title><command>virt-log</command></title>
+    <para>
+     <command>virt-log</command>は、指定されたlibvirtドメイン、仮想マシン、またはディスクイメージのログファイルを表示します。<package>guestfs-winsupport</package>パッケージがインストールされている場合は、Windows仮想マシンディスクイメージのイベントログも表示できます。
+    </para>
+    <screen>&prompt.user;<command>virt-log -a windows8.qcow2</command>
+
+&lt;?xml version="1.0" encoding="utf-8" standalone="yes" ?&gt;
+&lt;Events&gt;
+&lt;Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"&gt;&lt;System&gt;&lt;Provider Name="EventLog"&gt;&lt;/Provider&gt;
+&lt;EventID Qualifiers="32768"&gt;6011&lt;/EventID&gt;
+&lt;Level&gt;4&lt;/Level&gt;
+&lt;Task&gt;0&lt;/Task&gt;
+&lt;Keywords&gt;0x0080000000000000&lt;/Keywords&gt;
+&lt;TimeCreated SystemTime="2014-09-12 05:47:21"&gt;&lt;/TimeCreated&gt;
+&lt;EventRecordID&gt;1&lt;/EventRecordID&gt;
+&lt;Channel&gt;System&lt;/Channel&gt;
+&lt;Computer&gt;windows-uj49s6b&lt;/Computer&gt;
+&lt;Security UserID=""&gt;&lt;/Security&gt;
+&lt;/System&gt;
+&lt;EventData&gt;&lt;Data&gt;&lt;string&gt;WINDOWS-UJ49S6B&lt;/string&gt;
+&lt;string&gt;WIN-KG190623QG4&lt;/string&gt;
+&lt;/Data&gt;
+&lt;Binary&gt;&lt;/Binary&gt;
+&lt;/EventData&gt;
+&lt;/Event&gt;
+
+...
+</screen>
+   </section>
+  </section>
+
+  <section xml:id="sec-guestfs-guestfish">
+   <title><command>guestfish</command></title>
+   <para>
+    <command>guestfish</command>は、仮想マシンのファイルシステムを調査および変更するためのシェルおよびコマンドラインツールです。これはlibguestfsを使用し、guestfs APIのすべての機能を提供します。
+   </para>
+   <para>
+    使用例：
+   </para>
+   <screen>&prompt.user;<command>guestfish -a disk.img &lt;&lt;EOF
+run
+list-filesystems
+EOF</command></screen>
+   <screen>&prompt.user;<command>guestfish</command>
+
+Welcome to guestfish, the guest filesystem shell for
+editing virtual machine filesystems and disk images.
+
+Type: 'help' for help on commands
+      'man' to read the manual
+      'quit' to quit the shell
+
+&gt;&lt;fs&gt; add sles.qcow2
+&gt;&lt;fs&gt; run
+&gt;&lt;fs&gt; list-filesystems
+/dev/sda1: ext3
+&gt;&lt;fs&gt; mount /dev/sda1 /
+ cat /etc/fstab
+devpts  /dev/pts          devpts  mode=0620,gid=5 0 0
+proc    /proc             proc    defaults        0 0
+sysfs   /sys              sysfs   noauto          0 0
+debugfs /sys/kernel/debug debugfs noauto          0 0
+usbfs   /proc/bus/usb     usbfs   noauto          0 0
+tmpfs   /run              tmpfs   noauto          0 0
+/dev/disk/by-id/ata-QEMU_HARDDISK_QM00001-part1 / ext3 defaults 1 1</screen>
+  </section>
+
+  <section xml:id="sec-guestfs-p2v">
+   <title>物理マシンを&kvm;ゲストに変換する</title>
+   <para>
+    Libguestfsは、物理マシンを&kvm;ゲストに変換するのに役立つツールを提供します。このセクションでは、ベアメタルマシンを&kvm;ゲストに変換するという特別なケースについて説明します。
+   </para>
+   <para>
+    物理マシンの変換には、それに関する情報を収集し、変換サーバーに送信する必要があります。これは、マシン上で<command>virt-p2v</command>および&kiwi;ツールを使用して準備されたライブシステムを実行することで実現されます。
+   </para>
+   <section xml:id="pro-guestfs-p2v-kiwi">
+    <title>virt-p2vの使用</title>
+    <para>
+     以下のコマンドで必要なパッケージをインストールします。
+    </para>
+    <screen>&prompt.sudo;<command>zypper in virt-p2v kiwi-desc-isoboot</command></screen>
+    <note>
+     <title>ISOイメージとPXEブートイメージの比較</title>
+     <para>
+      これらの手順では、起動可能なDVDを作成するためのISOイメージの作成方法を説明します。あるいは、PXEブートイメージを作成することもできます。&kiwi;を使用したPXEイメージの構築に関する詳細については、<command>man virt-p2v-make-kiwi</command>を参照してください。
+     </para>
+    </note>
+    <para>
+     &kiwi;設定を作成します。
+    </para>
+    <screen>&prompt.user;<command>virt-p2v-make-kiwi -o <replaceable>/tmp/p2v.kiwi</replaceable></command></screen>
+    <para>
+     <option>-o</option>は、&kiwi;設定を作成する場所を定義します。
+    </para>
+    <para>
+     必要に応じて、生成された設定内の<filename>config.xml</filename>ファイルを編集します。例えば、<filename>config.xml</filename>でライブシステムのキーボードレイアウトを調整します。
+    </para>
+    <para>
+     <command>kiwi</command>でISOイメージを構築します。
+    </para>
+    <screen>&prompt.user;<command>kiwi --build <replaceable>/tmp/p2v.kiwi</replaceable> \
+     -d <replaceable>/tmp/build</replaceable> \
+     --ignore-repos \
+     --add-repo <replaceable>http://URL_TO_REPOSITORIES</replaceable> \
+     --type iso</command></screen>
+    <remark>ssarkar: restructured these three floating paragraphs into a variablelist matching the options shown in the command above, based on context. <option>--ignore-repos</option> and <option>--type</option> are still undocumented here—can you confirm their purpose and add a description?</remark>
+    <variablelist>
+     <varlistentry>
+      <term><option>--build</option></term>
+      <listitem>
+       <para>
+        &kiwi;設定が生成されたディレクトリ。
+       </para>
+      </listitem>
+     </varlistentry>
+     <varlistentry>
+      <term><option>-d</option></term>
+      <listitem>
+       <para>
+        &kiwi;が、生成されたISOイメージおよびその他の中間ビルド結果を配置するディレクトリ。
+       </para>
+      </listitem>
+     </varlistentry>
+     <varlistentry>
+      <term><option>--add-repo</option></term>
+      <listitem>
+       <para>
+        <command>zypper lr -d</command>で見つかるパッケージリポジトリのURL。リポジトリごとに<option>--add-repo</option>パラメータを1つ使用します。
+       </para>
+      </listitem>
+     </varlistentry>
+    </variablelist>
+    <para>
+     ISOイメージをDVDまたはUSBメモリに書き込みます。そのようなメディアを使用して、変換対象のマシンを起動します。
+    </para>
+    <para>
+     システムが起動したら、<emphasis>変換サーバー</emphasis>の接続情報を入力します。このサーバーは、<systemitem class="resource">virt-v2v</systemitem>パッケージがインストールされているマシンです。
+    </para>
+    <para>
+     ネットワーク設定がDHCPクライアントよりも複雑な場合は、<guimenu>ネットワークの設定</guimenu>ボタンをクリックして、&yast;ネットワーク構成ダイアログを開きます。
+    </para>
+    <para>
+     <guimenu>接続テスト</guimenu>ボタンをクリックして、ウィザードの次のページに進めるようにします。
+    </para>
+    <para>
+     変換するディスクとネットワークインタフェースを選択し、割り当てるCPUの数やメモリ容量、仮想マシン名などのVM情報を設定します。
+    </para>
+    <note>
+     <title>デフォルトのディスクイメージ形式</title>
+     <para>
+      定義されていない場合、作成されるディスクイメージ形式はデフォルトで<literal>raw</literal>になります。これは、<guimenu>出力形式</guimenu>フィールドに希望する形式を入力することで変更できます。
+     </para>
+    </note>
+    <para>
+     仮想マシンの生成には、<literal>local</literal>出力または<literal>libvirt</literal>出力を使用する2つの方法があります。前者は、仮想マシンのディスクイメージと設定を<guimenu>出力ストレージ</guimenu>フィールドで定義されたパスに配置します。これらは、<command>virsh</command>を使用してlibvirtで管理される新しいゲストを定義するために使用できます。後者の方法は、<guimenu>出力ストレージ</guimenu>フィールドで定義されたプールにディスクイメージを配置し、libvirtで管理される新しいゲストを作成します。
+    </para>
+    <para>
+     開始するには、<guimenu>変換を開始</guimenu>をクリックします。
+    </para>
+   </section>
+  </section>
+ </section>
+ <section xml:id="sec-guestfs-trouble">
+  <title>トラブルシューティング</title>
+
+  <section xml:id="sec-guestfs-trouble-btrfs">
+   <title>Btrfs関連の問題</title>
+   <para>
+    Btrfsルートパーティションを持つイメージ（&productname;のデフォルト）でguestfsツールを使用すると、以下のエラーメッセージが表示されることがあります。
+   </para>
+   <screen>&prompt.user;<command>virt-ls -a /path/to/sles12sp2.qcow2 /</command>
+
+virt-ls: multi-boot operating systems are not supported
+
+If using guestfish '-i' option, remove this option and instead
+use the commands 'run' followed by 'list-filesystems'.
+You can then mount file systems you want by hand using the
+'mount' or 'mount-ro' command.
+
+If using guestmount '-i', remove this option and choose the
+filesystem(s) you want to see by manually adding '-m' option(s).
+Use 'virt-filesystems' to see what file systems are available.
+
+If using other virt tools, multi-boot operating systems won't work
+with these tools.  Use the guestfish equivalent commands
+(see the virt tool manual page).
+</screen>
+   <para>
+    これは多くの場合、ゲスト内にスナップショットが存在することが原因です。この場合、guestfsはどのスナップショットから起動すべきか判断できません。スナップショットの使用を強制するには、以下のように<option>-m</option>パラメータを使用してください。
+   </para>
+   <screen>&prompt.user;<command>virt-ls -m /dev/sda2:/:subvol=@/.snapshots/2/snapshot -a /path/to/sles12sp2.qcow2 /</command></screen>
+  </section>
+
+  <section xml:id="sec-guestfs-trouble-env">
+   <title>使用環境</title>
+   <para>
+    libguestfsアプライアンス内の問題をトラブルシューティングする際、環境変数<envar>LIBGUESTFS_DEBUG=1</envar>を使用してデバッグメッセージを有効にできます。各コマンドやAPI呼び出しをguestfishコマンドに似た形式で出力するには、環境変数<envar>LIBGUESTFS_TRACE=1</envar>を使用してください。
+   </para>
+  </section>
+
+  <section xml:id="sec-guestfs-trouble-tools">
+   <title><command>libguestfs-test-tool</command></title>
+   <para>
+    <command>libguestfs-test-tool</command>は、基本的なlibguestfs機能が動作しているかを確認するためのテストプログラムです。これは大量の診断メッセージとguestfs環境の詳細を出力し、テストイメージを作成して起動を試みます。正常に完了した場合、出力の最後の方に以下のメッセージが表示されるはずです。
+   </para>
+   <screen>===== TEST FINISHED OK =====</screen>
+  </section>
+ </section>
+ <section xml:id="sec-guestfs-external-doc">
+  <title>詳細情報</title>
+
+  <itemizedlist mark="bullet" spacing="normal">
+   <listitem>
+    <para>
+     <link xlink:href="https://libguestfs.org">libguestfs.org</link>
+    </para>
+   </listitem>
+   <listitem>
+    <para>
+     <link xlink:href="https://libguestfs.org/guestfs-faq.1.html">libguestfs FAQ</link>
+    </para>
+   </listitem>
+  </itemizedlist>
+ </section>
+</topic>

@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="ntp-configure-configuration-file"
+ role="task" xml:lang="de-de"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Konfigurieren von NTP durch Anpassung von <filename>/etc/chrony.conf</filename></title>
+<!-- add author's e-mail -->
+    <meta name="maintainer" content="tbazant@suse.com"/>
+    <abstract>
+      <para>
+        &ntp; (NTP) ist ein Protokoll, das zum Synchronisieren und Aufrechterhalten der genauen Systemzeit eines oder mehrerer Hosts im Netzwerk verwendet wird. Dieser Artikel beschreibt, wie NTP durch Anpassen der Konfigurationsdatei konfiguriert wird.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="configure-ntp-command-line-time-sources-">
+    <title>Festlegen von Zeitquellen</title>
+    <para>
+      Damit die Computeruhr synchronisiert bleibt, müssen Sie die zu verwendenden Zeitquellen in &chronyd; festlegen. Verwenden Sie zu diesem Zweck die Direktiven <literal>server</literal>, <literal>pool</literal> und <literal>peer</literal>. Sie können sie jeweils mehrfach verwenden.
+    </para>
+    <para>
+      Die Direktive <literal>server</literal> weist &chronyd; an, einen bestimmten Host als Zeitserver zu nutzen, der mit seinem Namen oder seiner IP-Adresse angegeben ist.
+    </para>
+<screen>
+server 0.europe.pool.ntp.org offline<co xml:id="co-ntp-offline"/>
+server 1.europe.pool.ntp.org offline prefer<co xml:id="co-ntp-prefer"/>
+server &dhcpip;
+</screen>
+    <calloutlist>
+      <callout arearefs="co-ntp-offline">
+        <para>
+          Die Option <option>offline</option> verhindert, dass &chronyd; den Zeitserver abfragt. Diese Option ist sinnvoll, wenn der Server beim Starten von &chronyd; nicht erreichbar ist. Sie müssen den Server mit &chronyc; online schalten, sobald er erreichbar ist. Weitere Informationen finden Sie in <xref linkend="ntp-manage-with-chronyc"/>.
+        </para>
+      </callout>
+      <callout arearefs="co-ntp-prefer">
+        <para>
+          Die Option <option>prefer</option> weist &chronyd; an, die betreffende Zeitquelle anderen Zeitquellen vorzuziehen, die diese Option nicht umfassen.
+        </para>
+      </callout>
+    </calloutlist>
+    <para>
+      Mit der Direktive <literal>pool</literal> können Sie einen Netzwerknamen angeben, der in mehrere IP-Adressen aufgelöst wird, die sich im Laufe der Zeit ändern können.
+    </para>
+<screen>pool pool.ntp.org iburst<co xml:id="co-ntp-iburst"/> maxsources 3<co xml:id="co-ntp-maxsources"/></screen>
+    <calloutlist>
+      <callout arearefs="co-ntp-iburst">
+        <para>
+          Die Option <option>iburst</option> bedeutet, dass &chronyd; mit einem Block von 4–8 Anfragen gestartet wird, damit die erste Synchronisierung der Uhr schneller erfolgt.
+        </para>
+      </callout>
+      <callout arearefs="co-ntp-maxsources">
+        <para>
+          Die Option <option>maxsources</option> weist &chronyd; an, bis zu drei Quellen aus dem Pool zu verwenden.
+        </para>
+      </callout>
+    </calloutlist>
+    <para>
+      Mit der Direktive <literal>peer</literal> wird ein NTP-Peer-Host anstelle eines Zeitservers angegeben. Die Systemzeitsynchronisierung zwischen <emphasis>Peers</emphasis> verwendet eine symmetrische Architektur anstelle des Client/Server-Modus, der durch die Optionen <literal>server</literal> und <literal>pool</literal> aufgerufen wird. Sie können <literal>peer</literal> mehrfach verwenden und damit mehrere Peers angeben.
+    </para>
+<screen>
+peer &ntpip;
+peer &ntpname;
+</screen>
+  </section>
+  <section xml:id="configure-ntp-server">
+    <title>Ausführen von &chronyd; als NTP-Server</title>
+    <para>
+      Standardmäßig fungiert &chronyd; als Client für bestimmte NTP-Server. Soll auch die Funktion als NTP-Server übernommen werden, fügen Sie die Direktive <literal>allow</literal> in die Datei <filename>/etc/chrony.conf</filename> ein. Sie öffnet den NTP-Server-Port (standardmäßig 123) und antwortet auf Client-Anforderungen.
+    </para>
+    <para>
+      Sie können entweder eine einzelne IP-Adresse für einen NTP-Client nennen oder ein Subnetz angeben und damit mehrere Clients berücksichtigen. Sie können die Direktive <literal>allow</literal> mehrfach verwenden:
+    </para>
+<screen>
+allow 1.2.3.4
+allow 3.4.5.0/24
+</screen>
+    <tip>
+      <para>
+        Wenn Sie keine IP-Adresse oder ein Teilnetz angeben, erlaubt die eigenständige Direktive <literal>allow</literal> den Zugriff von allen IPv4- und IPv6-Adressen.
+      </para>
+    </tip>
+    <para>
+      Soll der Zugriff der vorherigen Direktive <literal>allow</literal> eingeschränkt werden, verwenden Sie die Direktive <literal>deny</literal>:
+    </para>
+<screen>
+allow 1.2.3.4
+deny 1.2.3.0/24
+allow 1.2.0.0/16
+</screen>
+    <para>
+      Im obigen Beispiel wird dieselbe Wirkung erzielt, unabhängig von der Reihenfolge der drei Direktiven. Das Subnetz <literal>1.2.0.0/16</literal> erhält Zugriff, das Subnetz <literal>1.2.3.0/24</literal> jedoch nicht. Der Host <literal>1.2.3.4</literal> erhält allerdings Zugriff.
+    </para>
+  </section>
+  <section xml:id="configure-ntp-server-reference-clock">
+    <title>Konfigurieren einer lokalen Referenzuhr</title>
+    <para>
+      &chronyd; greift auf andere Programme (z. B. <systemitem>gpsd</systemitem>) zurück, die die Zeitgebungsdaten über einen bestimmten Treiber abrufen. Geben Sie mit der <option>refclock</option>-Direktive in <filename>/etc/chrony.conf</filename> eine Hardware-Referenzuhr als Zeitquelle an. Hierbei sind zwei Parameter obligatorisch, zum einen der Treibername und zum anderen ein treiberspezifischer Parameter. Nach den beiden Parametern können bei Bedarf noch <option>refclock</option>-Optionen angegeben werden. &chronyd; umfasst folgende Treiber:
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term>PPS</term>
+        <listitem>
+          <para>
+            Treiber für die Kernel-API <emphasis>Impuls pro Sekunde</emphasis>. Beispiel:
+          </para>
+<screen>refclock PPS /dev/pps0 lock NMEA refid GPS</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>SHM</term>
+        <listitem>
+          <para>
+            Treiber für den gemeinsam genutzten NTP-Speicher. Beispiel:
+          </para>
+<screen>refclock SHM 0 poll 3 refid GPS1
+refclock SHM 1:perm=0644 refid GPS2</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>SOCK</term>
+        <listitem>
+          <para>
+            Treiber für den Unix-Domänen-Socket. Beispiel:
+          </para>
+<screen>refclock SOCK /var/run/chrony.ttyS0.sock</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>PHC</term>
+        <listitem>
+          <para>
+            Treiber für die PTP-Hardware-Uhr. Beispiel:
+          </para>
+<screen>refclock PHC /dev/ptp0 poll 0 dpoll -2 offset -37
+refclock PHC /dev/ptp1:nocrossts poll 3 pps</screen>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <tip>
+      <para>
+        Weitere Informationen zu den Optionen der einzelnen Treiber finden Sie auf der man-Seite <command>man 8
+        chrony.conf</command>.
+      </para>
+    </tip>
+  </section>
+  <section xml:id="configure-ntp-command-line-chronyc-online">
+    <title>Aktivieren von Offline-Zeitquellen</title>
+    <para>
+      &chronyd; startet auch auf einem System normal, das ohne Netzwerkverbindung gebootet wird, kann jedoch nicht auf die in <filename>/etc/chrony.conf</filename> angegebenen Zeitserver zugreifen. Damit &chronyd; nicht versucht, die nicht erreichbaren Zeitserver abzurufen, verwenden Sie die Option <option>offline</option> neben der Zeitquellendirektive, beispielsweise:
+    </para>
+<screen>server ntp.example.org offline</screen>
+    <para>
+      Hiermit ruft &chronyd; den Server erst nach Aktivierung mit dem folgenden Kommando ab:
+    </para>
+<screen>&prompt.root;chronyc online ntp.example.org</screen>
+    <tip>
+      <para>
+        Wenn die Option <option>auto_offline</option> anstelle der Option <option>offline</option> festgelegt ist, nimmt &chronyd; an, dass der Zeitserver offline geschaltet wurde, sobald zwei Anfragen ohne Antwort gesendet wurden. Mit dieser Option müssen Sie nicht mehr den Befehl <command>offline</command> über &chronyc; ausführen, wenn Sie die Netzwerkverbindung trennen.
+      </para>
+    </tip>
+  </section>
+</topic>

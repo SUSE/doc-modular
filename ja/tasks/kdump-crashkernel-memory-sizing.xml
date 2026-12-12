@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/tuning_kexec.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="kdump-crashkernel-memory-sizing"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>クラッシュカーネルメモリのサイズ設定と確保</title>
+    <meta name="maintainer" content="ssarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        &kdump;がクラッシュダンプをキャプチャできるようにするには、キャプチャカーネル用に専用のメモリ領域を確保する必要があります。<command>kdumptool calibrate</command>を使用して適切なサイズを決定するか、自動設定された値で不十分な場合は手動で設定してください。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="kdump-crashkernel-memory-sizing-auto">
+    <title>自動計算されたサイズの使用</title>
+    <para>
+      デフォルトでは、<filename>/etc/sysconfig/kdump</filename>内の<literal>KDUMP_CRASHKERNEL</literal>は<literal>auto</literal>に設定されています。この設定により、<literal>kdumptool commandline</literal>は<command>kdumptool calibrate</command>からクラッシュカーネルメモリサイズを自動的に導出します。開始するために手動で計算したり設定したりする必要はありません。調整ツールを直接実行して、使用される値を確認してください:
+    </para>
+    <example>
+      <title>推奨されるクラッシュカーネルメモリサイズの決定</title>
+      <screen>&prompt.sudo; kdumptool calibrate</screen>
+      <para os="sles;sles4sap">&x86-64;システムからの出力例:</para>
+      <screen os="sles;sles4sap">Total: 4095
+Low: 72
+High: 384
+MinLow: 72
+MaxLow: 666
+MinHigh: 0
+MaxHigh: 2048
+NonCMA: 300
+CMA: 640</screen>
+    </example>
+    <para>
+      すべての値はメガバイト単位です。<phrase os="sles;sles4sap">&x86-64;では、<literal>Low</literal>がDMA32ゾーン（4&nbsp;GiBまでのメモリ）における推奨確保量であり、<literal>High</literal>が残りの利用可能なメモリからの推奨確保量です。<phrase os="sles">&aarch64;、&power;および&zseries;</phrase><phrase os="sles4sap">&power;</phrase>では、確保量全体が<literal>Low</literal>として報告され、<literal>High</literal>は0です。</phrase><phrase os="sles4nvidia">&aarch64;では、確保量全体が<literal>Low</literal>として報告され、<literal>High</literal>は0です。</phrase> <literal>MinLow</literal>/<literal>MaxLow</literal>および<literal>MinHigh</literal>/<literal>MaxHigh</literal>は、それらの推奨値周辺の有効な範囲を示しています。<literal>NonCMA</literal>および<literal>CMA</literal>は、<literal>KDUMP_USE_CMA</literal>が有効な場合に確保量の2つの部分に対して推奨されるサイズです。<xref linkend="kdump-sysconfig-options"/>を参照してください。
+    </para>
+    <note>
+      <title>システムによって異なる調整値</title>
+      <para>
+        <command>kdumptool calibrate</command>によって返される正確な数値は、RAMの容量およびそれが実行されるマシンのハードウェア構成によって異なります。他のマシンの値を再利用するのではなく、必ずターゲットシステム上で直接実行してください。
+      </para>
+    </note>
+  </section>
+  <section xml:id="kdump-crashkernel-memory-sizing-formats">
+    <title>クラッシュカーネルメモリの形式</title>
+    <para>
+      <literal>KDUMP_CRASHKERNEL</literal>を手動で設定する場合、値は<literal>auto</literal>、または以下のいずれかの形式の1つ以上の<literal>crashkernel=</literal>オプションになります:
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term>固定サイズ</term>
+        <listitem>
+          <para>
+            <literal>crashkernel=<replaceable>SIZE</replaceable>[@<replaceable>OFFSET</replaceable>]</literal>は固定量のメモリを確保します。例として<literal>crashkernel=256M</literal>があります。オプションのオフセットは、予約領域が開始される物理アドレスです。適切なサイズは、<command>kdumptool calibrate</command>の<literal>Low</literal>値と<literal>High</literal>値の合計です。<phrase os="sles">&aarch64;、&power;および&zseries;</phrase><phrase os="sles4sap">&power;</phrase><phrase os="sles4nvidia">&aarch64;</phrase>において、<literal>auto</literal>はこの形式を生成します。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>低位および高位の分割</term>
+        <listitem>
+          <para>
+            <literal>crashkernel=<replaceable>SIZE_LOW</replaceable>M,low
+            crashkernel=<replaceable>SIZE_HIGH</replaceable>M,high</literal>は、4&nbsp;GiB未満の領域を1つと、残りのメモリから領域を1つ予約します。例えば<literal>crashkernel=72M,low crashkernel=384M,high</literal>などです。<phrase os="sles">カーネルはこの形式を&x86-64;および&aarch64;でのみ受け付けます。</phrase><phrase os="sles4sap">カーネルはこの形式を&x86-64;でのみ受け付けます。</phrase><phrase os="sles;sles4sap">&x86-64;において、<command>kdumptool calibrate</command>が0より大きい<literal>Low</literal>値を報告した場合、<literal>auto</literal>はこの形式を生成します。それ以外の場合、<literal>,high</literal>値のみを設定します。</phrase>
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>搭載RAMに応じたサイズ</term>
+        <listitem>
+          <para>
+            <literal>crashkernel=<replaceable>RANGE1</replaceable>:<replaceable>SIZE1</replaceable>[,<replaceable>RANGE2</replaceable>:<replaceable>SIZE2</replaceable>,...][@<replaceable>OFFSET</replaceable>]</literal>は、搭載されているRAMの量に応じたサイズを予約します。各範囲は<replaceable>START</replaceable>-[<replaceable>END</replaceable>]という形式であり、開始値は含まれ、終了値は含まれません。例えば、<literal>crashkernel=512M-2G:64M,2G-:128M</literal>は以下を予約します:
+          </para>
+          <itemizedlist>
+            <listitem>
+              <para>
+                512&nbsp;MiB未満のRAMを搭載したシステムでは何も予約しない
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                512&nbsp;MiB以上2&nbsp;GiB未満のRAMを搭載したシステムでは64&nbsp;MiB
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                2&nbsp;GiB以上のRAMを搭載したシステムでは128&nbsp;MiB
+              </para>
+            </listitem>
+          </itemizedlist>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+  <section xml:id="kdump-crashkernel-memory-sizing-manual">
+    <title>手動値の設定</title>
+    <para>
+      自動計算された予約量では不十分な場合、例えばダンプの取得中にも&kdump;でメモリが不足する場合は、手動で上書きしてください。<command>kdumptool calibrate</command>が推奨する値を取得し、システムに複数のLUNカーネルパス（ストレージデバイスへのパス）が接続されている場合は、LUN数の約半分をその値に加算してください。
+    </para>
+    <screen><replaceable>SIZE</replaceable> = <replaceable>RECOMMENDATION</replaceable> + (<replaceable>LUNS</replaceable> / 2)</screen>
+    <para>
+      ここで<replaceable>LUNS</replaceable>は、システムが将来持つと予想されるLUNカーネルパスの最大数です（マルチパスデバイスは無視されるため除外します）。現在認識されているLUNを数えるには、以下を実行します:
+    </para>
+    <screen>&prompt.user; grep -c Lun /proc/scsi/scsi</screen>
+    <para os="sles;sles4sap">
+      &x86-64;では、<literal>High</literal>の値を<replaceable>RECOMMENDATION</replaceable>として使用します。結果を、変更されていない<literal>Low</literal>の値（<replaceable>LOW</replaceable>として）とともに<filename>/etc/sysconfig/kdump</filename>に設定します。
+    </para>
+    <screen os="sles;sles4sap">KDUMP_CRASHKERNEL="crashkernel=<replaceable>SIZE</replaceable>M,high crashkernel=<replaceable>LOW</replaceable>M,low"</screen>
+    <para os="sles;sles4sap">
+      予約が4&nbsp;GiBを超える場合、<literal>Low</literal>は少なくとも72&nbsp;MiBになります。このうち、64&nbsp;MiBはソフトウェアI/O TLB（<literal>swiotlb</literal>）バウンスバッファ用、8&nbsp;MiBはオーバーフローおよびその他のDMAバッファ用です。
+    </para>
+    <para>
+      <phrase os="sles">&aarch64;, &power;および&zseries;</phrase><phrase os="sles4sap">&power;</phrase><phrase os="sles4nvidia">&aarch64;</phrase>では、<literal>Low</literal>の値のみが適用されます。それを<replaceable>RECOMMENDATION</replaceable>として使用し、結果を<filename>/etc/sysconfig/kdump</filename>に設定します。
+    </para>
+    <screen>KDUMP_CRASHKERNEL="crashkernel=<replaceable>SIZE</replaceable>M"</screen>
+    <remark>ssarkar: the LUN-based adjustment is carried forward from the SLE 15 tuning guide.
+    kdumptool calibrate does not count LUNs and man 7 kdump does not mention them, so nothing
+    in the current tools backs the formula. Asked the kdump SME on PR #802 whether it is still
+    valid. That the whole reservation is reported as Low on every architecture other than
+    x86-64 is confirmed from the kdumptool calibrate source and the kdumptool script; not run on
+    AArch64, POWER or IBM Z.</remark>
+  </section>
+  <section xml:id="kdump-crashkernel-memory-sizing-cio-ignore" os="sles" arch="zseries">
+    <title>&zseries;上の未使用デバイスを除外することによる必要メモリの削減</title>
+    <para>
+      利用可能なデバイスの数によっては、計算されたクラッシュカーネルメモリでは不十分な場合があります。値を増やす代わりに、キャプチャカーネルが認識するデバイスの数を制限することができます。カーネルは<literal>cio_ignore</literal>ブロックリスト上のデバイスを検出せず、それらのデバイスにメモリを割り当てないため、キャプチャカーネルに必要なメモリが少なくなります。
+    </para>
+    <procedure>
+      <step>
+        <para>
+          現在オフラインのすべてのデバイスを含むブロックリストを作成し、カーネルパラメータとして出力します:
+        </para>
+        <screen>&prompt.sudo; cio_ignore -u -k</screen>
+        <para>
+          このコマンドは、現在オンラインのデバイスを除くすべてのデバイスをブロックする<literal>cio_ignore=</literal>パラメータを出力します。新しいブロックリストは直ちに有効になり、既存のブロックリストを置き換えます。未使用のデバイスは削除されないため、チャネルサブシステムには引き続き表示されます。z/VM下でのCP ATTACH、またはLPARでの動的I/O設定変更によって後から追加されるチャネルデバイスは、ブロックされたものとして扱われます。元の設定を保持するには、まず<command>cio_ignore -l</command>を実行し、<command>cio_ignore -u -k</command>を実行した後にその状態に戻してください。
+        </para>
+      </step>
+      <step>
+        <para>
+          出力されたパラメータを<filename>/etc/sysconfig/kdump</filename>の<literal>KDUMP_COMMANDLINE_APPEND</literal>に追加します。
+        </para>
+        <screen>KDUMP_COMMANDLINE_APPEND="<replaceable>CIO_IGNORE_PARAMETER</replaceable>"</screen>
+      </step>
+      <step>
+        <para>
+          設定を適用するために&kdump;を再起動します:
+        </para>
+        <screen>&prompt.sudo; systemctl restart kdump</screen>
+      </step>
+    </procedure>
+    <remark>ssarkar: carried forward from the SLE 15 tuning guide. The cio_ignore options and
+    their effect match cio_ignore(8) from s390-tools, which lists cio_ignore -u -k as an
+    example, and kdump's load.sh passes KDUMP_COMMANDLINE_APPEND to the capture kernel. Not run
+    on IBM Z, and the kdump SME did not verify it (PR #802). Needs a reviewer for IBM Z.</remark>
+  </section>
+  <section xml:id="kdump-crashkernel-memory-sizing-apply">
+    <title>変更された予約の適用</title>
+    <para>
+      <literal>KDUMP_CRASHKERNEL</literal>を変更した後、クラッシュカーネルのメモリ予約は起動時に適用されるため、システム全体の再起動が必要です。新しい値がどのように取得されるかについては、<xref linkend="kdump-enable-and-configure"/>を参照してください。
+    </para>
+  </section>
+</topic>

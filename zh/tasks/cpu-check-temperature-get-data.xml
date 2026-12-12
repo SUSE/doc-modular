@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<?xml-stylesheet href="urn:x-suse:xslt:profiling:docbook51-profile.xsl"
+ type="text/xml"
+ title="Profiling step"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="cpu-check-temperature-get-data" xml:lang="zh-cn"
+ role="task"
+ xmlns="http://docbook.org/ns/docbook" version="5.1"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink">
+  <title>读取处理器温度</title>
+  <para>
+    本节介绍了两种读取温度的方法。如果两者均未显示温度，则说明操作系统无法访问温度传感器，例如在未模拟传感器的虚拟机中就是这种情况。
+  </para>
+  <section xml:id="cpu-check-temperature-get-data-acpi">
+    <title>读取 ACPI 热区</title>
+    <para>
+      内核将每个 ACPI 热区公开为一个名为 <filename>/sys/class/thermal/thermal_zone<replaceable>N</replaceable></filename> 的目录。读取这些文件既不需要 <package>sensors</package> 软件包，也不需要特殊权限。
+    </para>
+    <example xml:id="ex-cpu-check-temperature-acpi-zones">
+      <title>列出所有 ACPI 热区的类型和温度</title>
+<screen>&prompt.user;<command>grep . /sys/class/thermal/thermal_zone*/{type,temp}</command></screen>
+      <para>
+        输出示例：
+      </para>
+<screen>/sys/class/thermal/thermal_zone0/type:acpitz
+/sys/class/thermal/thermal_zone1/type:acpitz
+/sys/class/thermal/thermal_zone0/temp:40900
+/sys/class/thermal/thermal_zone1/temp:52900</screen>
+    </example>
+    <para>
+      <command>grep .</command> 命令会在每个文件的内容前打印其名称，以便每个值都能对应到其所属的区域。温度以毫摄氏度为单位：<literal>40900</literal> 表示 40.9 °C。类型 <literal>acpitz</literal> 标识一个 ACPI 热区。
+    </para>
+    <para>
+      如果 <filename>/sys/class/thermal</filename> 不包含 <filename>thermal_zone<replaceable>N</replaceable></filename> 目录，则系统没有 ACPI 热区。请改用 <command>sensors</command> 命令。
+    </para>
+    <para>
+      每个区域都可以定义跳变点。要列出第一个区域的第一个跳变点，请运行：
+    </para>
+    <example xml:id="ex-cpu-check-temperature-acpi-trip">
+      <title>列出 ACPI 热区的第一个跳变点</title>
+<screen>&prompt.user;<command>grep . /sys/class/thermal/thermal_zone0/trip_point_0_{type,temp}</command></screen>
+      <para>
+        输出示例：
+      </para>
+<screen>/sys/class/thermal/thermal_zone0/trip_point_0_type:critical
+/sys/class/thermal/thermal_zone0/trip_point_0_temp:100000</screen>
+    </example>
+    <para>
+      类型为 <literal>critical</literal> 的跳变点给出了内核为保护硬件而关闭系统时的温度。其值也以毫摄氏度为单位：<literal>100000</literal> 表示 100 °C。当区域达到此温度时，内核会记录消息 <literal>critical temperature reached</literal> 和 <literal>HARDWARE PROTECTION shutdown (Temperature too high)</literal>。
+    </para>
+    <remark>ssarkar: removed the "install acpi" step that used to precede this
+    method. That package is gone from &sle; 16 (checked
+    SLE-Product-SLES-16.0/16.1, Backports-16.1, PackageHub-16.1, not there).
+    Also removed the cha-power-mgmt.html ACPI link, 404s now. No SLE 16 Power
+    Management/ACPI article exists yet to link instead.</remark>
+  </section>
+  <section xml:id="cpu-check-temperature-get-data-acpi-only">
+    <title>识别通过 ACPI 获取的读数</title>
+    <para>
+      您可以通过两种方式识别通过 ACPI 获取的读数：
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          其在 <filename>/sys/class/thermal</filename> 中的区域类型为 <literal>acpitz</literal>。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          在 <command>sensors</command> 命令的输出中，其芯片名称为 <literal>acpitz-acpi-0</literal>，适配器为 <literal>ACPI interface</literal>。
+        </para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      要查看系统固件为每个区域指定的名称，请读取该区域的 <filename>path</filename> 文件：
+    </para>
+    <example xml:id="ex-cpu-check-temperature-acpi-path">
+      <title>列出所有 ACPI 热区的固件名称</title>
+<screen>&prompt.user;<command>grep . /sys/class/thermal/thermal_zone*/device/path</command></screen>
+      <para>
+        输出示例：
+      </para>
+<screen>/sys/class/thermal/thermal_zone0/device/path:\_TZ_.TZ00
+/sys/class/thermal/thermal_zone1/device/path:\_TZ_.TZ01</screen>
+    </example>
+    <para>
+      内核报告读数来自 ACPI，但未说明该区域测量的是哪个组件。名称由固件选择。
+    </para>
+    <para>
+      <command>sensors</command> 命令在其他芯片名称下列出的传感器（例如下节中的 NVMe 驱动器 <literal>nvme-pci-0090</literal>）由其各自的内核驱动程序提供，并非来自 ACPI。
+    </para>
+  </section>
+  <section xml:id="cpu-check-temperature-get-data-sensors">
+    <title>使用 sensors 命令读取所有传感器</title>
+    <para>
+      <command>sensors</command> 命令列出了内核已注册的每一个温度传感器，而不仅仅是 ACPI 热区。它需要 <package>sensors</package> 软件包（如 <xref linkend="cpu-check-temperature-configure"/> 中所述），但不需要特殊权限。要获取当前温度的快照，请运行：
+    </para>
+<screen>&prompt.user;<command>sensors</command></screen>
+    <para>
+      输出示例：
+    </para>
+<screen>nvme-pci-0090 <co xml:id="co-nvme-chip"/>
+Adapter: PCI adapter <co xml:id="co-adapter-label"/>
+Composite:    +49.9°C  (low  = -273.1°C, high = +69.8°C)<co xml:id="co-composite"/>
+                       (crit = +99.8°C)
+
+acpitz-acpi-0 <co xml:id="co-acpitz"/>
+Adapter: ACPI interface
+temp1:        +40.9°C
+temp2:        +52.9°C</screen>
+    <calloutlist>
+      <callout arearefs="co-nvme-chip">
+        <para>
+          报告这些数值的设备。名称由驱动程序（<literal>nvme</literal>）、总线（<literal>pci</literal>）以及设备在该总线上的地址组成。
+        </para>
+      </callout>
+      <callout arearefs="co-adapter-label">
+        <para>
+          访问设备的接口，例如 <literal>PCI adapter</literal> 或 <literal>ACPI interface</literal>。
+        </para>
+      </callout>
+      <callout arearefs="co-composite">
+        <para>
+          设备的温度，后跟设备报告的低限、高限和临界限值。
+        </para>
+      </callout>
+      <callout arearefs="co-acpitz">
+        <para>
+          ACPI 热区。每个区域代表一个温度。在此示例中，<literal>temp1</literal> 为 <literal>thermal_zone0</literal>（40.9 °C），<literal>temp2</literal> 为 <literal>thermal_zone1</literal>（52.9 °C）。
+        </para>
+      </callout>
+    </calloutlist>
+    <para>
+      <command>sensors</command> 命令列出了内核已经注册的传感器。它不依赖于 <command>sensors-detect</command>，后者仅用于搜索其他芯片（请参阅 <xref linkend="cpu-check-temperature-configure"/>）。用于 Intel 处理器的内核驱动程序 <literal>coretemp</literal> 和用于 AMD 处理器的内核驱动程序 <literal>k10temp</literal> 可提供处理器温度。
+    </para>
+    <note>
+      <title>输出取决于硬件类型</title>
+      <para>
+        <command>sensors</command> 命令的输出取决于计算机上安装的硬件类型，因为不同的硬件组件具有不同的传感器。
+      </para>
+    </note>
+  </section>
+</topic>

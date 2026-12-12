@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="about-kdump"
+ role="concept" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>什么是 &kdump;？它如何工作？</title>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+&kdump; 是一种内核崩溃转储机制，当系统发生崩溃时，它会将系统内存状态捕获到 vmcore 文件中。vmcore 文件是 Linux 内核崩溃瞬间生成的计算机系统内存（RAM）快照。
+      </para>
+    </abstract>
+  </info>
+  <section  xml:id="important-kdump">
+   <title>为什么 &kdump; 对于系统崩溃调试至关重要？</title>
+    <para>&kdump; 的重要性主要在于它能够在发生严重故障的瞬间捕获系统内存快照。</para>
+     <para> 当 Linux 内核遇到致命错误时，syslog 或 journald 通常会随之失效，往往不会留下任何故障记录。&kdump; 通过使用 &kexec; 在预留的 RAM 切片中引导辅助捕获内核，绕过了这一限制。不稳定的崩溃系统被一个新启动且稳定的捕获内核所取代。</para>
+ <para> 如果没有这个工具，管理员往往只能面对空白屏幕或冻结的控制台，这使得诊断间歇性或静默系统崩溃的根本原因几乎是不可能的。</para>
+ </section>
+ <section  xml:id="dual-kernel-kdump">
+  <title>了解双内核模型</title>
+  <para>Kdump 使用第二个隔离的内核（称为捕获内核或崩溃内核）来安全地处理系统崩溃。当主系统内核发生故障时，您无法信任它将自己的崩溃日志写入磁盘&mdash;，因为内核内存可能已损坏，且内核本身已不再可靠。双内核方法通过跳转到一个完全不同的环境来解决这个问题。</para>
+ <para>该模型依赖于同时驻留在内存中的两个不同的内核：</para>
+ <itemizedlist>
+  <listitem><para><emphasis role="bold">生产（主）内核</emphasis>是您日常使用的内核。它运行您的应用程序和服务。</para></listitem>
+  <listitem><para><emphasis role="bold">捕获（崩溃）内核</emphasis>是加载到一小块预留 RAM 区域中的第二个内核副本。它仅在主内核发生恐慌时启动。除了崩溃内核之外，一个专用 <filename>initramfs</filename> 映像也会被加载到预留的 RAM 中。它由 Kdump 工具构建，包含用于存储 vmcore 文件的所有驱动程序、设置和程序。
+    </para></listitem>
+</itemizedlist>
+  </section>
+  <section  xml:id="kexec-kdump">
+    <title>什么是 &kexec;？它如何引导崩溃内核？</title>
+     <para>&kexec; 是一个系统调用，其功能类似于软件定义的引导加载程序，允许正在运行的内核绕过硬件 BIOS/UEFI 阶段，直接将控制权移交给新内核。通过在系统仍处于活动状态时将辅助内核的映像和参数加载到内存中，&kexec; 执行热启动，从而保留 RAM 的状态并显著减少停机时间。该机制是 &kdump; 双内核模型的支柱，因为它提供了一种可靠的方法，可以从崩溃的生产环境跳转到干净的恢复环境以进行数据捕获。</para>
+  <para>&kexec; 中最重要的组件是 <command>kexec</command> 命令。您可以通过两种方式使用 &kexec; 加载内核：</para>
+<itemizedlist>
+<listitem><para>将内核加载到某个生产内核的地址空间，以进行常规重引导：</para>
+<screen>&prompt.sudo; kexec -l <replaceable>KERNEL_IMAGE</replaceable> </screen>
+<para>您可以稍后使用命令 <command>kexec -e</command> 引导到此内核。您无需使用 &kexec;，而是可以直接使用名为 <filename>kexec-bootloader</filename> 的程序。它从引导加载程序配置中查找默认内核、initrd 和命令行选项，并将所有内容传递给 &kexec; 以正确加载默认内核。
+</para>
+</listitem>
+<listitem><para>将内核加载到预留的内存区域：</para>
+  <screen>&prompt.sudo; kexec -p <replaceable>KERNEL_IMAGE</replaceable> </screen>
+  <para>当系统崩溃时，此内核会自动引导。这就是 &kdump; 用于加载捕获内核的方法。</para>
+  </listitem>
+</itemizedlist>
+</section>
+  <section  xml:id="vmcore-file-kdump">
+    <title>Linux vmcore 文件中捕获了哪些数据？</title>
+     <para>
+vmcore 文件是 Linux 内核崩溃瞬间系统物理内存（RAM）的快照。当系统上设置了 kdump 时，kdump 服务会在系统引导时使用 <literal>kexec</literal> 程序将捕获内核和 <filename>initramfs</filename> 加载到预留的 RAM&mdash;（即崩溃内核区域）中。如果系统在某个时刻崩溃，捕获内核就会启动。其内存被限制在预留的崩溃内核区域内，因此崩溃的生产内核所使用的内存不会被覆盖。捕获内核和 <filename>initramfs</filename> 的任务是将生产内核的内存内容保存到 vmcore 文件中。
+       </para>
+     <para>vmcore 文件是 RAM 的快照，其中包括：</para>
+ <itemizedlist>
+<listitem><para><emphasis role="bold">内核状态：</emphasis>所有活动的内核数据结构、全局变量和调用栈，显示了崩溃时处理器正在执行的内容。</para></listitem>
+<listitem><para><emphasis role="bold">进程信息：</emphasis>每个正在运行的进程的列表，包括它们各自的栈和寄存器。</para></listitem>
+<listitem><para><emphasis role="bold">内存页：</emphasis>根据您的设置，它可能包含应用程序在内存（RAM）中保存的实际数据。</para></listitem>
+<listitem><para><emphasis role="bold">VMCOREINFO：</emphasis>一个特殊部分，用于告知分析工具内核内存的布局方式，以便它们能够解析原始数据。</para></listitem>
+ </itemizedlist>
+   </section>
+</topic>

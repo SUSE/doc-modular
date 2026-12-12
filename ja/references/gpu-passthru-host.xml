@@ -1,0 +1,237 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+<!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to https://github.com/SUSE/doc-sle/blob/main/xml/gpu_passthru.xml -->
+<topic xml:id="gpu-passthru-host"
+ role="reference" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+ <info>
+  <title>ホストの設定</title>
+  <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+  <abstract>
+   <para>
+    仮想化されたゲストへのパススルー用に &nvidia; GPU を準備するには、ホスト上で以下の手順を実行します。
+   </para>
+  </abstract>
+ </info>
+ <section xml:id="gpu-passthru-verify-host">
+  <title>ホスト環境を確認する</title>
+  <procedure>
+  <step os="sles;sled;slemicro">
+    <para>
+     ホストオペレーティングシステムが &sles; 16 以降であることを確認します。
+    </para>
+    <screen>&prompt.user;<command>cat /etc/issue</command>
+
+Welcome to SUSE Linux Enterprise Server 16.1  (x86_64) - Kernel \r (\l).</screen>
+   </step>
+   <step>
+    <para>
+     ホストが VT-d テクノロジーをサポートしており、ファームウェア設定ですでに有効になっていることを確認します。
+    </para>
+    <screen>&prompt.user;<command>dmesg | grep -e "Directed I/O"</command>
+
+[   12.819760] DMAR: Intel(R) Virtualization Technology for Directed I/O</screen>
+    <remark>ssarkar: this check and its dmesg output are Intel-specific (VT-d). The IOMMU section below correctly branches Intel/AMD, but this verification step doesn't show the AMD equivalent (IOMMU/AMD-Vi) check. Can you provide the correct dmesg grep pattern and sample output for AMD hosts?</remark>
+    <substeps>
+     <step>
+      <para>
+       VT-d がファームウェアで有効になっていない場合は、有効にします。
+      </para>
+     </step>
+     <step>
+      <para>
+       ホストを再起動します。
+      </para>
+     </step>
+    </substeps>
+    </step>
+   <step>
+     <para>
+      ホストに予備の GPU または VGA カードがあることを確認します。
+     </para>
+     <stepalternatives>
+      <step>
+       <para>
+        汎用 VGA 互換コントローラーを確認します。
+       </para>
+       <screen>&prompt.user;<command>lspci | grep -i "vga"</command>
+
+07:00.0 VGA compatible controller: Matrox Electronics Systems Ltd. \
+  MGA G200e [Pilot] ServerEngines (SEP1) (rev 05)</screen>
+      </step>
+      <step>
+       <para>
+        &nvidia; カードを直接確認します（例: Tesla V100 カードの場合）。
+       </para>
+       <screen>&prompt.user;<command>lspci | grep -i nvidia</command>
+
+03:00.0 3D controller: NVIDIA Corporation GV100 [Tesla V100 PCIe] (rev a1)</screen>
+       <para>
+        出力はカードモデルによって異なります。たとえば、次のようになります。
+       </para>
+       <itemizedlist>
+        <listitem>
+         <para>Tesla V100: <literal>NVIDIA Corporation GV100 [Tesla V100 PCIe]</literal></para>
+        </listitem>
+        <listitem>
+         <para>A100: <literal>NVIDIA Corporation A100-SXM4-40GB</literal></para>
+        </listitem>
+        <listitem>
+         <para>L4: <literal>NVIDIA Corporation L4</literal></para>
+        </listitem>
+       </itemizedlist>
+      </step>
+     </stepalternatives>
+     </step>
+   </procedure>
+  </section>
+
+  <section xml:id="gpu-passthru-enable-iommu">
+   <title>IOMMU を有効にする</title>
+   <para>
+    IOMMU はデフォルトでは無効になっています。<filename>/etc/default/grub</filename> 設定ファイルでブート時に有効にする必要があります。
+   </para>
+   <procedure>
+    <step>
+     <para>
+      Intel ベースのホストの場合:
+     </para>
+     <screen>GRUB_CMDLINE_LINUX="intel_iommu=on iommu=pt rd.driver.pre=vfio-pci"</screen>
+     <para>
+      AMD ベースのホストの場合:
+     </para>
+     <screen>GRUB_CMDLINE_LINUX="iommu=pt amd_iommu=on rd.driver.pre=vfio-pci"</screen>
+    </step>
+    <step>
+     <para>
+      変更した <filename>/etc/default/grub</filename> ファイルを保存したら、メインの &grub; 設定ファイル <filename>/boot/grub2/grub.cfg</filename> を再生成します。
+     </para>
+     <screen>&prompt.sudo;<command>grub2-mkconfig -o /boot/grub2/grub.cfg</command></screen>
+    </step>
+    <step>
+     <para>
+      ホストを再起動し、IOMMU が有効になっていることを確認します。
+     </para>
+     <screen>&prompt.user;<command>dmesg |  grep -e DMAR -e IOMMU</command></screen>
+    </step>
+   </procedure>
+  </section>
+
+  <section xml:id="gpu-passthru-blacklist-nouveau">
+   <title>Nouveau ドライバーをブラックリストに登録する</title>
+   <para>
+    &nvidia; カードを VM ゲストに割り当てるには、ホスト OS が &nvidia; GPU 用のビルトイン <literal>nouveau</literal> ドライバーを読み込まないように設定します。次の内容で<filename>/etc/modprobe.d/60-blacklist-nouveau.conf</filename>ファイルを作成します。
+   </para>
+   <screen>blacklist nouveau</screen>
+  </section>
+
+  <section xml:id="gpu-passthru-configure-vfio">
+   <title>VFIO を設定し、パススルーに使用する GPU を分離する</title>
+   <procedure>
+    <step>
+     <para>
+      カードのベンダー ID とモデル ID を確認します。ホストの検証手順で特定したバス番号を使用します（例: <literal>03:00.0</literal>）。
+     </para>
+     <screen>&prompt.user;<command>lspci -nn | grep 03:00.0</command>
+
+03:00.0 3D controller [0302]: NVIDIA Corporation GV100 [Tesla V100 PCIe] [10de:1db4] (rev a1)</screen>
+    </step>
+    <step>
+     <para>
+      次の内容で<filename>/etc/modprobe.d/vfio.conf</filename>ファイルを作成します。
+     </para>
+     <screen>options vfio-pci ids=10de:1db4</screen>
+     <note>
+      <title>追加のデバイス ID を必要とするカード</title>
+      <para>
+       一部のカードは、同じバスおよびスロット上に個別のオーディオ機能を備えています（例: <literal>03:00.1</literal>）。<command>lspci -nn | grep 03:00</command> でオーディオデバイスの有無を確認してください。GPU と並んでオーディオデバイスが表示される場合は、その ID も <option>ids=</option> パラメーターに追加してください。そうしないと、そのカードを使用できません。
+      </para>
+     </note>
+    </step>
+   </procedure>
+  </section>
+
+  <section xml:id="gpu-passthru-load-vfio">
+    <title>VFIO ドライバーを読み込む</title>
+    <para>
+     VFIO ドライバーを読み込むには 3 つの方法があります。
+    </para>
+    <note>
+     <title>カーネル 6.12 における IOMMUFD</title>
+     <para>
+      カーネル 6.12 では、VFIO の新しいユーザー API として IOMMUFD が導入されました。従来の <literal>vfio_iommu_type1</literal> コンテナ/グループモデルは引き続きサポートされていますが、徐々に置き換えられつつあります。libvirt ベースのパススルー（virt-manager、virt-install）の場合、libvirt が VFIO インターフェースを抽象化するため、変更は不要です。
+     </para>
+    </note>
+    <section xml:id="gpu-passthru-load-vfio-initrd">
+    <title>initrd ファイルへのドライバーの組み込み</title>
+    <procedure>
+     <step>
+      <para>
+       次の内容で <filename>/etc/dracut.conf.d/gpu-passthrough.conf</filename> ファイルを作成します（先頭の空白に注意してください）。
+      </para>
+      <screen>add_drivers+=" vfio vfio_iommu_type1 vfio_pci vfio_virqfd"</screen>
+     </step>
+     <step>
+      <para>
+       initrd ファイルを再生成します。
+      </para>
+      <screen>&prompt.sudo;<command>dracut --force /boot/initrd $(uname -r)</command></screen>
+     </step>
+    </procedure>
+   </section>
+   <section xml:id="gpu-passthru-load-vfio-modules">
+    <title>自動読み込みモジュールリストへのドライバーの追加</title>
+    <para>
+     <filename>/etc/modules-load.d/vfio-pci.conf</filename> ファイルを作成し、次の内容を追加します。
+    </para>
+    <screen>
+vfio
+vfio_iommu_type1
+vfio_pci
+kvm
+kvm_intel
+ </screen>
+   </section>
+   <section xml:id="gpu-passthru-load-vfio-manual">
+    <title>ドライバーの手動読み込み</title>
+    <para>
+     実行時にドライバーを手動で読み込むには、次のコマンドを実行します。
+    </para>
+    <screen>&prompt.sudo;<command>modprobe vfio-pci</command></screen>
+   </section>
+  </section>
+
+  <section xml:id="gpu-passthru-disable-msr">
+   <title>&mswin; ゲストの MSR を無効にする</title>
+   <para>
+    &mswin; ゲストの場合、ゲストのクラッシュを回避するために MSR（モデル固有レジスタ）を無効にすることをお勧めします。<filename>/etc/modprobe.d/kvm.conf</filename> ファイルを作成し、次の内容を追加します。
+   </para>
+   <screen>options kvm ignore_msrs=1</screen>
+  </section>
+
+  <section xml:id="gpu-passthru-ovmf">
+   <title>UEFI ファームウェアをインストールする</title>
+   <para>
+    &gpuback; を適切に機能させるには、ホストはレガシー形式の BIOS ブートシーケンスではなく、UEFI ファームウェアを使用して起動する必要があります。まだインストールしていない場合は、<package>qemu-ovmf</package> パッケージをインストールします。
+   </para>
+   <screen>&prompt.sudo;<command>zypper install qemu-ovmf</command></screen>
+  </section>
+
+  <section xml:id="gpu-passthru-reboot">
+   <title>ホストマシンを再起動する</title>
+   <para>
+    上記の手順で行った変更のほとんどを有効にするには、ホストマシンを再起動する必要があります。
+   </para>
+   <screen>&prompt.sudo;<command>shutdown -r now</command></screen>
+  </section>
+</topic>

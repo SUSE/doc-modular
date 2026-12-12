@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="troubleshoot-iscsi"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>一般的なiSCSI接続およびストレージの問題のトラブルシューティング</title>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+iSCSI環境のトラブルシューティングを効果的に行うには、ほとんどの障害が、基本的なネットワーク到達性やポート3260でのファイアウォールのブロックから、IQNの不一致、誤ったCHAP認証資格情報、断続的なパケット損失を引き起こすMTUの不整合といったより微妙な設定エラーに至るまで、いくつかの一般的な既知の問題に起因していることを認識することから始まります。
+      </para>
+    </abstract>
+  </info>
+    <para>
+この章では、iSCSIターゲットサーバおよびイニシエータクライアントの既知の問題と解決策について説明します。
+ </para>
+  <section xml:id="troubleshoot-portal-error">
+    <title>iSCSI LIOターゲットLUNを構成する際にポータルエラーを修正するにはどうすればよいですか？</title>
+  <para>
+    iSCSI LIOターゲットグループの追加または編集を行う際に、次のエラーが発生する:
+   </para>
+<screen>Problem setting network portal <replaceable>IP_ADDRESS</replaceable>:3260</screen>
+   <para>
+    <command>journalctl</command>コマンドは次のエラーを表示します：
+   </para>
+<screen>find: `/sys/kernel/config/target/iscsi': No such file or directory</screen>
+   <para>
+    この問題は、iSCSI LIOターゲットサーバソフトウェアがその時点で実行中ではない場合に発生します。この問題を解決するには、コマンドラインで手動で<command>systemctl start targetcli</command>を実行してiSCSI LIOを起動し、再試行します。
+   </para>
+   <para>
+    次のように入力して、<command>configfs</command>、<command>iscsi_target_mod</command>、および<command>target_core_mod</command>がロードされているかどうかをチェックすることもできます。サンプルの応答を示しています。
+   </para>
+<screen>&prompt.sudo;lsmod | grep iscsi
+iscsi_target_mod    491520  7
+  target_core_mod   598016  15 target_core_file,target_core_iblock,iscsi_target_mod,target_core_pscsi,
+  target_core_user
+  configfs          69632  3 iscsi_target_mod,target_core_mod
+  scsi_common       16384  10 scsi_mod,target_core_iblock,iscsi_target_mod,sd_mod,target_core_mod,
+  target_core_pscsi,libata,sg,target_core_user,sr_mod</screen>
+</section>
+  
+  <section xml:id="sec-targets-not-visible">
+    <title>iSCSI LIOターゲットがリモートイニシエータシステムから見えないのはなぜですか？</title>
+  <para>ターゲットサーバでファイアウォールを使用している場合は、他のシステムからiSCSI LIOターゲットを検出できるように、使用しているiSCSIポートを開く必要があります。TCPポート3260が、iSCSIプロトコル用のポート番号です。これは、IANA (Internet Assigned Numbers Authority)により定義されています。
+  </para></section>
+
+  <section xml:id="sec-dropped-packets">
+    <title>iSCSIトラフィックのデータパケットがドロップされるのはなぜですか？</title>
+    <para> ファイアウォールは、過剰にビジーになるとパケットをドロップすることがあります。SUSEファイアウォールのデフォルトは、3分後にパケットをドロップすることです。iSCSIトラフィックのパケットがドロップされていることが分かった場合は、ファイアウォールがビジーになったとき、パケットをドロップする代わりにキューに入れるように、SUSEファイアウォールを設定することを検討してください。
+    </para></section>
+  
+  <section xml:id="sec-lvm-over-iscsi">
+    <title>ブート時にLVMを確実に起動できるようにiSCSIボリュームを設定するにはどうすればよいですか？</title>
+      <para>iSCSIターゲットでLVMを使用する際には、本項のトラブルシューティングのヒントを使用してください。iSCSIイニシエータを構成する際は、iSCSIサービスとターゲットノードがブート時に自動的に開始されるように設定されていることを確認してください。これにより、起動中にiSCSIセッションが確立され、<literal>udev</literal>がブロックデバイスを初期化できるようになるため、LVMがボリュームグループを検出してアクティブ化できます。</para></section>
+  
+  <section xml:id="sec-auto-establish-sessions">
+    <title>システムブート中にudevがiSCSIブロックデバイスを自動的に作成するようにするにはどうすればよいですか？</title>
+              <para><filename>udev</filename>は、デバイスのデフォルトセットアップを提供することを思い出してください。デバイスを作成するすべてのアプリケーションがブート時に起動されることを確認してください。これにより、<command>udev</command>がシステム起動時にそれらを認識し、デバイスを割り当てることができます。アプリケーションまたはサービスが後まで起動しない場合は、<command>udev</command>がブート時のように自動的にデバイスを作成することはありません。</para></section>
+  
+  <section xml:id="sec-manual-startup-override">
+    <title><literal>node.startup</literal>が手動に設定されている場合にiSCSIターゲットがマウントされるのはなぜですか？</title>
+                 <para> Open-iSCSIが開始されると、ノードデータベースが手動で編集された場合、<filename>/etc/iscsi/iscsid.conf</filename>で<literal>node.startup</literal>が手動に設定されていてもターゲットがマウントされることがあります。
+                </para>
+                <para>ノードデータベースファイルを手動で表示または変更することは避けてください。代わりに、<command>iscsiadm</command>コマンドを使用してターゲット設定を照会してください：</para>
+<screen>&prompt.sudo; iscsiadm -m node -T <replaceable>TARGET_NAME</replaceable> | grep node.startup</screen>
+          </section>
+</topic>

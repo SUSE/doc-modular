@@ -1,0 +1,299 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="sles-pxe-server-prepare-network"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>PXEブートサービス用のネットワークの準備</title>
+    <!-- can be changed via merge
+      in the assembly -->
+    <!-- add author's e-mail -->
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <!-- can be changed via merge in the assembly -->
+      <para>
+        このモジュールでは、&productname; &productnumber;上にPXEブートサービスをデプロイするためのネットワークインフラストラクチャ要件について説明します。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-network-configuration-introduction">
+    <title>PXEネットワーク要件</title>
+    <para>
+      PXEサーバは、アドレスとブートファイル（ブートローダー）の場所を提供するDHCPサーバと、ファイルを取得するためのTFTPサーバおよび/またはHTTPサーバの3つのサーバで構成されています。さらに、DNSサーバ、NTPサーバ、およびIPv6をサポートするルータが存在する場合もあります。これらは通常、本番ネットワークではPXEサーバとは別に配置されます。&productname; &productnumber;を実行するPXEサーバでは、特定のネットワークインタフェースの設定や、ファイアウォールへの特定の永続的なルールの追加が必要になる場合もあります。このセクションでは、適切なIP範囲と必要なファイアウォールルールを備えたサンプルネットワークを示します。
+    </para>
+  </section>
+  <section xml:id="sles-pxe-server-network-configuration">
+    <title>サンプルPXEネットワーク環境の設定</title>
+    <para>
+      この記事では以下のように仮定しています。
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          PXEサーバは、以下のネットワーク設定で、<literal>eno1</literal>ネットワークインタフェース上で実行されています。
+        </para>
+        <table frame="all">
+          <title>サンプルPXEネットワーク設定</title>
+          <tgroup cols="4">
+            <colspec colname="c1"/>
+            <colspec colname="c2"/>
+            <colspec colname="c3"/>
+            <colspec colname="c4"/>
+            <thead>
+              <row>
+                <entry/>
+                <entry>IPv4</entry>
+                <entry>IPv6</entry>
+                <entry>DNS名</entry>
+              </row>
+            </thead>
+            <tbody>
+              <row>
+                <entry>PXEネットワーク</entry>
+                <entry>192.168.1.0/24</entry>
+                <entry>2001:db8:0:1::/64</entry>
+                <entry>example.net</entry>
+              </row>
+              <row>
+                <entry>PXEサーバ</entry>
+                <entry>192.168.1.200</entry>
+                <entry>2001:db8:0:1::200</entry>
+                <entry>pxe.example.net</entry>
+              </row>
+              <row>
+                <entry>PXEゲートウェイ</entry>
+                <entry>192.168.1.1</entry>
+                <entry>2001:db8:0:1::1</entry>
+                <entry></entry>
+              </row>
+              <row>
+                <entry>DNSサーバ</entry>
+                <entry>192.168.1.200</entry>
+                <entry>2001:db8:0:1::200</entry>
+                <entry></entry>
+              </row>
+              <row>
+                <entry>NTPサーバ</entry>
+                <entry>192.168.1.1</entry>
+                <entry>2001:db8:0:1::1</entry>
+                <entry></entry>
+              </row>
+            </tbody>
+          </tgroup>
+        </table>
+      </listitem>
+      <listitem>
+        <para>
+          デフォルトでは、ルータ、NTP、DNSサーバは外部にあり、別のマシンで実行されています。この記事では、いくつかのヒントを提供しますが、完全な設定をカバーするものではありません。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-firewall-selinux">
+    <title>PXEサービスのためのネットワークインタフェースとファイアウォールアクセスの設定</title>
+    <para>
+      PXEサーバに必要なネットワークサービスを許可するように、ネットワークインタフェースとファイアウォールを設定します。TFTPやHTTPなどの特定のPXEサービスに対する<systemitem>SELinux</systemitem>権限については、この記事の後の各セクションで説明します。
+    </para>
+    <procedure>
+      <step>
+        <para>
+          PXEネットワークインタフェースを確認し、適切なfirewalldゾーンに割り当てます。
+        </para>
+        <substeps>
+          <step>
+            <para>
+              現在アクティブなゾーンと割り当てられたインタフェースを確認します。
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --get-active-zones</command></screen>
+          </step>
+          <step>
+            <para>
+              <literal>public</literal>ゾーンに<literal>eno1</literal>が割り当てられていない場合は、割り当てます。
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --zone=public --change-interface=eno1</command></screen>
+          </step>
+          <step>
+            <para>
+              インタフェースの割り当てを、再起動しても永続化するようにします。
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --permanent --zone=public --add-interface=eno1</command></screen>
+          </step>
+        </substeps>
+      </step>
+      <step>
+        <para>
+          DNSサービスへのアクセス用にファイアウォールを設定します。
+        </para>
+        <substeps>
+          <step>
+            <para>
+              現在のセッションでDNSサービスを許可します。
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --zone=public --add-service=dns</command></screen>
+          </step>
+          <step>
+            <para>
+              変更を永続化します。
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --permanent --zone=public --add-service=dns</command></screen>
+          </step>
+        </substeps>
+      </step>
+      <step>
+        <para>
+          NTPサービスへのアクセス用にファイアウォールを設定します。
+        </para>
+        <substeps>
+          <step>
+            <para>
+              現在のセッションでNTPサービスを許可します。
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --zone=public --add-service=ntp</command></screen>
+          </step>
+          <step>
+            <para>
+              変更を永続化します。
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --permanent --zone=public --add-service=ntp</command></screen>
+          </step>
+        </substeps>
+      </step>
+      <step>
+        <para>
+          DHCP (IPv4)サービスへのアクセス用にファイアウォールを設定します。
+        </para>
+        <substeps>
+          <step>
+            <para>
+              現在のセッションでDHCPサービスを許可します。
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --zone=public --add-service=dhcp</command></screen>
+          </step>
+          <step>
+            <para>
+              変更を永続化します。
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --permanent --zone=public --add-service=dhcp</command></screen>
+          </step>
+        </substeps>
+      </step>
+      <step>
+        <para>
+          DHCPv6サービスへのアクセス用にファイアウォールを設定します。
+        </para>
+        <substeps>
+          <step>
+            <para>
+              現在のセッションでDHCPv6サービスを許可します。
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --zone=public --add-service=dhcpv6</command></screen>
+          </step>
+          <step>
+            <para>
+              変更を永続化します。
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --permanent --zone=public --add-service=dhcpv6</command></screen>
+          </step>
+        </substeps>
+      </step>
+      <step>
+        <para>
+          TFTPサービスへのアクセス用にファイアウォールを設定します。
+        </para>
+        <substeps>
+          <step>
+            <para>
+              現在のセッションでTFTPサービスを許可します。
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --zone=public --add-service=tftp</command></screen>
+          </step>
+          <step>
+            <para>
+              変更を永続化します。
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --permanent --zone=public --add-service=tftp</command></screen>
+          </step>
+        </substeps>
+      </step>
+      <step>
+        <para>
+          HTTPサービスへのアクセス用にファイアウォールを設定します。
+        </para>
+        <substeps>
+          <step>
+            <para>
+              現在のセッションでHTTPサービスを許可します。
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --zone=public --add-service=http</command></screen>
+          </step>
+          <step>
+            <para>
+              変更を永続化します。
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --permanent --zone=public --add-service=http</command></screen>
+          </step>
+        </substeps>
+      </step>
+      <step>
+        <para>
+          HTTPSサービスへのアクセス用にファイアウォールを設定します。
+        </para>
+        <substeps>
+          <step>
+            <para>
+              現在のセッションでHTTPSサービスを許可します。
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --zone=public --add-service=https</command></screen>
+          </step>
+          <step>
+            <para>
+              変更を永続化します。
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --permanent --zone=public --add-service=https</command></screen>
+          </step>
+        </substeps>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-firewall-selinux-summary">
+    <title>PXEネットワークの準備状況の確認</title>
+    <para>
+      この手順により、PXEサーバのネットワークインタフェースとファイアウォールが、安全かつ正常に動作するよう正しく設定されました。
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          PXEサービングインタフェース(この例では<filename>eno1</filename>)を確認し、<literal>public</literal> firewalldゾーンに割り当てました。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          PXEの動作に必要な<literal>dns</literal>、<literal>ntp</literal>、<literal>dhcp</literal>、<literal>dhcpv6</literal>、<literal>tftp</literal>、<literal>http</literal>および<literal>https</literal>の各サービスをファイアウォールで許可しました。
+        </para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      これらの手順が完了すると、PXEサーバは安全に設定され、IPv4またはIPv6を使用してネットワーク経由でクライアントマシンにサービスを提供する準備が整います。
+    </para>
+  </section>
+  <!-- section xml:id="task-example-troubleshooting">
+    <title>Troubleshooting</title>
+    <para>
+    Add some troubleshooting information, if applicable.
+    </para>
+    </section -->
+</topic>

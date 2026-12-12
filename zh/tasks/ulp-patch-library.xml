@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="ulp-creating-patch"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>为系统库创建实时补丁</title>
+    <!-- can be changed via merge
+      in the assembly -->
+    <!-- add author's e-mail -->
+    <meta name="maintainer" content="jsindelarova@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        以下章节介绍了如何为来自 <literal>glibc</literal> 库的 <literal>malloc</literal> 函数创建 live patch。
+      </para>
+    </abstract>
+  </info>
+  <para>
+    在下述过程中，您将为 <literal>malloc</literal> 函数创建实时补丁。修补的函数将使用字符串 <literal>glibc-livepatches</literal> 初始化该函数分配的内存。要创建实时补丁，请执行以下步骤：
+  </para>
+  <procedure>
+    <step>
+      <para>
+        创建一个测试程序用于检查是否已应用实时补丁。该程序只需在内存中分配一个区域并检查字符串是否位于其中即可。示例如下：
+      </para>
+<screen>
+#include &lt;stdio.h>
+#include &lt;stdlib.h>
+#include &lt;unistd.h>
+#include &lt;stdbool.h>
+#include &lt;string.h>
+
+#define NUM_ATTEMPTS 30
+#define LEN 32
+
+static const char *const lp_string = "glibc-livepatch";
+
+int main(int argc, char *argv[])
+{
+  for (int i = 0; i &lt; NUM_ATTEMPTS; i++) {
+    bool flag = false;
+    char *m = malloc(LEN);
+    m[LEN-1] = '\0';
+
+    fprintf(stderr, "%s\n", m);
+
+    if (m) {
+      if (!strcmp(m, lp_string)) {
+        flag = true;
+      }
+      free(m);
+    }
+
+    m = calloc(1, 32);
+    if (m) {
+      free(m);
+    } else if (flag) {
+      return 0;
+    }
+    sleep(1);
+  }
+
+  return 1;
+}
+      </screen>
+    </step>
+    <step>
+      <para>
+        编译程序：
+      </para>
+<screen>&prompt.user;<command>gcc -o test test.c</command></screen>
+    </step>
+    <step>
+      <para>
+        创建一个包含新 <literal>malloc</literal> 函数的文件，例如 <filename>libc_livepatch1.c</filename>。
+      </para>
+      <para>
+        下方显示的代码片段通过使用 <literal>calloc</literal> 函数分配内存，然后用 <emphasis>glibc-livepatch</emphasis> 字符串覆盖其内容，从而实现了新的 <literal>malloc</literal> 函数。该文件名为 <filename>libc_livepatch1.c</filename>。
+      </para>
+<screen>#include &lt;stdlib.h>
+#include &lt;string.h>
+
+#define MIN(x, y) ((x) &lt; (y) ? (x) : (y))
+
+static const char *const lp_string = "glibc-livepatch";
+
+void *malloc_lp(size_t s)
+{
+  char *block = calloc(1, s);
+  if (block &amp;&amp; s > 0) {
+    int lp_string_len = strlen(lp_string);
+    int copy_len = MIN(lp_string_len + 1, s);
+
+    memcpy(block, lp_string, copy_len);
+    block[s-1] = '\0';
+  }
+  return block;
+}</screen>
+      <para>
+        如下所示编译适用于 &x86; 的文件：
+      </para>
+<screen>&prompt.user;<command>gcc -fPIC -fpatchable-function-entry=16,14 -shared -o  libc_livepatch1.so libc_livepatch1.c</command>
+    
+  </screen>
+    </step>
+    <step>
+      <para>
+        创建实时补丁描述文件。该文件必须包含以下信息：
+      </para>
+      <itemizedlist>
+        <listitem>
+          <para>
+            实时补丁容器的路径，在本例中为 <filename>libc_livepatch1.so.6</filename> 文件的路径。
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            本例中为目标库&mdash;<filename>
+              /lib64/libc.so.6</filename>的路径。
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            将被修补的函数名称及其替换函数。您也可以描述多个替代项。
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            示例实时补丁的描述文件如下所示：
+          </para>
+<screen>
+libc_livepatch1.so
+@/lib64/libc.so.6
+__libc_malloc:malloc_lp
+        </screen>
+          <para>
+            该补丁适用于 <literal>__libc_malloc</literal> 函数，而不适用于 <literal>malloc</literal>，因为 <literal>malloc</literal> 这个名称对应的是间接函数，而不是普通函数，最终会调用 <literal>__libc_malloc</literal> 函数。有关 ifunc 的详细信息，请参阅 <link xlink:href="https://sourceware.org/glibc/wiki/GNU_IFUNC">间接函数</link>的说明。
+          </para>
+        </listitem>
+      </itemizedlist>
+    </step>
+    <step>
+      <para>
+        构建实时补丁容器：
+      </para>
+<screen>&prompt.user;<command>gcc -fPIC -fpatchable-function-entry=16,14 -shared -o libc_livepatch1.so libc_livepatch1.c</command>
+      </screen>
+    </step>
+    <step>
+      <para>
+        将描述文件嵌入到实时补丁容器中：
+      </para>
+<screen>&prompt.user;<command>ulp packer libc_livepatch1.dsc</command></screen>
+    </step>
+  </procedure>
+</topic>

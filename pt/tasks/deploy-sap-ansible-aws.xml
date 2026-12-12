@@ -1,0 +1,254 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="deploy-sap-ansible-aws"
+ role="task" xml:lang="pt-br"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Implantando um sistema &ha; distribuído &s4h; na AWS</title>
+    <!-- can be changed via merge in the assembly -->
+    <!--add author's email address-->
+    <meta name="maintainer" content="amrita.sakthivel" its:translate="no"/>
+    <abstract>
+  <para>Este é um procedimento detalhado passo a passo para implantar um sistema &ha; e distribuído &s4h; na plataforma Amazon Web Services (AWS). O pacote <literal>ansible-sap-playbooks</literal> é usado para automatizar o provisionamento de infraestrutura e a instalação de software SAP, criando um ambiente resiliente, escalável e de nível empresarial. Este procedimento usa o modelo de pagamento conforme o uso (PAYG) para o sistema operacional &suse;, onde o custo da assinatura está incluído no preço da instância AWS.
+  </para>
+    </abstract>
+  </info>
+  <para>Este procedimento destina-se a administradores de sistema, engenheiros de DevOps e consultores SAP Basis que tenham conhecimento prático dos princípios de AWS, Ansible e &sap;.
+  </para>
+  <para>Com este procedimento, você pode:</para>
+<itemizedlist>
+  <listitem><para>Prepare o nó de controle e o ambiente de nuvem AWS para automação.</para></listitem>
+  <listitem><para>Configure as variáveis do Ansible para uma implantação personalizada.</para></listitem>
+  <listitem><para>Execute um único playbook para provisionar e configurar todo o sistema &s4h;.</para></listitem>
+  <listitem><para>Obtenha um sistema totalmente funcional e de alta disponibilidade pronto para atividades pós-instalação.</para></listitem>
+   </itemizedlist>
+
+  <para> O sistema &ha; distribuído &s4h; resultante compreende os seguintes componentes:</para>
+  <itemizedlist>
+    <listitem><para>Dois servidores de &s4h;scale-up em um cluster &ha;</para></listitem>
+    <listitem><para>Dois servidores ASCS/ERS em um cluster &ha;</para></listitem>
+    <listitem><para>Um servidor de aplicação primário (PAS)</para></listitem>
+    <listitem><para>Um servidor de aplicação adicional (AAS)</para></listitem>
+     </itemizedlist>
+  <procedure><title>Implantação no ambiente de nuvem AWS</title>
+   <para>O provisionamento com Ansible requer um ambiente pré-existente e um usuário de serviço com as permissões necessárias.</para>
+    <step><para>Prepare seu ambiente de nuvem AWS com o seguinte:</para>
+    <itemizedlist>
+      <listitem><para>VPC: </para>
+      <itemizedlist>
+       <listitem><para>Lista de controle de acesso (ACL) da VPC</para></listitem>
+       <listitem><para>Sub-redes da VPC</para></listitem>
+       <listitem><para>Grupos de segurança da VPC</para></listitem>
+      </itemizedlist>
+      </listitem>
+      <listitem><para>Route 53 (DNS privado)</para></listitem>
+      <listitem><para>Gateway da Internet (SNAT)</para></listitem>
+      <listitem><para>Elastic File System (EFS) Network File System (NFS)</para></listitem>
+      <listitem><para>Bastion host (AWS EC2 VS)</para></listitem>
+      <listitem><para>Par de chaves para hosts</para></listitem>
+ </itemizedlist>
+ <para>Para mais detalhes sobre os pré-requisitos de infraestrutura, consulte os <link xlink:href="https://github.com/SUSE/community.sap_infrastructure/blob/main/roles/sap_vm_provision/PLATFORM_GUIDANCE.md#infrastructure-prerequisites-for-ansible-provisioning-method">pré-requisitos de infraestrutura</link>.</para>
+ </step>
+    <step><para>Crie uma nova função ou política IAM com acesso apropriado, usando uma das seguintes opções:</para>
+    <itemizedlist><listitem><para>Acesso restrito, consulte os<link xlink:href="https://github.com/SUSE/community.sap_infrastructure/blob/main/roles/sap_vm_provision/PLATFORM_GUIDANCE.md#recommended-infrastructure-platform-authorizations"> pré-requisitos de autorização</link>.</para></listitem>
+      <listitem><para>Acesso total (não recomendado):</para>
+      <itemizedlist><listitem><para><literal>arn:aws:iam::aws:policy/AmazonVPCFullAccess</literal></para></listitem>
+        <listitem><para><literal>arn:aws:iam::aws:policy/AmazonEC2FullAccess</literal></para></listitem>
+        <listitem><para><literal>arn:aws:iam::aws:policy/AmazonRoute53FullAccess</literal></para></listitem>
+      </itemizedlist>
+      </listitem>
+    </itemizedlist>
+    <note><para>Um host bastião é necessário ao provisionar uma nuvem privada a partir de um ambiente externo, mas pode ser dispensado se o seu nó de controle tiver acesso direto à sua conta de nuvem e à VPC. Isso é realizado definindo a variável <literal>sap_vm_provision_bastion_execution</literal> como <literal>false</literal>.
+      </para></note>
+    </step>
+    <step><para>Prepare o nó de controle.</para>
+   <substeps>
+    <step>
+   <para>Instale o padrão <literal>sles_sap_automation</literal>, que contém todos os pacotes recomendados para automação.</para>
+   <screen>&prompt.sudo; <command>zypper install --type pattern sles_sap_automation</command></screen>
+    </step>
+   <step>
+  <para>Verifique se o padrão e todos os pacotes estão instalados. </para>
+  <screen>&prompt.sudo; <command>zypper info --type pattern sles_sap_automation</command>
+
+    Refreshing service 'SUSE_Linux_Enterprise_Server_for_SAP_Applications_x86_64'.
+    Retrieving repository 'SLE-Product-SLES_SAP-16.0' metadata .........................................................................[done]
+    Building repository 'SLE-Product-SLES_SAP-16.0' cache ..............................................................................[done]
+    Loading repository data...
+    Reading installed packages...
+
+
+    Information for pattern sles_sap_automation:
+    --------------------------------------------
+    Repository      : SLE-Product-SLES_SAP-16.0
+    Name            : sles_sap_automation
+    Version         : 16.0-160000.2.2
+    Arch            : x86_64
+    Vendor          : SUSE LLC &lt;https://www.suse.com/>
+    Installed       : Yes
+    Visible to User : Yes
+    Summary         : automation deployment
+    Description     :
+        ansible playbooks and roles
+    Contents        :
+        S  | Name                         | Type    | Dependency
+        ---+------------------------------+---------+-----------
+        i  | ansible                      | package | Required
+        i  | ansible-linux-system-roles   | package | Required
+        i  | ansible-sap-infrastructure   | package | Required
+        i  | ansible-sap-install          | package | Required
+        i  | ansible-sap-operations       | package | Required
+        i  | ansible-sap-playbooks        | package | Required
+        i+ | patterns-sap-automation      | package | Required
+        i+ | patterns-sap-base_sap_server | package | Required</screen>
+  </step>
+ <step><para>Instale os requisitos da AWS, consulte os<link xlink:href="https://github.com/SUSE/community.sap_infrastructure/tree/main/roles/sap_vm_provision#amazon-web-services-aws-prerequisites"> pré-requisitos</link>.</para>
+   <screen>&prompt.sudo; <command> ansible-galaxy collection install amazon.aws</command></screen>
+   <screen>&prompt.sudo; <command> zypper install python313-boto3</command></screen>
+   </step>
+ </substeps>
+  </step>
+<step>
+<para>Os playbooks do Ansible são instalados em <literal>/usr/share/ansible/playbooks</literal>. Para evitar que as alterações sejam substituídas por futuras atualizações de pacotes, esses arquivos não devem ser modificados diretamente. Para este procedimento:</para>
+ <substeps>
+ <step><para>Use o diretório de cenário <literal>/usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_s4hana_distributed_ha</literal>.</para></step>
+ <step><para>Para simplificar, este procedimento armazena todas as personalizações no diretório <literal>/playbooks</literal>. Especificamente, usaremos <literal> /playbooks/S01</literal> como o diretório dedicado para nosso sistema.</para></step>
+ <step><para>Defina as variáveis mínimas necessárias e mantenha as predefinidas para uma configuração simplificada. </para></step>
+</substeps>
+</step>
+<step>
+  <para>Você pode criptografar variáveis para playbooks de diferentes maneiras para garantir a conformidade de segurança.</para>
+   <substeps>
+   <step><para>Criptografe todas as variáveis no cenário. </para></step>
+   <step><para>Divida as variáveis para reutilização e criptografe apenas o que for necessário. Por exemplo:</para>
+  <itemizedlist>
+    <listitem><para>Credenciais e informações da nuvem criptografadas no Ansible Vault.</para></listitem>
+    <listitem><para>Senhas do cenário criptografadas no Ansible Vault.</para></listitem>
+    <listitem><para>Variáveis não confidenciais do cenário sem usar o Ansible Vault.</para></listitem>
+  </itemizedlist>
+  <para>Este procedimento usa uma variante simplificada para criptografar arquivos inteiros.</para>
+  </step>
+    </substeps>
+  </step>
+<step><para>Copie os arquivos de variáveis da origem. Como este procedimento provisiona novos servidores na AWS, apenas dois arquivos de variáveis são necessários:</para>
+<itemizedlist><listitem><para><literal>ansible_extravars.yml</literal> contém variáveis específicas do cenário.</para></listitem>
+  <listitem><para><literal>ansible_extravars_aws_ec2_vs.yml</literal> contém variáveis específicas da plataforma.</para></listitem>
+</itemizedlist>
+<screen>cp /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_s4hana_distributed_ha/ansible_extravars.yml /playbooks/S01/</screen>
+<screen>cp /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_s4hana_distributed_ha/ansible_extravars_aws_ec2_vs.yml /playbooks/S01/</screen>
+</step>
+<step><para>Atualize o arquivo de variáveis <literal>ansible_extravars.yml</literal>.</para>
+<substeps>
+  <step><para>A variável a seguir define o método de provisionamento e a plataforma.</para>
+ <screen>sap_vm_provision_iac_type: "ansible"</screen>
+ </step>
+<step><para>A variável a seguir seleciona a topologia desejada do dicionário <literal>sap_vm_provision_aws_ec2_vs_host_specifications_dictionary</literal>.</para>
+<itemizedlist>
+ <listitem><para>Predefinido com o mínimo de instâncias recomendadas para hospedar um sistema &sap;.</para></listitem>
+ <listitem><para>Personalizável, pois você pode editar uma entrada existente ou definir um novo plano.</para></listitem>
+</itemizedlist>
+  <screen>sap_vm_provision_host_specification_plan: "xsmall_256gb"</screen>
+   </step>
+ <step><para>O valor da variável <literal>sap_software_product</literal> é a chave predefinida no dicionário <literal> sap_software_install_dictionary</literal>. Este dicionário segue as mesmas regras que o acima. Você pode editar uma entrada existente ou criar uma nova.</para>
+<screen>sap_software_product: "sap_s4hana_2023_distributed"</screen>
+<screen>sap_install_media_detect_source_directory: "/software"</screen>
+<important><para>A execução padrão ignora a lista de arquivos de mídia &sap; no dicionário <literal>sap_software_install_dictionary</literal> porque o pacote opcional <literal>ansible-sap-launchpad</literal> não está presente. Este pacote está disponível no Package Hub e permite baixar o SAP Media Software quando fornecidas credenciais S-User válidas com a autorização de download apropriada.</para>
+  <para>Se este pacote não estiver instalado, o playbook espera que você tenha todos os arquivos necessários presentes no caminho definido no diretório <literal>sap_install_media_detect_source_directory</literal>. As variáveis usadas pela função <literal>sap_launchpad</literal> são <literal>sap_id_user</literal> e <literal>sap_id_user_password</literal>.</para></important>
+<para>As variáveis de senha são simplificadas e usam a senha mestra. Este procedimento não inclui senhas em texto simples, portanto, você deve defini-las ao atualizar os arquivos de variáveis.</para>
+<screen>sap_hana_install_use_master_password: "y"  # Use a master password for SAP HANA installation (y/n) (String).</screen>
+<screen>sap_hana_install_master_password: ''  # The master password for SAP HANA (String).</screen>
+<screen>sap_swpm_master_password: ''  # Master password for the SAP system (String).</screen>
+<screen>sap_swpm_ddic_000_password: '' # Password for the DDIC user in client 000 (String).</screen>
+<screen>sap_swpm_db_schema_abap_password: ''  # Password for the ABAP schema user (String).</screen>
+<screen>sap_swpm_db_sidadm_password: ''  # Password for the sid adm user in the database (String).</screen>
+<screen>sap_swpm_db_system_password: ''  # Password for the SYSTEM user in the SAP HANA database (String).</screen>
+<screen>sap_swpm_db_systemdb_password: ''  # Password for the SYSTEM user in the SAP HANA system database (String).</screen>
+</step>
+<step><para>As variáveis para endereços IP de sobreposição virtual precisam seguir uma convenção específica para uma determinada plataforma.</para>
+<screen>AWS:                  the VIP must be **outside** of any VPC Subnet ranges (e.g. 192.168.100.102/32)</screen>
+<screen>sap_vm_provision_ha_vip_hana_primary: "ENTER_STRING_VALUE_HERE"</screen>
+<screen>sap_vm_provision_ha_vip_nwas_abap_ascs: "ENTER_STRING_VALUE_HERE"</screen>
+<screen>sap_vm_provision_ha_vip_nwas_abap_ers: "ENTER_STRING_VALUE_HERE"</screen>
+</step>
+</substeps>
+</step>
+<step><para>Atualize o arquivo de variáveis <literal> ansible_extravars_aws_ec2_vs.yml</literal>.</para>
+<substeps>
+<step>
+ <para>As variáveis para conexão por meio de um host bastião.</para>
+ <screen>sap_vm_provision_bastion_user: "ENTER_STRING_VALUE_HERE"  # Bastion user name (String).</screen>
+ <screen>sap_vm_provision_bastion_ssh_port: "ENTER_STRING_VALUE_HERE"  # Bastion user password (String).</screen>
+ <screen>sap_vm_provision_bastion_public_ip: "ENTER_STRING_VALUE_HERE"  # Public IP of the bastion server (String).</screen>
+<screen>sap_vm_provision_ssh_bastion_private_key_file_path: "ENTER_STRING_VALUE_HERE"  # Path to bastion server's SSH private key on the execution node (String).</screen>
+<screen>sap_vm_provision_ssh_host_private_key_file_path: "ENTER_STRING_VALUE_HERE"  # Path to target host's SSH private key on the execution node (String).</screen>
+</step>
+<step>
+  <para>As variáveis para conexão a um ambiente de nuvem.</para>
+  <screen>sap_vm_provision_aws_access_key: "ENTER_STRING_VALUE_HERE"  # Access key ID (String).</screen>
+  <screen>sap_vm_provision_aws_secret_access_key: "ENTER_STRING_VALUE_HERE"  # Secret access key (String).</screen>
+  <screen>sap_vm_provision_aws_vpc_availability_zone: "ENTER_STRING_VALUE_HERE"  # Availability zone (String).</screen>
+  <screen>sap_vm_provision_aws_vpc_subnet_id: "ENTER_STRING_VALUE_HERE" </screen>
+  <screen>sap_vm_provision_dns_root_domain: "ENTER_STRING_VALUE_HERE"  # Root domain for DNS entries (e.g., example.com) (String).</screen>
+ <screen>sap_vm_provision_aws_key_pair_name_ssh_host_public_key: "ENTER_STRING_VALUE_HERE"  # SSH Key name in AWS Console (String).</screen>
+ <screen>sap_vm_provision_aws_vpc_sg_names: "ENTER_STRING_VALUE_HERE"  # Comma separated list of AWS VPC Service Group names (String).</screen>
+</step>
+<step>
+  <para>As variáveis para selecionar qual imagem de SO usar para instâncias provisionadas são definidas no dicionário <literal>sap_vm_provision_aws_ec2_vs_host_os_image_dictionary </literal>, que define o padrão de pesquisa para imagens. Neste procedimento, uma imagem PAYG é usada. As imagens do &sles; 16 serão atualizadas no dicionário quando as imagens de nuvem estiverem disponíveis.</para>
+  <screen>sap_vm_provision_aws_ec2_vs_host_os_image: "sles-15-6-sap-ha"</screen>
+ </step>
+ <step><para>As variáveis específicas do cenário para a plataforma necessárias para configurar &ha;.</para>
+<screen>sap_vm_provision_nfs_mount_point: "ENTER_STRING_VALUE_HERE" # e.g. fs-0000.efs.eu-west-2.amazonaws.com:/ </screen>
+<screen>sap_vm_provision_nfs_mount_point_separate_sap_transport_dir: "ENTER_STRING_VALUE_HERE" # e.g. fs-0000.efs.eu-west-2.amazonaws.com:/</screen>
+<screen>sap_vm_provision_nfs_mount_point_type: nfs4  # NFS version (String).</screen>
+<screen>sap_vm_provision_nfs_mount_point_opts:
+  nfsvers=4.1,rsize=1048576,wsize=1048576,hard,timeo=600,retrans=2,noresvport,acl  # NFS Mount options (String).</screen>
+  <screen>sap_ha_pacemaker_cluster_aws_vip_update_rt: "ENTER_STRING_VALUE_HERE"  # AWS Routing Table ID (String).</screen>
+</step>
+</substeps>
+</step>
+<step><para>Criptografe arquivos com o Ansible Vault. Os arquivos podem ser criptografados mediante uma solicitação de senha ou com um arquivo de senha. Isso é mais fácil em ambientes maiores para fins de reutilização.</para>
+<para>Criptografia com solicitação de senha:</para>
+<screen>&prompt.sudo;<command>ansible-vault encrypt ansible_extravars.yml ansible_extravars_aws_ec2_vs.yml</command></screen>
+<para>Criptografia com um arquivo de senha, o que requer permissões e proteção adequadas para conformidade de segurança:</para>
+<screen>&prompt.sudo;<command>ansible-vault encrypt --vault-password-file password.key ansible_extravars.yml ansible_extravars_aws_ec2_vs.yml</command></screen>
+</step>
+<step><para>Use o playbook diretamente do <literal>/usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_s4hana_distributed_ha</literal> sem editá-lo. Se você precisar ajustar o playbook, recomendamos copiá-lo para fora do diretório do pacote. Execute o playbook do Ansible com o arquivo de chave do Ansible Vault.</para>
+
+<screen>&prompt.sudo;<command> ansible-playbook /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_s4hana_distributed_ha/ansible_playbook.yml \
+	--extra-vars "@./ansible_extravars.yml" \
+	--extra-vars "@./ansible_extravars_aws_ec2_vs.yml" \
+	--vault-password-file password.key</command></screen>
+</step>
+ </procedure>
+ <para><emphasis role="bold">Resultado</emphasis></para>
+ <para>Agora você tem um ambiente &ha; e distribuído &s4h; totalmente operacional na AWS.</para>
+ <para>Seu novo ambiente inclui:</para>
+<itemizedlist>
+ <listitem><para><emphasis role="bold">Um banco de dados &hana; em cluster:</emphasis> Com failover automatizado para garantir disponibilidade contínua.</para></listitem>
+ <listitem><para><emphasis role="bold">Uma instância ASCS/ERS em cluster:</emphasis> Protegendo os serviços centrais, que são críticos para a operação do sistema.</para></listitem>
+ <listitem><para><emphasis role="bold">Vários servidores de aplicação:</emphasis> Para distribuir a carga de trabalho e fornecer escalabilidade.</para></listitem>
+ <listitem><para><emphasis role="bold">Armazenamento compartilhado:</emphasis> Para binários e arquivos de transporte, acessíveis em todo o ambiente.</para></listitem>
+</itemizedlist>
+<para><emphasis role="bold">Próximas etapas</emphasis></para>
+ <para>Agora você pode prosseguir com as tarefas de pós-instalação, como:</para>
+ <itemizedlist>
+ <listitem><para><emphasis role="bold">Validação do sistema:</emphasis> Executando verificações de integridade e validando a funcionalidade &ha;.</para></listitem>
+ <listitem><para><emphasis role="bold">Configuração do SAP:</emphasis> Aplicando configurações iniciais do SAP Basis, como o SAP Transport Management System (STMS) e o ajuste dos parâmetros do arquivo de controle.</para></listitem>
+ <listitem><para><emphasis role="bold">Backup e recuperação:</emphasis> Implementando uma estratégia robusta de backup e recuperação para o banco de dados &hana; e os servidores de aplicação.</para></listitem>
+ <listitem><para><emphasis role="bold">Monitoramento:</emphasis> Integrando o novo cenário com suas soluções de monitoramento existentes.</para></listitem>
+ </itemizedlist>
+ </topic>

@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="systemd-mailto"
+       role="task" xml:lang="zh-cn"
+       xmlns="http://docbook.org/ns/docbook" version="5.2"
+       xmlns:its="http://www.w3.org/2005/11/its"
+       xmlns:xi="http://www.w3.org/2001/XInclude"
+       xmlns:xlink="http://www.w3.org/1999/xlink"
+       xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>设置 &systemd; 的电子邮件通知</title>
+    <meta name="maintainer" content="fs@suse.com" its:translate="no"/>
+  </info>
+  <para>
+    要为发生故障的 systemd 服务设置电子邮件通知，需要几个组件：
+  </para>
+  <orderedlist>
+    <listitem>
+      <para>
+        在运行该服务的系统上正确配置的电子邮件服务器（例如 Postfix）（本文未涵盖）。
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        一个用于发送电子邮件的脚本。
+      </para>
+    </listitem>  
+    <listitem>
+      <para>
+        一个运行电子邮件脚本的 systemd 服务。
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        修改需要发送故障通知的服务文件（添加 <literal>OnFailure</literal> 选项和电子邮件接收者）。
+      </para>
+    </listitem>
+  </orderedlist>
+  <section>
+    <title>电子邮件脚本</title>
+    <para>
+      该脚本需要服务名称作为输入参数。它从服务环境中获取一个或多个电子邮件地址。这使您能够为整个系统使用同一个脚本和故障通知服务。每个服务文件都指定了其各自的故障通知接收者。
+    </para>
+    <procedure>
+      <step>
+        <para>
+          创建脚本 <filename>/usr/local/bin/send_service_failure_email.sh</filename>。
+        </para>
+<screen>#!/bin/sh
+
+# Send an alert email when a systemd service fails (via failure_email@.service)
+# Parameter: Service name (via %i from the service file)
+#
+# Email address(es) (comma separated, no spaces) must be configured in
+# the service file as environment ALERT_EMAILS:
+# Environment="ALERT_EMAILS=mail1@DOMAIN,mail2@DOMAIN"
+#
+
+UNIT="$1"
+
+# Fetch the environment variables from the failing unit
+ENV_VARS=$(systemctl show -p Environment --value "$UNIT")
+# Extract the value of ALERT_EMAILS
+EMAILS=\
+$(printf '%s\n' "$ENV_VARS" | tr ' ' '\n' | grep '^ALERT_EMAILS=' | cut -d= -f2)
+
+
+# Set fallback email address
+if [ -z "$EMAILS" ]; then
+    EMAILS="root@DOMAIN"
+fi
+
+/usr/sbin/sendmail -t &lt;&lt;EOF
+From: $(hostname)@DOMAIN
+To: $EMAILS
+Subject: [ALERT] Systemd service failure for: $UNIT
+
+The systemd service for $UNIT failed to execute on $(hostname) at $(date).
+
+Check journalctl -u $UNIT for details.
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          将 <replaceable>DOMAIN</replaceable> 替换为正确的域名。此外，请验证 <command>hostname</command> 是否产生预期结果。如果没有，请将其替换为硬编码的字符串。最后，考虑更改回退电子邮件地址。
+        </para>
+      </step>  
+      <step>
+        <para>
+          让脚本可执行：
+        </para>
+<screen>&prompt.sudo;chmod 755 /usr/local/bin/send_service_failure_email.sh</screen>
+      </step>
+    </procedure>
+  </section>
+  <section>
+    <title>运行电子邮件脚本的 systemd 服务</title>
+    <para>
+      为了在发生故障时触发事件，systemd 需要一个在此类事件发生时调用的服务文件。
+    </para>
+    <procedure>
+      <step>
+      <para>
+        创建服务文件 <filename>/etc/systemd/system/failure_email@.service</filename>。
+      </para>
+<screen>[Unit]
+Description=Send email notification on service failure for %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/send_service_failure_email.sh %i
+</screen>
+      </step>
+      <step>
+        <para>
+          校验服务文件并修复报告的问题：
+        </para>
+<screen>&prompt.user;systemd-analyze verify /etc/systemd/system/failure_email@.service</screen>
+        <para>
+        如果命令未返回任何输出，则表示文件成功通过了校验。
+        </para>
+      </step>
+      <step>
+        <para>
+          测试该过程。使用 <systemitem>dbus</systemitem> 实例启动服务进行测试。（您可以使用当前正在运行的任何其他服务。本示例使用 dbus，是因为该服务在所有 &suse; 安装环境中都能确保运行。）
+        </para>
+<screen>&prompt.sudo;systemctl start failure_email@dbus.service</screen>
+        <para>
+          如果成功，<filename>send_service_failure_email.sh</filename> 中的备用电子邮件地址将收到一封主题为 <literal>[ALERT] Systemd service failure for:
+          dbus</literal> 的电子邮件。（这只是一项测试；<systemitem>dbus</systemitem> 服务本身并未出现问题。您可以放心删除该电子邮件，无需执行任何操作）。
+        </para>
+        <para>
+          此外，请检查日志：
+        </para>
+<screen>&prompt.user;journalctl -u failure_email@dbus.service</screen>
+        <para>
+          如果测试成功通过，请继续执行最后一步，对您的服务文件进行必要的更改。
+        </para>
+      </step>
+    </procedure>
+  </section>
+  <section>
+    <title>编辑服务文件</title>
+  <procedure>
+    <step>
+      <para>
+        要接收服务发生故障时的电子邮件通知，请在服务文件中添加 <literal>OnFailure</literal> 选项并指定电子邮件收件人。
+      </para>
+<screen>[Unit]
+Description="Hello World script"
+OnFailure<co xml:id="systemd-mailto-onfailure"/>=failure-email@<co xml:id="systemd-mailto-unit"/>%N.service
+
+[Service]
+Environment<co xml:id="systemd-mailto-user"/>="ALERT_EMAILS=mail1@DOMAIN,mail2@DOMAIN"
+ExecStart=/usr/local/bin/helloworld.sh
+</screen>
+      <calloutlist>
+        <callout arearefs="systemd-mailto-onfailure">
+          <para>
+            <literal>OnFailure</literal> 选项接受将某个服务作为参数。
+          </para>
+        </callout>
+        <callout arearefs="systemd-mailto-unit">
+          <para>
+            <literal>%N</literal> 指定服务文件的基本名称（不带文件名后缀）（本示例中为 <literal>helloworld</literal>）。这等同于服务名称，并在 <literal>failure_email@.service</literal> 文件中作为 <literal>%i</literal> 传递给脚本。
+          </para>
+        </callout>
+        <callout arearefs="systemd-mailto-user">
+          <para>
+            <literal>Environment</literal> 选项允许您为相应的服务定义或设置环境变量。此参数定义变量 <varname>ALERT_EMAILS</varname> 并将其值设置为所需的电子邮件地址。如果您指定多个电子邮件地址，请使用逗号分隔（不要有空白字符）。      
+          </para>
+        </callout>
+      </calloutlist>
+    </step>
+    <step>
+      <para>
+        校验服务文件并修复报告的问题：
+      </para>
+      <screen>&prompt.user;systemd-analyze verify /etc/systemd/system/helloworld.service</screen>
+    </step>
+    <result>
+      <para>
+        您已成功为 &systemd; 服务设置失败通知。
+      </para>
+    </result>
+  </procedure>
+  </section>
+</topic>

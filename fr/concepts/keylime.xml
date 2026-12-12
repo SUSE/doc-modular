@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="keylime-remote-attestation"
+ role="concept" xml:lang="fr-fr"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Attestation à distance à l'aide de &keylime;</title>
+    <meta name="maintainer" content="tbazant@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Face à la demande croissante de sécurisation des périphériques contre les modifications non autorisées, l'utilisation du mécanisme de sécurité appelé <emphasis>attestation à distance (RA)</emphasis> s'est considérablement développée. L'attestation à distance permet à un hôte (client) d'authentifier son état de chaîne de démarrage et son logiciel en cours d'exécution sur un hôte distant (vérificateur). Elle est souvent associée au chiffrement à clé publique (à l'aide de TPM2), de sorte que les informations envoyées ne peuvent être lues que par les services ayant demandé l'attestation et la validité des données peut être vérifiée.
+      </para>
+
+      <para>
+        L'attestation à distance sur &productnameshort; est implémentée par <emphasis>&keylime;</emphasis>.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="keylime-terminology">
+    <title>Terminologie</title>
+    <para>
+      La technologie d'attestation à distance utilise les termes suivants :
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term>Clé d'attestation (Attestation Key, AK)</term>
+        <listitem>
+          <para>
+            Clé de signature de données qui prouve que ces dernières proviennent d'un TPM réel et qu'elles n'ont pas été altérées.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Racine principale de confiance pour la mesure (Core Root of Trust for Measurement, CRTM)</term>
+        <listitem>
+          <para>
+            Calcule son propre hachage et le hachage de l'étape suivante du processus de démarrage, en lançant la chaîne de mesures.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Clé d'approbation (Endorsement Key, EK)</term>
+        <listitem>
+          <para>
+            Clé de chiffrement intégrée de façon permanente au TPM lors de sa fabrication. La partie publique de la clé et la certification stockée dans le TPM sont utilisées pour reconnaître un TPM authentique.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Architecture de gestion de l'intégrité (Integrity Management Architecture, IMA)</term>
+        <listitem>
+          <para>
+            Sous-système d'intégrité du kernel qui permet de détecter les modifications malveillantes apportées aux fichiers.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Démarrage mesuré (Measured Boot)</term>
+        <listitem>
+          <para>
+            Méthode avec laquelle chaque composant de la séquence de démarrage calcule un hachage du composant suivant avant de déléguer l'exécution de ce dernier. Le hachage étend un ou plusieurs registres de configuration de la plate-forme du TPM. Le système crée un événement reprenant les informations sur l'endroit où la mesure a eu lieu et ce qui a été mesuré. Ces événements sont collectés dans un journal des événements et, tout comme les valeurs étendues de registre de configuration de plate-forme, peuvent être comparés aux valeurs attendues représentant un système sain.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Registre de configuration de plate-forme (Platform Configuration Register, PCR)</term>
+        <listitem>
+          <para>
+            Emplacement mémoire dans le TPM qui, par exemple, stocke les hachages des couches de démarrage. Le PCR ne peut être mis à jour qu'à l'aide de l'opération non réversible <literal>extend</literal>. Il est possible d'obtenir une liste signée des valeurs PCR actuelles avec la commande <command>quote</command> sur le TPM ; ces informations peuvent être vérifiées par un tiers au cours du processus d'attestation.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Démarrage sécurisé (Secure Boot)</term>
+        <listitem>
+          <para>
+            Chaque étape du processus de démarrage vérifie une signature cryptographique sur l'exécutable de l'étape suivante avant de le lancer.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Module de plate-forme approuvée (Trusted Platform Module, TPM)</term>
+        <listitem>
+          <para>
+            Processeur cryptographique de sécurité autonome présent sur le système en tant que matériel ou implémenté dans le microprogramme qui fait office de racine de confiance. Le TPM fournit un PCR pour stocker les hachages des couches de démarrage. Un TPM standard fournit plusieurs fonctions, telles qu'un générateur de nombres aléatoires, des compteurs ou une horloge locale. Il stocke également 24 PCR regroupés par banques pour chaque fonction de hachage cryptographique prise en charge (SHA1, SHA256, SHA384 ou SHA512).
+          </para>
+          <note>
+            <para>
+              Par défaut, l'utilisation d'un TPM est désactivée, de sorte que le démarrage mesuré n'a pas lieu. Pour activer l'attestation à distance, activez le TPM dans le menu EFI/BIOS.
+            </para>
+          </note>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Charge utile sécurisée</term>
+        <listitem>
+          <para>
+            Mécanisme permettant de communiquer des données chiffrées aux agents sains. Les charges utiles sont utilisées pour fournir des clés, des mots de passe, des certificats, des configurations ou des scripts qui sont ensuite utilisés par l'agent.
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+  <section xml:id="keylime-what-is">
+    <title>Qu'est-ce que &keylime; ?</title>
+    <para>
+      &keylime; est une solution d'attestation à distance qui vous permet de surveiller l'état de santé des nœuds distants à l'aide d'un TPM comme racine de confiance pour la mesure. Avec &keylime;, vous pouvez effectuer diverses tâches, telles que les suivantes :
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          Valider des PCR étendus pendant le démarrage mesuré.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Créer une analyse et réaliser des assertions concernant le journal des événements.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Effectuer des assertions concernant la valeur de n'importe quel PCR sur le système distant.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Surveiller la validité des fichiers ouverts ou exécutés.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Fournir des données chiffrées aux nœuds vérifiés via des <emphasis>charges utiles sécurisées</emphasis>.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Exécuter des scripts personnalisés qui sont déclenchés lorsqu'une machine échoue par rapport aux mesures attestées.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="keylime-architecture">
+    <title>Architecture</title>
+    <para>
+      &keylime; se compose d'un agent, d'un vérificateur, d'un service d'enregistrement et d'un outil de ligne de commande (locataire). Les agents sont situés sur les systèmes à attester. Le vérificateur et système de registre se trouvent sur des systèmes distants qui effectuent l'enregistrement et l'attestation des agents. N'oubliez pas que seul le rôle d'agent est disponible sur &productnameshort;. Pour plus d'informations sur chaque composant, reportez-vous aux sections suivantes.
+    </para>
+    <section xml:id="keylime-agent">
+      <title>agent &keylime;</title>
+      <para>
+        L'agent est un service qui s'exécute sur le système à attester. L'agent envoie le journal des événements, les hachages IMA et les informations sur le démarrage mesuré au vérificateur, en utilisant le TPM local comme certificateur de la validité des données.
+      </para>
+      <para>
+        Lorsqu'un nouvel agent est démarré, il doit d'abord s'enregistrer auprès du système de registre. Pour ce faire, il a besoin d'un certificat TLS afin d'établir la connexion. Le certificat TLS est généré par le système de registre, mais il doit être installé manuellement sur l'agent. Après l'enregistrement, l'agent envoie sa clé d'attestation et la partie publique de la clé d'approbation au système de registre. Ce dernier répond à l'agent par une question de vérification d'identité dans un processus appelé « activation des informations d'identification », qui valide le TPM de l'agent. Une fois que l'agent a été enregistré, il est prêt à être inscrit pour l'attestation.
+      </para>
+    </section>
+    <section xml:id="keylime-registrar">
+      <title>service d'enregistrement &keylime;</title>
+      <para>
+        Le système de registre est utilisé pour enregistrer les agents qui doivent être attestés. Il collecte la clé d'attestation de l'agent, ainsi que la partie publique et la certification de la clé d'approbation, et vérifie que la clé d'attestation de l'agent appartient à la clé d'approbation.
+      </para>
+    </section>
+    <section xml:id="sec-keylime-verifier">
+      <title>vérificateur &keylime;</title>
+      <para>
+        Le vérificateur effectue l'attestation réelle des agents et extrait en permanence les données d'attestation requises des agents (entre autres, les valeurs PCR, les journaux IMA et les journaux des événements UEFI).
+      </para>
+    </section>
+  </section>
+</topic>

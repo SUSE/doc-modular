@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="systemd-convert-sysv" xml:lang="pt-br"
+ role="task"
+ xmlns="http://docbook.org/ns/docbook" version="5.1"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink">
+  <info>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <title>Convertendo SysV init para &systemd; </title>
+</info>
+<para>
+O SysV init é o sistema de inicialização tradicional usado por distribuições Linux mais antigas. Ele também é frequentemente chamado de init. Converter um script SysV init legado para uma unidade de serviço &systemd; envolve substituir um script de shell procedural por um arquivo de configuração declarativo. No modelo SysV, os serviços são gerenciados por meio de scripts em <filename>/etc/init.d/</filename> usando instruções case para lidar com ações de iniciar, parar e reiniciar. Em &systemd;, arquivos de unidade são usados e localizados em <filename>/etc/systemd/system/</filename> para definir o comportamento do serviço por meio de pares chave-valor.
+</para>
+<procedure>
+<step><para>Abra seu script existente em <filename>/etc/init.d/</filename> e procure pelo cabeçalho LSB (Linux Standard Base). Este bloco contém a configuração de que você precisa para seu novo arquivo de unidade.</para></step>
+ <step><para>Crie um novo arquivo <literal>.service</literal> em <filename>/etc/systemd/system/</filename> e use os metadados coletados.
+ </para></step>
+<step><para>Carregue e teste o novo serviço. Antes de finalizar, instrua o &systemd; a procurar o novo arquivo e, em seguida, tente iniciá-lo.
+</para></step>
+<step><para>Crie o arquivo de unidade <literal>.service</literal> usando os metadados que você coletou.</para></step>
+  <step><para>Habilite o novo serviço na inicialização:</para>
+  <screen>&prompt.sudo; <command>systemctl enable <replaceable>NEW_SERVICE</replaceable></command> </screen>
+ <para>Agora você pode remover ou mover o script antigo de <filename>/etc/init.d/</filename> com segurança para evitar confusão.</para>
+</step>
+</procedure>
+<para>No exemplo a seguir, <literal>boot.local</literal> e <literal>after.local</literal> são usados. </para>
+  <example>
+  <title>Convertendo <literal>boot.local</literal> e <literal>after.local</literal> para &systemd;</title>
+  <para>Os arquivos de script SysV init como <filename>/etc/init.d/boot.local</filename> e <filename>/etc/init.d/after.local</filename> eram usados para executar comandos ou scripts personalizados no final do processo de inicialização.</para>
+   <para>Em um ambiente &systemd;, para executar seu próprio script de inicialização, recomendamos criar um arquivo de unidade de serviço &systemd; personalizado. O script <literal>boot.local</literal> normalmente é executado bem no início do processo de inicialização, enquanto <literal>after.local</literal> é executado mais tarde, após a maioria dos serviços do sistema estarem ativos.
+</para>
+  <procedure>
+  <step>
+ <para><emphasis role="bold">Crie os scripts:</emphasis> Crie arquivos de script com os comandos e torne-os executáveis. Por exemplo:</para>
+<itemizedlist>
+<listitem><para>Para ações <literal>boot.local</literal>, crie <filename>/usr/local/bin/my.early-boot.sh</filename> </para></listitem>
+<listitem><para>Para ações <literal>after.local</literal>, crie <filename>/usr/local/bin/my.late-boot.sh</filename> </para></listitem>
+</itemizedlist>
+</step>
+<step>
+  <para><emphasis role="bold">Crie os arquivos de unidade &systemd;:</emphasis> Crie os arquivos de unidade <literal>.service</literal> no diretório <filename>/etc/systemd/system/</filename>. Por exemplo:</para>
+ <itemizedlist>
+ <listitem><para>Para <literal>boot.local</literal>, este serviço deve ser executado antes da inicialização básica do sistema. Crie um arquivo de serviço chamado <filename>/etc/systemd/system/my-early-boot.service</filename>:</para>
+<screen>[Unit]
+  Description=My early startup script
+  DefaultDependencies=no
+  After=basic.target
+  Before=basic.target sysinit.target shutdown.target
+
+  [Service]
+  Type=oneshot
+  ExecStart=/usr/local/bin/my-early-boot.sh
+  RemainAfterExit=yes
+
+  [Install]
+  WantedBy=basic.target
+</screen>
+<itemizedlist>
+ <listitem><para> <literal>Type=oneshot</literal> é adequado para scripts que são executados uma vez e depois encerram.</para></listitem>
+ <listitem><para> <literal>DefaultDependencies=no</literal> e <literal> After/Before</literal> garantem que ele seja executado em um momento equivalente ao da execução de <literal>boot.local</literal>.
+ </para></listitem>
+</itemizedlist>
+</listitem>
+ <listitem><para>Para <literal>after.local</literal>, este serviço deve ser executado mais tarde, normalmente quando o ambiente multiusuário estiver pronto. Se depender da rede estar ativa, adicione <literal>After=network-online.target</literal>. Crie <filename>/etc/systemd/system/my-late-boot.service:</filename>:</para>
+<screen>[Unit]
+  Description=My late startup script
+  # Add After=network-online.target if your script needs network access
+  After=multi-user.target
+
+  [Service]
+  Type=oneshot
+  ExecStart=/usr/local/bin/my-late-boot.sh
+  RemainAfterExit=yes
+
+  [Install]
+  WantedBy=multi-user.target
+  </screen>
+</listitem>
+</itemizedlist>
+ </step>
+ <step>
+  <para><emphasis role="bold">Recarregue o gerenciador &systemd;:</emphasis> Após criar os arquivos, recarregue a configuração do gerenciador &systemd; e habilite seus novos serviços para execução na inicialização:
+ </para>
+ <screen>&prompt.sudo; systemctl daemon-reload</screen>
+ <screen>&prompt.sudo; systemctl enable my-early-boot.service</screen>
+ <screen>&prompt.sudo; systemctl enable my-late-boot.service</screen>
+  </step>
+  <step>
+    <para><emphasis role="bold">Habilite os serviços:</emphasis> Habilite seus novos serviços para execução na inicialização:
+   </para>
+   <screen>&prompt.sudo; systemctl enable my-early-boot.service</screen>
+   <screen>&prompt.sudo; systemctl enable my-late-boot.service</screen>
+    </step>
+ <step>
+  <para><emphasis role="bold">Verificação:</emphasis> Para verificar se seus novos serviços estão funcionando conforme o esperado:</para>
+ <screen>&prompt.sudo; systemctl status my-early-boot.service</screen>
+ <screen>&prompt.sudo; systemctl status my-late-boot.service</screen>
+ <para>A saída esperada é que ambos mostrem <literal>Active: inactive (dead)</literal> com um código de saída que indique sucesso, pois eles são <literal>Type=oneshot</literal> e são executados apenas uma vez.
+</para>
+ </step>
+</procedure>
+</example>
+<para>&systemd; é agora o sistema de inicialização padrão e único para <phrase os="sles"> &productname; 16</phrase> <phrase os="sle4sap"></phrase>.</para>
+</topic>

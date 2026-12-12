@@ -1,0 +1,745 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="networkmanager-nmcli-configure"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>创建网络连接</title><!-- can be changed via merge
+in the assembly -->
+    <!-- add author's e-mail -->
+    <meta name="maintainer" content="shalaka.harne@suse.com" its:translate="no"/>
+    <abstract>
+        <para>您可使用 <command>nmcli</command> 命令创建网络连接配置文件。</para></abstract>
+   </info>
+<para>&nm; 会将所有网络配置存储为连接控制文件，这类文件是描述如何创建或连接到网络的数据集。默认情况下，这些连接配置文件以文件形式存储在 <filename>/etc/NetworkManager/system-connections/</filename> 目录中。在该目录下，每种网络连接配置文件（Wi-Fi、以太网、VPN）均对应一个独立文件。</para>
+<para>连接是某一连接配置文件的实例：当有设备使用该连接时，对应的配置文件实例即处于活跃状态。一台设备可配置多个连接配置文件。其他连接可用于从一个连接快速切换到另一个连接。例如，如果活动连接不可用，&nm; 会尝试将设备连接到另一个已配置的连接。</para>
+<para>&nm; 守护程序负责管理网络连接。您可通过命令行界面 <command>nmcli</command> 或 ncurses 界面 <command>nmtui</command> 与其交互。</para>
+<section><title>创建以太网连接</title>
+  <para>使用 <command>nmcli</command> 命令配置以太网连接，然后执行以下步骤：</para>
+  <procedure xml:id="networkmanager-ethernet">
+  <step>
+    <para>列出可用设备以获取准确的设备名称：</para>
+    <screen>&prompt.user;nmcli device</screen>
+  </step>
+  <step>
+    <para>查看连接列表，确保您要使用的配置文件名称未被使用：</para>
+    <screen>nmcli connection show</screen>
+    <para>&nm; 会为每个网络接口卡 (NIC) 创建一个控制文件。要将 NIC 连接到具有不同设置的网络，必须为每个网络创建单独的配置文件。</para>
+  </step>
+  <step>
+    <para>创建新的连接配置文件：</para>
+    <screen>&prompt.sudo;nmcli connection add con-name <replaceable>CONNECTION_NAME</replaceable> ifname <replaceable>DEVICE_NAME</replaceable> type ethernet</screen>
+  </step>  
+  <step>
+    <para>查看新连接配置文件的现有网络设置：</para>
+    <screen>&prompt.user;nmcli connection show <replaceable>CONNECTION_NAME</replaceable></screen>    
+  </step>
+  <step>
+    <para>配置连接配置文件。</para>
+    <para>一般命令语法如下：</para>
+    <screen>&prompt.sudo;nmcli connection modify <replaceable>CONNECTION_NAME</replaceable> <replaceable>SETTING</replaceable> <replaceable>VALUE</replaceable></screen>
+    <para>例如，默认情况下会启用通过 DHCP 或 SLAAC 进行的自动 IP 地址分配。您可能需要配置静态 IP 地址：</para>
+    <itemizedlist>
+      <listitem>
+        <para>对于 IPv4</para>
+        <screen>&prompt.sudo;nmcli connection modify <replaceable>CONNECTION_NAME</replaceable> ipv4.method manual ipv4.addresses 192.0.2.1/24 ipv4.gateway 192.0.2.254 ipv4.dns 192.0.2.200 ipv4.dns-search example.com</screen>
+      </listitem>
+      <listitem>
+        <para>对于 IPv6</para>
+        <screen>&prompt.sudo;nmcli connection modify <replaceable>INTERNAL-LAN</replaceable> ipv6.method manual ipv6.addresses 2001:db8:1::fffe/64 ipv6.gateway 2001:db8:1::fffe ipv6.dns 2001:db8:1::ffbb ipv6.dns-search example.com</screen>
+      </listitem>
+    </itemizedlist>
+  </step>     
+   <step>
+    <para>配置系统以处理依赖网络的各项服务。为防止服务在 NetworkManager 完全分配静态 IP 地址之前启动而导致失败或出现竞争条件，请选择以下方法之一：</para>
+   <stepalternatives>
+    
+    <step>
+    <substeps>
+      <step>
+        <para>启用 <filename>NetworkManager-wait-online.service</filename> 以强制系统在继续执行引导目标之前等待网络接口就绪：</para>
+        <screen>&prompt.sudo;systemctl enable NetworkManager-wait-online.service</screen>
+      </step>
+      <step>
+        
+            <para>单独的 systemd 单元覆盖配置：对于每个绑定到特定静态 IP 的服务，请手动创建一个 systemd 单元覆盖配置，以确保正确的启动顺序和行为：</para>
+            <screen>/etc/systemd/system/sshd.service.d/override.conf
+[Unit]
+After=network-online.target
+[Service]
+Restart=always</screen>
+</step>
+</substeps>
+</step>
+<step>
+  <substeps>
+    <step>
+      <para>集中式非本地绑定（替代方案）：与其逐个服务管理覆盖配置，不如允许应用程序安全地绑定到系统上尚未完全初始化的 IPv4 和 IPv6 地址。在 <filename>/etc/sysctl.d/90-nonlocal_bind.conf</filename> 处创建一个包含以下行的自定义 sysctl 文件：</para>
+            <screen>net.ipv4.ip_nonlocal_bind = 1
+net.ipv6.ip_nonlocal_bind = 1</screen>
+    </step>
+    <step>
+      <para>通过运行以下命令立即应用 sysctl 配置：</para>
+            <screen>&prompt.sudo;sysctl --system</screen>
+            <note>
+              <para>除非有必要，否则不应默认启用非本地绑定，因为这可能导致某些要求严格的应用程序或旧版应用程序出现意外行为或错误。</para>
+            </note>
+    </step>
+  </substeps>
+</step>
+</stepalternatives>
+</step>
+         
+  <step>
+    <para>激活配置文件：</para>
+    <screen>&prompt.sudo;nmcli connection up <replaceable>CONNECTION_NAME</replaceable></screen>
+  </step>
+  <step>
+    <para>验证配置：</para>
+    <substeps>
+      <step>
+        <para>验证 NIC 的 IP 设置：</para>
+        <screen>&prompt.user;ip address show <replaceable>HOSTNAME</replaceable></screen>
+      </step>
+      <step>
+        <para>验证默认 IPv4 网关：</para>
+        <screen>&prompt.user;ip route show default</screen>
+      </step>
+      <step>
+        <para>验证默认 IPv6 网关：</para>
+        <screen>&prompt.user;ip -6 route show default</screen>
+      </step>
+      <step>
+        <para>查看 DNS 设置：</para>
+        <screen>&prompt.user;cat /etc/resolv.conf</screen>
+      </step>
+    </substeps>
+  </step>
+</procedure>
+</section>
+<section xml:id="configure-wifi"><title>创建 Wi-Fi 连接配置文件</title>
+<para>您可使用 <command>nmcli</command> 命令连接 Wi-Fi。首次连接某个 Wi-Fi 时，&nm; 会创建一个新的连接控制文件。连接到该 Wi-Fi 后，您可对该配置文件进行配置。</para>
+<procedure>
+  <step>
+    <para>启用 Wi-Fi 无线电功能：</para>
+      <screen>&prompt.sudo;nmcli radio wifi on</screen>
+  </step>
+  <step><para>查看可用设备的列表：</para>
+  <screen>&prompt.sudo;nmcli device</screen> 
+</step>
+  <step><para>连接到 Wi-Fi：
+     </para>
+     <screen>&prompt.sudo;nmcli device wifi connect <replaceable>WI-FI_CONNECTION_NAME</replaceable>
+     <replaceable>PASSWORD</replaceable> </screen></step>
+     <step>
+    <para>查看新连接配置文件的现有网络设置：</para>
+    <screen>&prompt.sudo;nmcli connection show <replaceable>CONNECTION_NAME</replaceable></screen>    
+  </step>
+     <step>
+     <para>
+     使用以下命令根据需要配置连接配置文件：
+     </para>
+     <screen>&prompt.sudo;nmcli connection modify <replaceable>CONNECTION_NAME</replaceable>
+  <replaceable>SETTING</replaceable> <replaceable>VALUE</replaceable></screen>
+  <para>
+  例如，要配置静态 IPv4，请使用：
+  </para>
+  <screen>&prompt.sudo;nmcli connection modify <replaceable>WI-FI_CONNECTION_NAME</replaceable> ipv4.method manual ipv4.addresses <replaceable>IP_ADDRESS/SUBNET_MASK</replaceable></screen>
+  <para>
+  要配置静态 IPv6 地址，请使用：
+  </para>
+  <screen>&prompt.sudo;nmcli connection modify <replaceable>WI-FI_CONNECTION_NAME</replaceable> ipv6.method manual ipv6.addresses <replaceable>IP_ADDRESS/SUBNET_MASK</replaceable></screen>
+     </step>
+ 
+<step><para>重启连接：</para>
+<screen>&prompt.sudo;nmcli connection up <replaceable>WI-FI_CONNECTION_NAME</replaceable></screen>
+</step>
+<step><para>使用以下命令验证连接：</para>
+<screen>&prompt.user;<command>nmcli connection show --active</command></screen>
+<para>此时将显示可用活跃连接的列表。</para>
+</step>
+</procedure>
+</section>
+<section xml:id="configure-network-bond">
+  <title>创建网络绑定</title>
+<para>网络绑定会将物理和虚拟网络接口组合起来，形成一个逻辑接口。您可在以太网设备、虚拟局域网等设施上创建网络绑定。网络绑定可以提高带宽和/或提供冗余。</para>
+    <itemizedlist><title>要求</title>
+      <listitem>
+        <para>
+        网络连接：服务器上已配置两个或更多物理或虚拟网络
+</para></listitem>
+      <listitem>
+        <para>
+          要包含在绑定设备中的现有网络接口
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          交换机支持，具体取决于绑定模式
+        </para>
+      </listitem><listitem><para>要将以太网设备用于网络绑定，必须在服务器上安装物理或虚拟以太网设备。</para></listitem>
+<listitem><para>当使用网络捆绑、网桥或 VLAN 设备作为绑定的端口时，您既可以在创建绑定的过程中创建这些设备，也可以提前创建。</para></listitem>
+    </itemizedlist>
+    <itemizedlist>
+    <title>限制</title>
+         <listitem><para>不要将绑定跨多个交换机拆分部署。</para>
+          <para>
+            在大多数硬件设置中，绑定设备中的所有网络接口必须连接到同一交换机。有关详细信息，请查阅交换机供应商文档。
+          </para>
+        </listitem>
+        <listitem arch="power"><para>IBM &power;：ibmveth 不支持绑定模式 5 和 6（<literal>balance-tlb</literal> 和 <literal>balance-alb</literal>）。</para>
+          <para>
+            处于 <literal>tlb</literal> 或 <literal>alb</literal> 模式的绑定驱动程序会发送同时包含源和目标 MAC 地址（显示为虚拟以太网 MAC 地址）的以太网环回包。&power; 固件不支持这些数据包。因此，ibmveth 不支持绑定模式 5 和 6。
+          </para>
+        </listitem>
+        <listitem>
+        <para>绑定和虚拟化绑定设备由多个网络接口构成。在大多数配置中，应仅在主机中配置绑定。之后，为 Guest 创建的虚拟接口会与绑定设备桥接，从而简化 Guest 的创建和部署流程。
+          </para>
+          <para>
+            虽然可以在 Guest 中配置绑定，但不建议这样做。如要在 Guest 中配置绑定，必须为 Guest 分配多个接口，且主机不得配置网络绑定。此外，还需谨慎配置主机及其网络桥接，避免在主机与 Guest 中同时使用网络绑定。
+          </para>
+        </listitem>
+      </itemizedlist>
+  <itemizedlist>
+    <title>绑定模式</title>
+    <para>
+      可以使用以下绑定模式：
+    </para>
+     <listitem>
+     <para>(<guimenu>0</guimenu>) <guimenu>balance-rr</guimenu></para>
+     <para>
+            数据包依次通过第一个到最后一个可用接口传输。提供容错和负载平衡。需要交换机支持。某些交换机在此模式下可能出现故障。
+          </para>
+        </listitem>
+       <listitem>
+       <para>(<guimenu>1</guimenu>) <guimenu>active-backup</guimenu></para>
+       <para>
+            只有一个网络接口处于活动状态。如果它发生故障，另一个接口将变成活动状态。提供容错。这是默认模式。不需要特定的交换机支持。
+      </para>
+      </listitem>
+      <listitem>
+      <para>(<guimenu>2</guimenu>) <guimenu>balance-xor</guimenu></para>
+          <para>
+            流量会根据绑定设备中包含的接口数量在所有可用接口间拆分。提供容错和负载平衡。需要交换机支持。某些交换机在此模式下可能出现故障。
+          </para>
+        </listitem>
+         <listitem>
+         <para>(<guimenu>3</guimenu>) <guimenu>broadcast</guimenu></para>
+          <para>
+            在所有接口上广播所有流量。提供容错。需要交换机支持。某些交换机在此模式下可能出现故障。如果可能，请改用模式 <guimenu>1</guimenu>，或者使用此模式通过将每个绑定成员连接到不同的交换机或设备来提供嗅探功能。
+          </para>
+        </listitem>
+        <listitem>
+        <para>(<guimenu>4</guimenu>) <guimenu>802.3ad</guimenu></para>
+          <para>
+            也称为 <emphasis>LACP</emphasis>。LACP 组中的所有接口都必须配置相同的速度和双工设置，并且必须连接到同一交换机。提供容错和负载平衡。需要接口驱动程序提供的 <command>ethtool</command> 支持，以及支持 IEEE 802.3ad 动态链路聚合并进行了相应配置的交换机。如果您的交换机支持此模式，则这是首选模式。
+          </para>
+        </listitem>
+        <listitem><para>(<guimenu>5</guimenu>) <guimenu>balance-tlb</guimenu></para>
+          <para>
+            自适应传输负载平衡。提供容错和负载平衡。需要接口驱动程序中提供 <command>ethtool</command> 支持。不需要特定的交换机支持，但某些交换机在此模式下可能出现故障。
+          </para>
+        </listitem>
+       <listitem>
+       <para>(<guimenu>6</guimenu>) <guimenu>balance-alb</guimenu></para>
+          <para>
+            自适应负载平衡。提供容错和负载平衡。需要接口驱动程序中提供 <command>ethtool</command> 支持。不需要特定的交换机支持，但某些交换机在此模式下可能出现故障。
+          </para>
+        </listitem>
+   
+    </itemizedlist> <para>
+      请查阅您的硬件手册，检查您的交换机支持哪些模式。
+    </para>
+    <para>
+      有关各种模式的详细说明，请参见<link xlink:href="https://www.kernel.org/doc/Documentation/networking/bonding.txt"></link>。
+    </para>
+  <procedure xml:id="network-bond-configuration">
+  <title>创建网络绑定</title>
+  <step><para>创建绑定接口：</para>
+  <screen>&prompt.sudo;nmcli connection add type bond con-name <replaceable>NWBOND</replaceable> ifname <replaceable>NWBOND</replaceable> bond.options "mode=active-backup"</screen>
+  <!-- JH: Please consider adding description of bond.options here -->
+  <para>
+   系统即会创建使用 <varname>active-backup</varname> 模式的网络绑定 <replaceable>NETWORK_BOND</replaceable>。
+  </para>
+  </step>
+  <step><para>查看网络接口列表：</para>
+  <screen>&prompt.user;nmcli device status
+
+    DEVICE         TYPE      STATE                   CONNECTION    
+    wlan0          wifi      connected               Vision 
+    virbr0         bridge    connected (externally)  virbr0        
+    p2p-dev-wlan0  wifi-p2p  disconnected            --            
+    eth0           ethernet  unavailable             --            
+    lo             loopback  unmanaged               --   </screen>
+<para>可用网络接口的列表即会显示。您还可以添加未配置到绑定的设备。在给定的列表中，<literal>p2p-dev-wlan0</literal> 未配置，而 <literal>virbr0</literal> 已配置且具有连接配置文件。</para>
+</step>
+<step><para>要将 <literal>p2p-dev-wlan0</literal> 配置为端口，请创建连接配置文件：</para>
+<screen>&prompt.sudo;nmcli connection add type wifi-p2p slave-type bond con-name bond0-port1 ifname p2p-dev-wlan0 master bond0</screen>
+<para>这会为 <literal>p2p-dev-wlan0</literal> 创建一个新控制文件，并将其添加到 <literal>bond0</literal> 连接中。绑定的名称为 <literal>bond0</literal>。</para></step>
+<step><para>要将 <literal>virbr0</literal> 分配给绑定，请使用以下命令：</para>
+<screen>&prompt.sudo;nmcli connection modify virbr0 master bond0</screen>
+<para><literal>virbr0</literal> 的连接配置文件即会添加到 <literal>bond0</literal> 连接中。</para>
+</step>
+<step><para>激活该连接：</para>
+<screen>&prompt.sudo;nmcli connection up virbr0</screen></step>
+<step><para>配置 IPv4 设置：</para>
+<itemizedlist>
+<listitem>
+<para>要将 <literal>bond0</literal> 用作其他设备的端口，请使用以下命令：</para>
+    <screen>&prompt.sudo;nmcli connection modify bond0 ipv4.method disabled</screen>
+</listitem>
+<listitem>
+ <para>要使用 DHCP，不需要进行任何配置。</para>
+</listitem>
+<listitem>
+<para>要配置 <literal>bond0</literal> 连接的静态 IPv4 地址、网络掩码、默认网关和 DNS 服务器，请使用以下命令：</para>
+<screen>&prompt.sudo;nmcli connection modify bond0 ipv4.addresses '192.0.2.1/24' ipv4.gateway '192.0.2.254' ipv4.dns '192.0.2.253' ipv4.dns-search 'example.com' ipv4.method manual</screen>
+</listitem>
+</itemizedlist>  
+</step>
+<step><para>配置 IPv6 设置：</para>
+<itemizedlist>
+<listitem>
+<para>要将此绑定设备用作其他设备的端口，请使用以下命令：</para>
+      <screen>&prompt.sudo;nmcli connection modify bond0 ipv6.method disabled</screen>
+</listitem>
+<listitem>
+<para>要使用无状态地址自动配置 (SLAAC)，无需执行任何操作。</para>
+</listitem>
+<listitem>
+<para>要设置 <literal>bond0</literal> 连接的静态 IPv6 地址、网络掩码、默认网关和 DNS 服务器，请使用以下命令：</para>
+      <screen>&prompt.sudo;nmcli connection modify bond0 ipv6.addresses '2001:db8:1::1/64' ipv6.gateway '2001:db8:1::fffe' ipv6.dns '2001:db8:1::fffd' ipv6.dns-search 'example.com' ipv6.method manual</screen>
+</listitem>
+</itemizedlist>    
+</step>
+<step>
+    <para>激活该连接：</para>
+      <screen>&prompt.sudo;nmcli connection up bond0</screen>
+</step>
+<step>
+  <para>查看并验证连接：</para>
+      <screen>&prompt.user;nmcli device</screen>
+  <para>连接列表即会显示。</para>
+</step>
+</procedure></section>
+<section xml:id="configure-network-team">
+  <title>配置网络捆绑</title>
+<para> 网络捆绑通过将两个或多个网络接口组合成单个捆绑设备，来增加带宽和/或提供冗余。捆绑设备的行为通过捆绑模式配置。网络捆绑可以提高带宽和/或提供冗余。
+</para>
+    
+    <itemizedlist>
+    <title>要求</title>
+      <listitem>
+        <para>
+          网络连接
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          要包含在捆绑设备中的现有网络接口
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          内核中的交换机支持，具体取件于捆绑模式
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          已安装 <package>libteam-tools</package> 软件包
+        </para>
+      </listitem>
+      <listitem>
+<para>安装 <literal>teamd</literal> 和 <literal>NetworkManager-team</literal> 软件包。</para>
+<screen>&prompt.sudo; zypper install teamd
+&prompt.sudo; zypper install NetworkManager-team</screen>
+<para>由于上游活动已弃用，<literal>teamd</literal>、<literal>NetworkManager-team</literal> 和 <literal>libteam-tools</literal> 软件包在 &productname; &productnumber; 中已被弃用。您必须将现有的组接口迁移到通过 NetworkManager 管理的绑定配置。NetworkManager 绑定支持许多绑定场景，包括 LACP。</para></listitem>
+<listitem>
+  <para>在服务器上安装两个或更多物理或虚拟设备：</para>
+</listitem>
+<listitem>
+  <para>
+    要将以太网设备用作网络捆绑的端口，必须在服务器上安装物理或虚拟以太网设备，并将其连接到交换机。
+  </para>
+</listitem>
+<listitem>
+  <para>要将绑定、网桥或 VLAN 设备用作网络捆绑的端口，可提前创建这些设备，也可在创建网络捆绑时同步创建。</para>
+</listitem>
+    </itemizedlist>
+    
+    <itemizedlist>
+    <title>限制</title>
+      <listitem>
+        <para>不要将网络捆绑跨多个交换机拆分部署。</para>
+            <para>
+            在大多数硬件设置中，捆绑设备中的所有网络接口必须连接到同一交换机。有关详细信息，请查阅交换机供应商文档。
+          </para>
+        </listitem>
+       <listitem>
+        <para>捆绑和虚拟化：</para>
+        
+          <para>
+            捆绑设备由多个网络接口构成。在大多数配置中，应该只在主机中配置捆绑。之后，为 Guest 创建的虚拟接口会与捆绑设备桥接，从而简化 Guest 的创建和部署流程。
+          </para>
+          <para>
+            可以（但不建议）在 Guest 中配置捆绑。如要在 Guest 中配置网络捆绑，必须为 Guest 分配多个接口，且主机不得配置网络捆绑。此外，还需谨慎配置主机及其网络桥接，避免在主机与 Guest 中同时使用网络捆绑。
+      </para>
+        </listitem>
+    </itemizedlist>
+    <itemizedlist>
+        <title>捆绑模式</title>
+    <para>
+      可以使用以下捆绑模式：
+    </para>
+    <listitem> <para><guimenu>broadcast</guimenu></para>
+          <para>
+            在所有接口上广播所有流量。提供容错。需要交换机支持。
+          </para>
+        </listitem>
+        <listitem><para><guimenu>roundrobin</guimenu></para>
+        
+          <para>
+            数据包依次通过第一个到最后一个可用接口传输。提供容错和负载平衡。需要交换机支持。
+          </para>
+        </listitem>
+         <listitem><para><guimenu>activebackup</guimenu></para>
+        
+          <para>
+            只有一个网络接口处于活动状态。如果它发生故障，另一个接口将变成活动状态。提供容错。
+          </para>
+        </listitem><listitem><para><guimenu>loadbalance</guimenu></para>
+        
+          <para>
+            捆绑设备通过其所有接口传输包，使用哈希函数执行负载平衡（被动或主动）。对于被动负载平衡，只使用 BPF 哈希函数。对于主动负载平衡，运行器通过在可用接口之间移动哈希来找到最佳平衡。提供容错和负载平衡。不需要特定的交换机支持。
+          </para>
+        </listitem><listitem><para><guimenu>lacp</guimenu></para>
+        
+          <para>
+            LACP 组中的所有接口都必须配置相同的速度和双工设置，并且必须连接到同一交换机。提供容错和负载平衡。需要接口驱动程序提供的 <command>ethtool</command> 支持，以及支持 IEEE 802.3ad 动态链路聚合并进行了相应配置的交换机。如果您的交换机支持此模式，则这是首选模式。
+          </para>
+        </listitem>
+        </itemizedlist>
+    <para>
+      请查阅您的硬件手册，检查您的交换机支持哪些模式。
+    </para>
+  <procedure>
+  <title>创建网络捆绑</title>
+  <step><para>创建捆绑接口：</para>
+  <screen>&prompt.sudo;nmcli connection add type team con-name <replaceable>CONNECTION_NAME</replaceable> ifname <replaceable>TEAM_NAME</replaceable> team.runner <replaceable>RUNNER-TYPE</replaceable></screen>
+  <para>
+  例如，要使用 <literal>activebackup</literal> 运行程序创建网络捆绑 <literal>team0</literal>，请运行：
+  </para>
+  <screen>&prompt.sudo;nmcli connection add type team con-name team0 ifname team0 team.runner active.backup</screen>
+  </step>
+  <step>
+  <para>查看网络接口列表：</para>
+  <screen>&prompt.user;nmcli device status
+  </screen>
+  <screen>DEVICE         TYPE      STATE                   CONNECTION    
+    wlan0          wifi      connected               Vision 
+    virbr0         bridge    connected (externally)  virbr0        
+    p2p-dev-wlan0  wifi-p2p  disconnected            --            
+    eth0         ethernet  unavailable             --            
+    lo             loopback  unmanaged               --     
+    </screen>
+<para>您可以将列出的设备添加到网络捆绑中。以下示例使用了 <literal>p2p-dev-wlan0</literal> 和 <literal>virbr0</literal>。可以看到，<literal>p2p-dev-wlan0</literal> 未配置，而 <literal>virbr0</literal> 具有连接配置文件。
+  </para>
+</step>
+<step><para>为网络捆绑配置端口接口：</para>
+<!-- JH: Not sure the following commands are correct. I think this should be similar to the bond
+creation. which means to run the nmcli command twice. In the second command you operate with bond0,
+but you have not created any bond0 in this section. -->
+<screen>&prompt.sudo;nmcli connection add type wifi-p2p slave-type team con-name team0-port1 ifname p2p-dev-wlan0 master team0</screen>
+<para>系统将为 <literal>p2p-dev-wlan0</literal> 创建一个新配置文件并添加到 <literal>team0</literal> 连接中。</para></step>
+<step><para>将现有连接分配给该网络捆绑：</para>
+<screen>&prompt.sudo;nmcli connection modify bond0 master team0</screen>
+<para><literal>bond0</literal> 的连接配置文件即会添加到 <literal>team0</literal> 连接中。</para>
+</step>
+<step><para>激活该连接：</para>
+<screen>&prompt.sudo;nmcli connection up bond0</screen></step>
+<step><para>配置 IPv4 设置：</para>
+<itemizedlist>
+<listitem>
+<para>要将此捆绑设备用作其他设备的端口，请使用以下命令：</para>
+<screen>&prompt.sudo;nmcli connection modify team0 ipv4.method disabled</screen>
+</listitem>
+<listitem>
+<para>要使用 DHCP，不需要进行任何配置。
+</para>
+</listitem>
+<listitem>
+<para>要配置 <literal>bond0</literal> 连接的静态 IPv4 地址、网络掩码、默认网关和 DNS 服务器，请运行以下命令：</para>
+<screen>&prompt.sudo;nmcli connection modify team0 ipv4.addresses '192.0.2.1/24' ipv4.gateway '192.0.2.254' ipv4.dns '192.0.2.253' ipv4.dns-search 'example.com' ipv4.method manual</screen>
+</listitem>
+</itemizedlist>
+</step>
+<step><para>配置 IPv6 设置：</para>
+<itemizedlist>
+<listitem>
+<para>要将此捆绑设备用作其他设备的端口，请使用以下命令：</para>
+<screen>&prompt.sudo;nmcli connection modify team0 ipv6.method disabled</screen>
+</listitem>
+<listitem>
+<para>要使用无状态地址自动配置 (SLAAC)，无需执行任何操作。</para>
+</listitem>
+<listitem>
+<para>要设置 <literal>team0</literal> 连接的静态 IPv6 地址、网络掩码、默认网关和 DNS 服务器，请使用以下命令：</para>
+<screen>&prompt.sudo;nmcli connection modify team0 ipv6.addresses '2001:db8:1::1/64' ipv6.gateway '2001:db8:1::fffe' ipv6.dns '2001:db8:1::fffd' ipv6.dns-search 'example.com' ipv6.method manual
+</screen>
+</listitem>
+</itemizedlist>
+</step>
+<step><para>激活该连接：</para>
+<screen>&prompt.sudo;nmcli connection up team0</screen>
+</step>
+<step><para>要查看网络捆绑状态，请使用以下命令：</para>
+<screen>&prompt.sudo;teamdctl team0 state</screen></step>
+</procedure>
+</section>
+<section xml:id="configure-network-bridge">
+  <title>配置网桥</title>
+  <para>
+  网桥是一种可将多个网段整合为单个网络，从而实现两个或多个网段间通讯的设备。
+  </para>
+<para>配置网桥前，请确保满足以下条件：</para>
+<itemizedlist>
+<listitem>
+  <para>服务器上已安装两个或更多物理或虚拟设备。</para>
+</listitem>
+<listitem>
+  <para>
+    要将以太网设备用作网桥的端口，请确保服务器上已安装物理或虚拟以太网设备，且这些设备已连接到交换机。
+  </para>
+</listitem>
+<listitem>
+  <para>要将网络捆绑、绑定或 VLAN 设备用作网桥的端口，既可在创建网桥的过程中创建这些设备，也可提前创建。</para>
+</listitem>
+</itemizedlist>
+<procedure xml:id="network-bridge-configuration">
+  <title>创建网桥</title>
+  <step><para>创建网桥接口：</para>
+  <screen>&prompt.sudo;nmcli connection add type bridge con-name <replaceable>CONNECTION_NAME</replaceable> ifname <replaceable>BRIDGE_NAME</replaceable></screen>
+  <para>
+   例如，通过运行以下命令创建网桥 <literal>bridge0</literal>：
+  </para>
+  <screen>&prompt.sudo;nmcli connection add type bridge con-name bridge0 ifname bridge0</screen>
+  </step>
+  <step><para>查看网络接口列表以验证是否已创建 <literal>bridge0</literal>：</para>
+  <screen>&prompt.user;nmcli device status
+  
+    DEVICE         TYPE      STATE                                    CONNECTION    
+    wlan0                wifi      connected                                Vision 
+    virbr0               bridge    connected (externally)                   virbr0        
+    p2p-dev-wlan0        wifi-p2p  disconnected                             --            
+    eth0                 ethernet  unavailable                              --            
+    lo                   loopback  unmanaged                                --      
+    bridge0              bridge    connecting (getting IP configuration)    brdige0    
+    </screen>
+<para>网桥处于 <emphasis>getting IP configuration</emphasis> 状态，因为您尚未为其分配接口。您稍后需分配接口：<literal>p2p-dev-wlan0</literal>（未配置）和 <literal>virbr0</literal>（已配置连接配置文件）。
+  </para>
+</step>
+<step><para>为网桥添加接口：</para>
+<screen>&prompt.sudo;nmcli connection add type wifi-p2p slave-type bridge con-name bridge0-port1 ifname p2p-dev-wlan0 master bridge0</screen>
+<para>这会为 p2p-dev-wlan0 创建一个新控制文件，并将其添加到 <literal>bridge0</literal> 连接中。</para></step>
+<step><para>将现有连接分配给该网桥：</para>
+<screen>&prompt.sudo;nmcli connection modify bond0 master bridge0</screen>
+<para>这会将 <literal>bond0</literal> 的连接控制文件添加到 <literal>bridge0</literal> 连接中。</para>
+</step>
+<step><para>重启连接：</para>
+<screen>&prompt.sudo;nmcli connection up bond0</screen></step>
+<step><para>配置 IPv4 设置：</para>
+<itemizedlist>
+<listitem>
+<para>要将此网桥设备用作其他设备的端口，请使用以下命令：</para>
+<screen>&prompt.sudo;nmcli connection modify bridge0 ipv4.method disabled</screen>
+</listitem>
+<listitem>
+<para>要使用 DHCP，不需要进行任何配置。
+</para>
+</listitem>
+<listitem>
+<para>要配置 <literal>bridge0</literal> 连接的静态 IPv4 地址、网络掩码、默认网关和 DNS 服务器，请使用以下命令：</para>
+<screen>&prompt.sudo;nmcli connection modify bridge0 ipv4.addresses '192.0.2.1/24' ipv4.gateway '192.0.2.254' ipv4.dns '192.0.2.253' ipv4.dns-search 'example.com' ipv4.method manual</screen>
+</listitem>
+</itemizedlist>
+</step>
+<step><para>配置 IPv6 设置：</para>
+<itemizedlist>
+<listitem>
+<para>要将此网桥设备用作其他设备的端口，请使用以下命令：</para>
+<screen>&prompt.sudo;nmcli connection modify bridge0 ipv6.method disabled</screen>
+</listitem>
+<listitem>
+<para>要使用无状态地址自动配置 (SLAAC)，无需执行任何操作。</para>
+</listitem>
+<listitem>
+<para>要设置 <literal>bridge0</literal> 连接的静态 IPv6 地址、网络掩码、默认网关和 DNS 服务器，请使用以下命令：</para>
+<screen>&prompt.sudo;nmcli connection modify bridge0 ipv6.addresses '2001:db8:1::1/64' ipv6.gateway '2001:db8:1::fffe' ipv6.dns '2001:db8:1::fffd' ipv6.dns-search 'example.com' ipv6.method manual</screen>
+</listitem>
+</itemizedlist>
+</step>
+<step><para>激活该连接：</para>
+<screen>&prompt.sudo;nmcli connection up bridge0</screen>
+</step>
+<step><para>验证连接：</para>
+<screen>&prompt.user;nmcli device</screen>
+<para>当您激活连接的任一端口时，&nm; 也会激活网桥，但不会激活网桥的其他端口。</para>
+<para>启用网桥时自动启用所有端口：</para>
+<screen>&prompt.sudo;nmcli connection modify bridge0 connection.autoconnect-slaves 1</screen>
+</step>
+<step>
+  <para>查看作为特定网桥端口的以太网设备的链路状态。</para>
+  <screen>&prompt.sudo;ip link show master bridge0</screen>
+</step>
+<step>
+  <para>
+    查看作为任意网桥设备端口的以太网设备的状态。
+  </para>
+  <screen>&prompt.sudo;bridge link show</screen>
+</step>
+</procedure>
+</section>
+<section xml:id="configure-vpn-connection">
+  <title>配置 VPN 连接</title>
+  <para>
+  VPN（虚拟专用网络）连接是设备与另一网络之间通过互联网建立的安全加密隧道。
+  </para>
+<para>可以使用 <command>nmcli</command> 命令配置 VPN 连接。</para>
+<procedure xml:id="configure-vpn-connections">
+  <title>安装和配置 VPN 连接</title>
+  <step>
+  <para>安装 OpenVPN：</para>
+  <screen>&prompt.sudo; zypper install networkmanager-openvpn</screen>
+  </step>
+  <step>
+    <para>创建 VPN 连接：</para>
+  <screen>&prompt.sudo;nmcli connection add type vpn con-name MyOpenVPN ifname -- vpn-type openvpn
+  </screen>
+  </step>
+  <step>
+    <para>配置设置：</para>
+  <screen>&prompt.sudo;nmcli connection modify MyOpenVPN vpn.data "remote=<replaceable>VPN-SERVER-ADDRESS</replaceable>,username=<replaceable>YOUR-USERNAME</replaceable>"</screen>
+  <screen>&prompt.sudo;nmcli connection modify MyOpenVPN vpn.secrets "password=<replaceable>YOUR-PASSWORD</replaceable>"</screen>
+  </step>
+<step><para>配置 DNS 设置：</para>
+<screen>&prompt.sudo;nmcli connection modify MyOpenVPN ipv4.dns "8.8.8.8 8.8.4.4"</screen></step>
+<step><para>添加路由：</para>
+<screen>&prompt.sudo;nmcli connection modify MyOpenVPN ipv4.routes "192.168.1.0/24 192.168.1.1"</screen>
+</step>
+<step><para>激活 VPN 连接：</para>
+<screen>&prompt.sudo;nmcli connection up MyOpenVPN</screen></step>
+<step><para>验证配置的连接是否处于活跃状态：</para>
+<screen>&prompt.user;nmcli connection show --active</screen>
+</step>
+</procedure>
+</section>
+
+<section xml:id="migrate-teamd">
+  <title>将 teamd 配置转换为 &nm;</title>
+  <para>在 &productname;&productnumber; 中，<command>libteam</command> 和 <command>teamd</command> 已被弃用，因此过去依赖 <command>libteam</command> 的网络负载平衡配置必须转换为基于 NetworkManager 的绑定接口。</para>
+<procedure xml:id="active-load-balancing-lacp">
+  <title>使用 LACP 的主动负载平衡</title>
+    <step>
+    <para>下面给出了一个 <literal>team0</literal> 接口配置示例（<filename>/etc/sysconfig/network/ifcfg-team0</filename>），后续命令以此为基础进行说明。</para>
+    <screen>BOOTPROTO="static"
+STARTMODE="onboot"
+
+TEAM_RUNNER="lacp"
+TEAM_LACP_TX_HASH="l4,l3,eth,vlan"
+TEAM_LACP_TX_BALANCER_NAME="basic"
+TEAM_LACP_TX_BALANCER_INTERVAL="100"
+TEAM_LACP_ACTIVE=true
+TEAM_LACP_SELECT_POLICY="lacp_prio"
+TEAM_LW_NAME="ethtool"
+TEAM_LW_ETHTOOL_DELAY_UP="10"
+TEAM_LW_ETHTOOL_DELAY_DOWN="10"
+IPADDR="10.1.1.1"
+NETMASK="255.255.255.0"
+IPADDR_0="2001:db8::1"
+PREFIXLEN_0="64"
+TEAM_PORT_DEVICE_0="eth0"
+TEAM_PORT_DEVICE_1="eth3"</screen>
+<para>此配置描述了使用主动传输负载平衡的网络绑定。入站流量的任何负载平衡都由交换机执行。</para>
+</step>
+  <step>
+<para>运行以下 <command>nmcli</command> 命令来配置绑定接口（bond0），并将以太网端口添加到其中：</para>
+<screen>
+&prompt.sudo; nmcli connection add type bond bond-options "...." \
+ifname bond0 con-name bond0 \
+ipv4.method manual ipv4.address 10.1.1.1/24 \
+ipv6.method manual ipv6.address 2001:db8::1/64
+&prompt.sudo; nmcli connection add type ethernet ifname eth0 con-name eth0 master bond0
+&prompt.sudo; nmcli connection add type ethernet ifname eth3 con-name eth3 master bond0
+&prompt.sudo; nmcli connection modify bond0 connection.autoconnect-slaves yes</screen>
+</step>
+<step><para>对于上面显示的特定 <literal>ifcfg-team0</literal> 示例，您可以将 LACP 设置转换为以下选项，供标为“...”的绑定设备使用：</para>
+<itemizedlist>
+<listitem>
+<para><command>TX_BALANCER_NAME=basic</command> 表示主动负载平衡。<literal>teamd</literal> 中没有其他负载平衡器，因此这实际上是多余的，可以忽略。</para>
+</listitem>
+<listitem>
+<para>用于管理绑定的协议需要通过 mode 选项提供给内核。上面的 <command>TEAM_RUNNER</command> 变量指定了 LACP，即链路聚合协议。这是由 IEEE 802.3ad 定义的，这也是内核绑定文档中对其的称呼。因此，相应的选项为 <command>mode=802.3ad</command></para>
+</listitem>
+<listitem>
+<para><command>TX_HASH</command> 设置描述了使用哪些报头将传出的数据包分发到链路。与上述设置等效的绑定选项为 <command>xmit_hash_policy=layer3+4</command></para>
+</listitem>
+<listitem><para><command>TX_BALANCER_INTERVAL</command> 描述了检查以太网端口状态的时间间隔（以毫秒为单位）。相应的选项为 <command>miimon=100</command>。</para></listitem>
+<listitem><para><command>LW_NAME</command> 变量指定了链路监视方法。绑定驱动程序可以使用两种方法之一检查链路的可用性：一种是使用某些通用 ioctl，另一种是使用 NIC 驱动程序内部的 <command>netif_carrier_ok</command> 逻辑。当 <command>LW_NAME</command> 设置为 <command>ethtool</command> 时，选择 <command>use_carrier=0</command>；否则，选择 <command>use_carrier=1</command>。</para>
+<para>当使用 ethtool 时，相应的 DELAY 值可以分别转换为绑定选项 updelay 和 downdelay。</para>
+<para>因此，将以上所有内容结合起来，第一个 <command>nmcli</command> 命令将使用 bond-options <command>mode=802.3ad,miimon=100,xmit_hash_policy=layer3+4,use_carrier=0,updelay=10,downdelay=10</command>。</para><para>生成的配置是持久的，它会在系统重启时激活。</para></listitem>
+</itemizedlist>
+</step>
+</procedure>
+<procedure xml:id="active-passive">
+<title>使用 MII 监控的主备设置</title>
+<step><para>这是使用主备模式的另一种方式，其中两个或多个以太网端口用于在网络故障时提供冗余。通常，每个 NIC 都连接到不同的交换机，以建立独立的网络路径。当活动链路发生故障时，连接将自动故障转移到辅助端口。</para>
+<para>基于成组（teaming）的主备设置所使用的典型 ifcfg 文件如下所示（不包括上述示例中的 BOOTPROTO、IPADDR 设置等）。</para>
+<screen>TEAM_RUNNER="activebackup"
+TEAM_LW_NAME="ethtool"
+TEAM_PORT_DEVICE_0="eth0"
+TEAM_PORT_DEVICE_1="eth3"</screen>
+</step>
+<step>
+<para>运行以下命令将配置迁移到基于 NetworkManager 的绑定连接。</para>
+<itemizedlist>
+<listitem><para>mode 参数需设置为 <command>mode=active-backup</command>。</para></listitem>
+<listitem><para>此处选择的链路监视方法是 ethtool，它转换为 <command>miimon=100 use_carrier=0</command>。</para></listitem>
+</itemizedlist>
+</step>
+</procedure>
+<procedure xml:id="active-passive-arp">
+<title>使用 ARP 进行链路监控的主备设置</title>
+<step><para>teamd 中的 activebackup 运行器除了支持 ethtool，还支持其他链路监视方法，特别是 ARP ping。典型的配置片段如下所示：</para>
+<screen>TEAM_RUNNER="activebackup"
+TEAM_LW_NAME="arp_ping"
+TEAM_LW_ARP_PING_TARGET=10.1.2.3
+TEAM_LW_ARP_PING_INTERVAL=60
+</screen>
+</step>
+<step>
+<para>这可转换为 bond-options <command>mode=active-backup arp_ip_target=10.1.2.3 arp_interval=60</command>。</para>
+<para>team 支持的其他链路监视类型不受内核绑定驱动程序的支持。特别是，如果您正在使用 <command>nsna_ping</command>，则需要更改为使用 ARP ping。</para>
+</step>
+</procedure>
+<procedure xml:id="manage-unused-interface">
+<title>管理未使用的接口</title>
+<para>默认情况下，NetworkManager 管理系统上可用的所有网络接口。这有时可能会在某些配置中导致问题。在这种情况下，您可以将 NIC 添加到 <command>/etc/NetworkManager/conf.d/unmanaged-devices.conf</command>，以配置 NetworkManager 不管理这些网络接口。</para>
+<step><para>要完全忽略 eth1（包括重启后），请将以下内容添加到 <command>/etc/NetworkManager/conf.d/unmanaged-devices.conf</command>：</para>
+<screen>[keyfile]
+unmanaged-devices=interface-name:eth1</screen>
+</step>
+</procedure>
+</section>
+</topic>

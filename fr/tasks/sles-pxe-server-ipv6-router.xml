@@ -1,0 +1,283 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-ipv6-router"
+ role="task" xml:lang="fr-fr"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Configuration des annonces de routeur IPv6</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Cette section décrit comment configurer la fonctionnalité d'annonces de routeur IPv6 afin de fournir des annonces de routeur adéquates aux clients PXE. Les annonces de routeur (RA) IPv6 permettent la configuration du routage IPv6 et la configuration automatique des adresses DHCPv6 avec état pour les &productname; &productnumber;installations  .
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-ipv6-router-intro">
+    <title>Le rôle de l'annonce de routeur IPv6 dans le démarrage PXE</title>
+    <para>
+      L'annonce de routeur (RA) IPv6 fournit des informations de configuration réseau aux clients PXE, notamment les paramètres de routage IPv6 et de configuration automatique de l'adresse DHCPv6. Si votre réseau ne dispose pas déjà d'un routeur IPv6 fournissant des annonces de routeur adéquates, cette section montre comment configurer le serveur PXE pour les fournir : Routage IPv6 vers le réseau et route par défaut, et configuration automatique des adresses DHCPv6 avec état à l'aide de <literal>AdvManagedFlag on</literal>.
+    </para>
+  </section>
+  <section xml:id="sles-pxe-server-ipv6-router-reqs">
+    <title>Exigences pour la configuration de l'annonce de routeur IPv6</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          Le paquet <package>radvd</package> est installé.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Configuration réseau IPv6 sur l'interface du serveur.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Privilèges administratifs pour configurer les services d'annonces de routeur.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-ipv6-router-setup">
+    <title>Configuration de <systemitem>radvd</systemitem> pour les annonces de routeur IPv6</title>
+    <para>
+      Le service <systemitem>radvd</systemitem> fournit une fonctionnalité d'annonce de routeur IPv6 utilisant la configuration définie dans <filename>/etc/radvd.conf</filename>.
+    </para>
+    <procedure xml:id="proc-configure-radvd">
+      <title>Configuration des annonces de routeur IPv6 <systemitem>radvd</systemitem></title>
+      <step>
+        <para>
+          Configurez le service <systemitem>radvd</systemitem> :
+        </para>
+<screen>&prompt.sudo;<command>cat > /etc/radvd.conf &lt;&lt; 'EOF'</command>
+interface eno1
+{
+    # radvd options
+    IgnoreIfMissing on;                 # Do not fail and exit when interface is missed
+    AdvSendAdvert on;                   # Sending RAs on the interface is not disabled
+
+    # Configuration settings
+
+    AdvManagedFlag on;                  # Request IPv6 address and dns options via DHCPv6
+    AdvOtherConfigFlag off;             # Request only dns info via DHCPv6, IP via SLAAC
+
+    AdvDefaultLifetime 1800;            # Add default route via this router for 1800sec
+
+    prefix 2001:db8:0:1::/64            # Add direct route for this local network/prefix
+    {
+        AdvAutonomous           off;    # Assign IPv6 address via SLAAC
+        AdvValidLifetime        7200;
+        AdvPreferredLifetime    3600;
+    };
+};
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          Activez et démarrez le service <systemitem>radvd</systemitem> :
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable --now radvd</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-ipv6-router-verify">
+    <title>Vérification des annonces de routeur IPv6</title>
+    <para>
+      Testez la fonctionnalité d'annonces de routeur IPv6 (IPv6 RA) pour garantir sa bonne configuration et son fonctionnement correct.
+    </para>
+    <procedure xml:id="proc-verify-radvd">
+      <title>Test des annonces de routeur IPv6</title>
+      <step>
+        <para>
+          Vérifiez le statut du service <systemitem>radvd</systemitem> :
+        </para>
+<screen>&prompt.user;<command>systemctl status radvd</command></screen>
+      </step>
+      <step>
+        <para>
+          Passez en revue et vérifiez les paramètres des annonces de routeur IPv6 à l'aide de <command>radvdump</command> :
+        </para>
+<screen>&prompt.user;<command>radvdump</command></screen>
+        <para>
+          L'utilitaire <command>radvdump</command> affiche les paramètres IPv6 RA envoyés par le routeur IPv6 toutes les quelques minutes.
+        </para>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-ipv6-router-forwarding">
+    <title>Configuration du transfert IP pour la fonctionnalité de routeur</title>
+    <para>
+      Si le serveur PXE fait également office de routeur, le transfert IP doit être activé pour permettre au système de remplir un rôle de routeur.
+    </para>
+    <procedure xml:id="proc-enable-ip-forwarding">
+      <title>Activation du transfert IP sur le serveur PXE</title>
+      <step>
+        <para>
+          Créez le fichier de configuration réseau :
+        </para>
+<screen>&prompt.sudo;<command>cat > /etc/sysctl.d/90-network.conf &lt;&lt; 'EOF'</command>
+# This machine is a router
+net.ipv4.conf.all.forwarding = 1
+net.ipv6.conf.all.forwarding = 1
+
+# Accept host autoconf on the router's uplink interface
+net.ipv6.conf.<replaceable>UPLINK</replaceable>.accept_ra = 2
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          Appliquez les paramètres de configuration réseau :
+        </para>
+<screen>&prompt.sudo;<command>sysctl -p /etc/sysctl.d/90-network.conf</command></screen>
+      </step>
+    </procedure>
+    <note>
+      <title>Considérations relatives à la configuration du routeur</title>
+      <para>
+        Par défaut, un routeur ne traite pas les annonces de routeur IPv6 pour la configuration automatique de l'hôte. Pour accepter les annonces de routeur IPv6 sur l'interface de liaison montante du routeur, le paramètre sysctl <literal>accept_ra = 2</literal> est requis ; remplacez <replaceable>UPLINK</replaceable> par le nom de cette interface. Consultez la section Configuration du réseau du Guide d'administration pour plus de détails sur la configuration du routeur, y compris les réglages du pare-feu et les autres étapes nécessaires.
+      </para>
+    </note>
+  </section>
+  <section xml:id="sles-pxe-server-ipv6-router-troubleshooting">
+    <title>Dépannage des problèmes d'annonces de routeur IPv6</title>
+    <para>
+      Cette section décrit les problèmes courants lors de la configuration des annonces de routeur IPv6 pour les environnements PXE.
+    </para>
+    <section xml:id="sles-pxe-server-ipv6-troubleshoot-service">
+      <title>Problèmes liés au service <systemitem>radvd</systemitem></title>
+      <para>
+        Le service <systemitem>radvd</systemitem> peut ne pas démarrer en raison d'erreurs de configuration ou de problèmes d'interface.
+      </para>
+      <procedure xml:id="proc-debug-radvd-service">
+        <title>Résolution des problèmes liés au service <systemitem>radvd</systemitem></title>
+        <step>
+          <para>
+            Vérifiez le statut du service <systemitem>radvd</systemitem> et ses journaux :
+          </para>
+<screen>&prompt.user;<command>systemctl status radvd</command></screen>
+        </step>
+        <step>
+          <para>
+            Affichez les journaux détaillés du service :
+          </para>
+<screen>&prompt.user;<command>journalctl -u radvd -f</command></screen>
+        </step>
+        <step>
+          <para>
+            Testez la syntaxe de la configuration <systemitem>radvd</systemitem> :
+          </para>
+<screen>&prompt.sudo;<command>radvd -C /etc/radvd.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez si l'interface spécifiée existe :
+          </para>
+<screen>&prompt.user;<command>ip link show eno1</command></screen>
+        </step>
+        <step>
+          <para>
+            Redémarrez le service après avoir corrigé la configuration :
+          </para>
+<screen>&prompt.sudo;<command>systemctl restart radvd</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-ipv6-troubleshoot-forwarding">
+      <title>Problèmes liés à la configuration du transfert IP</title>
+      <para>
+        Des paramètres de transfert IP incorrects peuvent empêcher le bon déroulement de la fonctionnalité de routeur.
+      </para>
+      <procedure xml:id="proc-debug-ip-forwarding">
+        <title>Diagnostic des problèmes liés au transfert IP</title>
+        <step>
+          <para>
+            Vérifiez le statut actuel du transfert IP :
+          </para>
+<screen>&prompt.user;<command>sysctl net.ipv4.conf.all.forwarding</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez le statut du transfert IPv6 :
+          </para>
+<screen>&prompt.user;<command>sysctl net.ipv6.conf.all.forwarding</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez le fichier de configuration sysctl :
+          </para>
+<screen>&prompt.user;<command>cat /etc/sysctl.d/90-network.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Appliquez la configuration si les valeurs sont incorrectes :
+          </para>
+<screen>&prompt.sudo;<command>sysctl -p /etc/sysctl.d/90-network.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez le paramètre <literal>accept_ra</literal> sur l'interface de liaison montante (remplacez <replaceable>UPLINK</replaceable> par son nom) :
+          </para>
+<screen>&prompt.user;<command>sysctl net.ipv6.conf.<replaceable>UPLINK</replaceable>.accept_ra</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-ipv6-troubleshoot-ra">
+      <title>Problèmes liés à la réception des annonces de routeur</title>
+      <para>
+        Les clients peuvent ne pas recevoir ou traiter correctement les annonces de routeur IPv6.
+      </para>
+      <procedure xml:id="proc-debug-ra-reception">
+        <title>Dépannage des problèmes liés à la réception des annonces de routeur</title>
+        <step>
+          <para>
+            Surveillez les annonces de routeur à l'aide de <command>radvdump</command> :
+          </para>
+<screen>&prompt.user;<command>radvdump -d</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez la configuration de l'interface IPv6 sur les clients :
+          </para>
+<screen>&prompt.user;<command>ip -6 addr show</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez la table de routage IPv6 sur les clients :
+          </para>
+<screen>&prompt.user;<command>ip -6 route show</command></screen>
+        </step>
+        <step>
+          <para>
+            Testez la connectivité IPv6 avec le routeur :
+          </para>
+<screen>&prompt.user;<command>ping6 2001:db8:0:1::1</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez les règles de pare-feu pour ICMPv6 :
+          </para>
+<screen>&prompt.user;<command>firewall-cmd --list-protocols | grep ipv6-icmp</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+  <section xml:id="sles-pxe-server-ipv6-router-next-steps">
+    <title>Étapes suivantes</title>
+    <para>
+      L'annonce de routeur IPv6 est maintenant configurée, fournissant aux clients PXE les informations réseau dont ils ont besoin pour DHCPv6 et la connectivité IPv6 lors des installations par le réseau.
+    </para>
+  </section>
+</topic>

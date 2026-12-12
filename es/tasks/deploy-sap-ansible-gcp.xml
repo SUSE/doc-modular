@@ -1,0 +1,236 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="deploy-sap-ansible-gcp"
+ role="task" xml:lang="es-es"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Despliegue en GCP de un sistema &sap; BW/4HANA en un entorno aislado</title>
+    <!-- can be changed via merge in the assembly -->
+    <!--add author's email address-->
+    <meta name="maintainer" content="amrita.sakthivel" its:translate="no"/>
+    <abstract>
+  <para>Este es un procedimiento detallado paso a paso para desplegar un sistema &sap; BW/4HANA no destinado a producción en un entorno aislado en Google Cloud Platform (GCP). El paquete <literal>ansible-sap-playbooks</literal> se utiliza para automatizar el aprovisionamiento de la infraestructura y la instalación del software SAP, lo que da como resultado un entorno compacto de un solo nodo adecuado para desarrollo, pruebas o formación. Este procedimiento utiliza el modelo de suscripción propia (BYOS) para el &suse; sistema operativo.
+  </para>
+    </abstract>
+  </info>
+  <para>Este procedimiento está destinado a administradores de sistemas, ingenieros de DevOps y consultores de SAP Basis que tengan conocimientos prácticos de AWS, Ansible y principios de &sap;.
+  </para>
+  <para>Con este procedimiento, puede:</para>
+<itemizedlist>
+  <listitem><para>Prepare el nodo de control y el entorno de nube de GCP para la automatización.</para></listitem>
+  <listitem><para>Configurar las variables de Ansible para el despliegue del entorno aislado.</para></listitem>
+  <listitem><para>Ejecutar un único playbook para aprovisionar y configurar todo el sistema &sap;.</para></listitem>
+  <listitem><para>Consiga un sistema funcional en un entorno aislado, listo para las actividades posteriores a la instalación.</para></listitem>
+   </itemizedlist>
+
+  <para> El sistema &s4h; resultante consta de un único servidor con los siguientes componentes:</para>
+  <itemizedlist>
+    <listitem><para>Una base de datos &hana;</para></listitem>
+    <listitem><para>Un &sap; ABAP SAP Central Services (ASCS)</para></listitem>
+    <listitem><para>Un servidor de aplicaciones principal (PAS)</para></listitem>
+       </itemizedlist>
+  <procedure><title>Despliegue en el entorno de nube de GCP</title>
+    <para>El aprovisionamiento con Ansible requiere un entorno preexistente y un usuario de servicio con los permisos necesarios.</para>
+    <step><para>Prepare su entorno de nube de GCP con lo siguiente:</para>
+      <itemizedlist>
+        <listitem><para>VPC: </para>
+        <itemizedlist>
+         <listitem><para>Subred de VPC</para></listitem>
+          </itemizedlist>
+        </listitem>
+        <listitem><para>Firewall de computación</para></listitem>
+        <listitem><para>Router de computación</para>
+        <itemizedlist><listitem><para>Cloud NAT (SNAT)</para></listitem></itemizedlist>
+        </listitem>
+        <listitem><para>Zona gestionada de DNS (DNS privado)</para></listitem>
+        <listitem><para>Filestore (NFS) o servidor NFS</para></listitem>
+        <listitem><para>Host bastión (VM de GCP CE)</para></listitem>
+   </itemizedlist>
+ <para>Para obtener más detalles sobre los requisitos previos de la infraestructura, consulte los <link xlink:href="https://github.com/SUSE/community.sap_infrastructure/blob/main/roles/sap_vm_provision/PLATFORM_GUIDANCE.md#infrastructure-prerequisites-for-ansible-provisioning-method"> requisitos previos de la infraestructura</link>. </para>
+      </step>
+    <step><para>Cree un nuevo rol o directiva de IAM con el acceso restringido adecuado. Para obtener más detalles, consulte los <link xlink:href="https://github.com/SUSE/community.sap_infrastructure/blob/main/roles/sap_vm_provision/PLATFORM_GUIDANCE.md#recommended-infrastructure-platform-authorizations"> requisitos previos de autorización</link>.</para>
+    <note><para>Se requiere un host bastión al realizar el aprovisionamiento en una nube privada desde el exterior, pero puede omitirse si su nodo de control tiene acceso directo a su cuenta de nube y a su VPC. Esto se logra estableciendo la variable <literal>sap_vm_provision_bastion_execution</literal> en <literal>false</literal>. </para></note>
+    </step>
+    <step><para>Prepare el nodo de control.</para>
+   <substeps>
+    <step>
+   <para>Instale el patrón <literal>sles_sap_automation</literal>, que contiene todos los paquetes recomendados para la automatización.</para>
+   <screen>&prompt.sudo; <command>zypper install --type pattern sles_sap_automation</command></screen>
+    </step>
+   <step>
+  <para>Verifique que el patrón y todos los paquetes estén instalados. </para>
+  <screen>&prompt.sudo; <command>zypper info --type pattern sles_sap_automation</command>
+
+    Refreshing service 'SUSE_Linux_Enterprise_Server_for_SAP_Applications_x86_64'.
+    Retrieving repository 'SLE-Product-SLES_SAP-16.0' metadata .........................................................................[done]
+    Building repository 'SLE-Product-SLES_SAP-16.0' cache ..............................................................................[done]
+    Loading repository data...
+    Reading installed packages...
+
+
+    Information for pattern sles_sap_automation:
+    --------------------------------------------
+    Repository      : SLE-Product-SLES_SAP-16.0
+    Name            : sles_sap_automation
+    Version         : 16.0-160000.2.2
+    Arch            : x86_64
+    Vendor          : SUSE LLC &lt;https://www.suse.com/>
+    Installed       : Yes
+    Visible to User : Yes
+    Summary         : automation deployment
+    Description     :
+        ansible playbooks and roles
+    Contents        :
+        S  | Name                         | Type    | Dependency
+        ---+------------------------------+---------+-----------
+        i  | ansible                      | package | Required
+        i  | ansible-linux-system-roles   | package | Required
+        i  | ansible-sap-infrastructure   | package | Required
+        i  | ansible-sap-install          | package | Required
+        i  | ansible-sap-operations       | package | Required
+        i  | ansible-sap-playbooks        | package | Required
+        i+ | patterns-sap-automation      | package | Required
+        i+ | patterns-sap-base_sap_server | package | Required</screen>
+  </step>
+ <step><para>Instale los requisitos de GCP, consulte los <link xlink:href="https://github.com/SUSE/community.sap_infrastructure/tree/main/roles/sap_vm_provision#amazon-web-services-aws-prerequisites">requisitos previos</link>.</para>
+   <screen>&prompt.sudo; <command> ansible-galaxy collection install google.cloud</command></screen>
+   <screen>&prompt.sudo; <command> zypper install python313-google-auth</command></screen>
+   </step>
+ </substeps>
+  </step>
+<step>
+<para>Los playbooks de Ansible están instalados en <literal>/usr/share/ansible/playbooks</literal>. Para evitar que los cambios se sobrescriban con futuras actualizaciones de paquetes, estos archivos no deben modificarse directamente. Para este procedimiento:</para>
+ <substeps>
+ <step><para>Utilice el directorio de escenarios <literal>/usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_bw4hana_sandbox</literal>. </para></step>
+ <step><para>Por simplicidad, este procedimiento almacena todas las personalizaciones en el directorio <literal>/playbooks</literal>. Concretamente, utilizaremos <literal> /playbooks/B01</literal> como directorio dedicado a nuestro sistema.</para></step>
+ <step><para>Defina las variables mínimas requeridas y deje las predefinidas en su lugar para una configuración simplificada. </para></step>
+</substeps>
+</step>
+<step>
+  <para>Puede cifrar variables para los playbooks de diferentes maneras para garantizar el cumplimiento de los requisitos de seguridad.</para>
+   <substeps>
+   <step><para>Cifre todas las variables en el escenario. </para></step>
+   <step><para>Divida las variables para su reutilización y cifre solo lo que sea necesario. Por ejemplo:</para>
+  <itemizedlist>
+    <listitem><para>Credenciales de la nube e información cifradas en Ansible vault.</para></listitem>
+    <listitem><para>Contraseñas del escenario cifradas en Ansible vault.</para></listitem>
+    <listitem><para>Variables del escenario no sensibles sin utilizar Ansible vault.</para></listitem>
+  </itemizedlist>
+  <para>En este procedimiento, utilizamos una variante simplificada para cifrar archivos completos.</para>
+  </step>
+    </substeps>
+  </step>
+<step><para>Copie los archivos de variables desde el origen. Dado que estamos aprovisionando nuevos servidores en GCP, solo se requieren dos archivos de variables:</para>
+<itemizedlist><listitem><para><literal>ansible_extravars.yml</literal> contiene variables específicas del escenario.</para></listitem>
+  <listitem><para><literal>ansible_extravars_gcp_ce_vm.yml</literal> contiene variables específicas de la plataforma.</para></listitem>
+</itemizedlist>
+<screen>cp /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_bw4hana_sandbox/ansible_extravars.yml /playbooks/B01/
+</screen>
+<screen>cp /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_bw4hana_sandbox/ansible_extravars_gcp_ce_vm.yml /playbooks/B01/</screen>
+</step>
+<step><para>Actualice el archivo de variables <literal>ansible_extravars.yml</literal>.</para>
+<substeps>
+  <step><para>La siguiente variable define el método de aprovisionamiento.</para>
+ <screen>sap_vm_provision_iac_type: "ansible"</screen>
+ </step>
+<step><para>La siguiente variable selecciona la topología deseada del diccionario <literal>sap_vm_provision_gcp_ce_vm_host_specifications_dictionary</literal>.</para>
+<itemizedlist>
+ <listitem><para>Predefinido con las instancias mínimas recomendadas para alojar un sistema &sap;.</para></listitem>
+ <listitem><para>Personalizable, ya que puede editar una entrada existente o definir un plan nuevo.</para></listitem>
+</itemizedlist>
+  <screen>sap_vm_provision_host_specification_plan: "xsmall_256gb"</screen>
+   </step>
+ <step><para>El valor de la variable <literal>sap_software_product</literal> es la clave predefinida en el diccionario <literal> sap_software_install_dictionary</literal>. Este diccionario sigue las mismas reglas que el anterior. Puede editar una entrada existente o crear una nueva.</para>
+<screen>sap_software_product: "sap_bw4hana_2023_sandbox"</screen>
+<screen>sap_install_media_detect_source_directory: "/software"</screen>
+<important><para>La ejecución predeterminada ignora la lista de archivos de medios &sap; en el diccionario <literal>sap_software_install_dictionary</literal> porque el paquete opcional <literal>ansible-sap-launchpad</literal> no está presente. Este paquete está disponible en Package Hub y le permite descargar SAP Media Software si dispone de credenciales de S-User válidas con la autorización de descarga adecuada.</para>
+  <para>Si este paquete no está instalado, el playbook espera que tenga todos los archivos necesarios presentes en la ruta definida en el directorio <literal>sap_install_media_detect_source_directory</literal>. Las variables utilizadas por el rol <literal>sap_launchpad</literal> son <literal>sap_id_user</literal> y <literal>sap_id_user_password</literal>.</para></important>
+  </step>
+  </substeps>
+</step>
+  <step>
+  <para>Las variables de contraseña se simplifican y utilizan la contraseña maestra. Este procedimiento no incluye contraseñas en texto plano, por lo que debe definirlas al actualizar los archivos de variables.</para>
+<screen>sap_hana_install_use_master_password: "y"  # Use a master password for SAP HANA installation (y/n) (String).</screen>
+<screen>sap_hana_install_master_password: ''  # The master password for SAP HANA (String).</screen>
+<screen>sap_swpm_master_password: ''  # Master password for the SAP system (String).</screen>
+<screen>sap_swpm_ddic_000_password: '' # Password for the DDIC user in client 000 (String).</screen>
+<screen>sap_swpm_db_schema_abap_password: ''  # Password for the ABAP schema user (String).</screen>
+<screen>sap_swpm_db_sidadm_password: ''  # Password for the "sid" adm user in the database (String).</screen>
+<screen>sap_swpm_db_system_password: ''  # Password for the SYSTEM user in the SAP HANA database (String).</screen>
+<screen>sap_swpm_db_systemdb_password: ''  # Password for the SYSTEM user in the SAP HANA system database (String).
+</screen>
+</step>
+<step><para>Actualice el archivo de variables <literal> ansible_extravars_gcp_ce_vm.yml</literal>.</para>
+<substeps>
+<step>
+ <para>Las variables para conectar a través de un host bastión.</para>
+ <screen>sap_vm_provision_bastion_user: "ENTER_STRING_VALUE_HERE"  # Bastion user name (String).</screen>
+ <screen>sap_vm_provision_bastion_ssh_port: "ENTER_STRING_VALUE_HERE"  # Bastion user password (String).</screen>
+ <screen>sap_vm_provision_bastion_public_ip: "ENTER_STRING_VALUE_HERE"  # Public IP of the bastion server (String).</screen>
+<screen>sap_vm_provision_ssh_bastion_private_key_file_path: "ENTER_STRING_VALUE_HERE"  # Path to bastion server's SSH private key on the execution node (String).</screen>
+<screen>sap_vm_provision_ssh_host_private_key_file_path: "ENTER_STRING_VALUE_HERE"  # Path to target host's SSH private key on the execution node (String).</screen>
+<screen>sap_vm_provision_ssh_host_public_key_file_path: "ENTER_STRING_VALUE_HERE"  # Path to bastion public host key on execution node (String).</screen>
+</step>
+<step>
+  <para>Las variables para conectar a un entorno en la nube.</para>
+  <screen>sap_vm_provision_gcp_credentials_json: "ENTER_STRING_VALUE_HERE"  # Path to JSON credentials file (String).</screen>
+  <screen>sap_vm_provision_gcp_project: "ENTER_STRING_VALUE_HERE"  # Project name (String).</screen>
+  <screen>sap_vm_provision_gcp_region_zone: "ENTER_STRING_VALUE_HERE"  # Region zone (String).</screen>
+ <screen>sap_vm_provision_gcp_vpc_name: "ENTER_STRING_VALUE_HERE"  # VPC name (String).</screen>
+ <screen>sap_vm_provision_gcp_vpc_subnet_name: "ENTER_STRING_VALUE_HERE"  # VPC Subnet name (String).</screen>
+ <screen>sap_vm_provision_dns_root_domain: "ENTER_STRING_VALUE_HERE"  # Root domain for DNS entries (e.g., example.com) (String).</screen>
+ </step>
+</substeps>
+</step>
+<step>
+  <para>Las variables para seleccionar qué imagen de SO utilizar para las instancias aprovisionadas se definen en el diccionario <literal>sap_vm_provision_gcp_ce_vm_host_os_image_dictionary </literal>, que define el patrón de búsqueda de imágenes. En este procedimiento, se utiliza una imagen BYOS. Las imágenes &sles; 16 se actualizarán en el diccionario cuando las imágenes en la nube estén disponibles.</para>
+  <screen>sap_vm_provision_gcp_ce_vm_host_os_image: "sles-15-6-sap-byos"</screen>
+  <screen>sap_vm_provision_os_online_registration_user: "ENTER_STRING_VALUE_HERE"  # User/Email for SUSEConnect registration (String).</screen>
+  <screen>sap_vm_provision_os_online_registration_passcode:  "ENTER_STRING_VALUE_HERE"  # Registration code for SUSEConnect registration (String).</screen>
+ </step>
+ <step><para>Cifre los archivos con Ansible vault. Los archivos pueden cifrarse mediante una solicitud interactiva o con un archivo de contraseña. Esto es más sencillo en entornos más grandes para su reutilización.</para>
+<para>Cifrado mediante una solicitud interactiva:</para>
+<screen>&prompt.sudo;<command>ansible-vault encrypt ansible_extravars.yml ansible_extravars_gcp_ce_vm.yml</command></screen>
+<para>Cifrado con un archivo de contraseña, lo que requiere los permisos y la protección adecuados para cumplir los requisitos de seguridad:</para>
+<screen>&prompt.sudo;<command>ansible-vault encrypt --vault-password-file password.key ansible_extravars.yml ansible_extravars_gcp_ce_vm.yml</command></screen>
+</step>
+<step><para>Utilice el playbook directamente desde <literal>/usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_bw4hana_sandbox</literal> sin editarlo. Si necesita ajustar el playbook, le recomendamos copiarlo fuera del directorio del paquete. Ejecute el playbook de Ansible con el archivo de clave de Ansible vault.</para>
+
+<screen>&prompt.sudo;<command>ansible-playbook /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_bw4hana_sandbox/ansible_playbook.yml \
+	--extra-vars "@./ansible_extravars.yml" \
+	--extra-vars "@./ansible_extravars_gcp_ce_vm.yml" \
+	--vault-password-file password.key </command></screen>
+</step>
+ </procedure>
+ <para><emphasis role="bold">Resultado</emphasis></para>
+ <para>Ahora dispone de un sistema &sap; BW/4HANA en un entorno aislado, totalmente operativo y no destinado a producción, que se ejecuta en una única máquina virtual en GCP.</para>
+ <para>Su nuevo entorno incluye:</para>
+<itemizedlist>
+ <listitem><para><emphasis role="bold">Una única VM de GCP Compute Engine:</emphasis> Aloja todas las instancias de SAP.</para></listitem>
+ <listitem><para><emphasis role="bold">&hana; Base de datos:</emphasis> La base de datos subyacente para su sistema BW/4HANA.</para></listitem>
+ <listitem><para><emphasis role="bold">&sap; Instancias ASCS y PAS:</emphasis> Los servicios centrales y el servidor de aplicaciones principal están instalados en el mismo host.</para></listitem>
+ </itemizedlist>
+<para><emphasis role="bold">Pasos siguientes</emphasis></para>
+ <para>Ya puede proceder con las tareas posteriores a la instalación, tales como:</para>
+ <itemizedlist>
+ <listitem><para><emphasis role="bold">Validación del sistema:</emphasis> Realice comprobaciones de estado básicas para asegurarse de que el sistema SAP se ejecuta correctamente.</para></listitem>
+ <listitem><para><emphasis role="bold">Desarrollo y creación de prototipos:</emphasis> Empiece a desarrollar y probar nuevos modelos de datos e informes en un entorno seguro y aislado.</para></listitem>
+ <listitem><para><emphasis role="bold">&sap; Configuración</emphasis> Aplique las configuraciones posteriores a la instalación o realice las copias de mandante que sean necesarias.</para></listitem>
+ <listitem><para><emphasis role="bold">Aprendizaje y exploración:</emphasis> Utilice el sistema para explorar las características de SAP BW/4HANA.
+ </para></listitem>
+ </itemizedlist>
+ </topic>

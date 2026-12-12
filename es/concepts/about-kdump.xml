@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="about-kdump"
+ role="concept" xml:lang="es-es"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>¿Qué es &kdump; y cómo funciona?</title>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+&kdump; es un mecanismo de volcado de memoria del núcleo que captura el estado de la memoria del sistema en un archivo vmcore cuando se produce un bloqueo del sistema. Un archivo vmcore es una instantánea de la memoria del sistema (RAM) de su ordenador tomada en el momento exacto en que el núcleo de Linux se bloqueó.
+      </para>
+    </abstract>
+  </info>
+  <section  xml:id="important-kdump">
+   <title>¿Por qué es &kdump; crítico para la depuración de bloqueos del sistema?</title>
+    <para>La importancia principal de &kdump; reside en su capacidad para capturar una instantánea de la memoria de un sistema en el momento exacto de un fallo crítico.</para>
+     <para> Cuando el núcleo de Linux experimenta un error fatal, syslog o journald suelen fallar junto con él, a menudo sin dejar registro de lo que salió mal. &kdump; evita esta limitación utilizando &kexec; para arrancar un núcleo de captura secundario en una porción reservada de la RAM. El sistema bloqueado e inestable se sustituye por un núcleo de captura estable recién iniciado.</para>
+ <para> Sin esta herramienta, los administradores a menudo se quedan sin nada más que una pantalla en blanco o una consola congelada, lo que hace casi imposible diagnosticar la causa raíz de los bloqueos del sistema intermitentes o silenciosos.</para>
+ </section>
+ <section  xml:id="dual-kernel-kdump">
+  <title>Entender el modelo de doble núcleo</title>
+  <para>Kdump utiliza un segundo núcleo aislado, denominado núcleo de captura o de volcado, para gestionar un bloqueo del sistema de forma segura. Cuando el núcleo principal del sistema falla, no puede confiar en que escriba sus propios registros de bloqueo en el disco&mdash; porque la memoria del núcleo podría estar dañada y el propio núcleo ya no es fiable. El enfoque de doble núcleo resuelve esto saltando a un entorno completamente diferente.</para>
+ <para>El modelo se basa en dos núcleos distintos que residen en la memoria simultáneamente:</para>
+ <itemizedlist>
+  <listitem><para><emphasis role="bold">El núcleo de producción (principal)</emphasis> es el núcleo que utiliza a diario. Ejecuta sus aplicaciones y servicios.</para></listitem>
+  <listitem><para><emphasis role="bold">El núcleo de captura (de volcado)</emphasis> es una segunda copia del núcleo cargada en una pequeña área reservada de la RAM. Solo se inicia cuando se produce un pánico en el kernel principal. Junto al núcleo de captura, se carga en la RAM reservada una imagen de <filename>initramfs</filename> diseñada para este fin. La herramienta Kdump la crea e incluye todos los controladores, ajustes y programas necesarios para almacenar el archivo vmcore.
+    </para></listitem>
+</itemizedlist>
+  </section>
+  <section  xml:id="kexec-kdump">
+    <title>¿Qué es &kexec; y cómo arranca el núcleo de volcado? </title>
+     <para>&kexec; es una llamada al sistema que funciona como un cargador de inicio definido por software, lo que permite que un núcleo en ejecución omita la etapa de BIOS/UEFI del hardware y transfiera directamente el control a un nuevo núcleo. Al cargar la imagen y los parámetros del núcleo de Linux secundario en la memoria mientras el sistema aún está activo, &kexec; realiza un arranque en caliente que preserva el estado de la RAM y reduce significativamente el tiempo de inactividad. Este mecanismo es la columna vertebral del modelo de doble núcleo de &kdump;, ya que proporciona una forma fiable de pasar de un entorno de producción que se bloquea a un entorno de recuperación limpio para la captura de datos.</para>
+  <para>El componente más importante de &kexec; es el comando <command>kexec</command>. Puede cargar un núcleo de Linux con &kexec; de dos maneras:</para>
+<itemizedlist>
+<listitem><para>Cargar el núcleo de Linux en el espacio de direcciones de un núcleo de Linux de producción para un reinicio normal:</para>
+<screen>&prompt.sudo; kexec -l <replaceable>KERNEL_IMAGE</replaceable> </screen>
+<para>Posteriormente, puede arrancar con este núcleo de Linux mediante el comando <command>kexec -e</command>. En lugar de utilizar &kexec;, puede utilizar directamente un programa llamado <filename>kexec-bootloader</filename>. Busca el núcleo de Linux predeterminado, initrd y las opciones de la línea de comandos en la configuración del cargador de inicio y pasa todo a &kexec; para cargar el núcleo de Linux predeterminado correctamente.
+</para>
+</listitem>
+<listitem><para>Cargar el núcleo de Linux en un área reservada de la memoria:</para>
+  <screen>&prompt.sudo; kexec -p <replaceable>KERNEL_IMAGE</replaceable> </screen>
+  <para>Este núcleo de Linux se inicia automáticamente cuando el sistema se bloquea. Esto es lo que utiliza &kdump; para cargar el núcleo de Linux de captura. </para>
+  </listitem>
+</itemizedlist>
+</section>
+  <section  xml:id="vmcore-file-kdump">
+    <title>¿Qué datos se capturan en un archivo vmcore de Linux?</title>
+     <para>
+Un archivo vmcore es una instantánea de la memoria física (RAM) de su sistema tomada en el momento exacto en que el kernel de Linux se bloqueó. Cuando kdump está configurado en un sistema, el servicio kdump carga el núcleo de captura y <filename>initramfs</filename> al arrancar el sistema, utilizando el programa <literal>kexec</literal>, en un área de RAM previamente reservada&mdash; el área del núcleo de captura. Si en algún momento el sistema se bloquea, se inicia el núcleo de Linux de captura. Su memoria está restringida al área previamente reservada para el núcleo de captura, por lo que no se sobrescribe ninguna parte de la memoria utilizada por el núcleo de producción bloqueado. La función del núcleo de Linux de captura y <filename>initramfs</filename> es guardar el contenido de la memoria del núcleo de Linux de producción en un archivo vmcore.
+       </para>
+     <para>El archivo vmcore es una instantánea de la RAM e incluye:</para>
+ <itemizedlist>
+<listitem><para><emphasis role="bold">Estado del núcleo de Linux:</emphasis> Todas las estructuras de datos activas del núcleo de Linux, las variables globales y la pila de llamadas, que muestran lo que la CPU estaba ejecutando en el momento del bloqueo.</para></listitem>
+<listitem><para><emphasis role="bold">Información sobre los procesos:</emphasis> Una lista de todos los procesos que se estaban ejecutando, incluidas sus pilas y registros individuales.</para></listitem>
+<listitem><para><emphasis role="bold">Páginas de memoria:</emphasis> Dependiendo de la configuración, puede contener los datos reales almacenados en la RAM por las aplicaciones.</para></listitem>
+<listitem><para><emphasis role="bold">VMCOREINFO:</emphasis> sección especial que indica a las herramientas de análisis cómo estaba dispuesta la memoria del núcleo de Linux para que puedan interpretar los datos sin procesar.</para></listitem>
+ </itemizedlist>
+   </section>
+</topic>

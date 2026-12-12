@@ -1,0 +1,475 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="virt-v2v-vmware-migration"
+  role="reference" xml:lang="de-de"
+  xmlns="http://docbook.org/ns/docbook" version="5.2"
+  xmlns:its="http://www.w3.org/2005/11/its"
+  xmlns:xi="http://www.w3.org/2001/XInclude"
+  xmlns:xlink="http://www.w3.org/1999/xlink"
+  xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Konvertieren von virtuellen VMware-Maschinen zu KVM mit <command>virt-v2v</command></title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        <command>virt-v2v</command> konvertiert virtuelle Maschinen von &vmware; und anderen Hypervisoren für die Ausführung auf &kvm;. Dieser Leitfaden behandelt die Voraussetzungen, die Vorbereitung und den Konvertierungsprozess mit Schwerpunkt auf der Konvertierung von Windows-Server-2022-Gastsystemen.
+      </para>
+    </abstract>
+  </info>
+
+  <section xml:id="sec-virt-v2v-overview">
+    <title>Übersicht</title>
+    <para>
+      <command>virt-v2v</command> ist ein Kommandozeilenwerkzeug zum Konvertieren von virtuellen Maschinen von Drittanbietern in ein Format, das auf &qemu;/&kvm; ausgeführt werden kann. Es ist Teil des <command>virt-v2v</command>-Pakets und verwendet im Hintergrund libguestfs.
+    </para>
+    <para>
+      &svirtualization; verwendet <command>virt-v2v</command> über das Forklift-Migrationstool, um virtuelle VMware-Maschinen zu konvertieren. Dasselbe Tool kann direkt über die Befehlszeile für einzelne Konvertierungen verwendet werden.
+    </para>
+    <note>
+      <title>Unterstützte Quellformate</title>
+      <para>
+        <command>virt-v2v</command> unterstützt die Konvertierung von VMware (VMX/VMDK), Xen, libvirt und physischen Maschinen. Dieser Abschnitt behandelt die Konvertierung von VMware zu &kvm;.
+      </para>
+    </note>
+  </section>
+
+  <section xml:id="sec-virt-v2v-prerequisites">
+    <title>Voraussetzungen</title>
+    <para>
+      Stellen Sie vor der Konvertierung einer virtuellen Maschine sicher, dass die folgenden Anforderungen auf dem &kvm;-Host erfüllt sind:
+    </para>
+    <itemizedlist mark="bullet" spacing="normal">
+      <listitem>
+        <para>
+          <literal>virt-v2v</literal>-Paket installiert:
+        </para>
+        <screen>&prompt.sudo;<command>zypper install virt-v2v</command></screen>
+      </listitem>
+      <listitem>
+        <para>
+          <literal>guestfs-winsupport</literal>-Paket installiert (erforderlich für Windows-Gastsysteme):
+        </para>
+        <screen>&prompt.sudo;<command>zypper install guestfs-winsupport</command></screen>
+      </listitem>
+      <listitem>
+        <para>
+          &vmdp;-ISO-Image. Laden Sie das neueste &vmdpa;-ISO-Image von der &scc; oder dem SUSE-Downloadportal herunter.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Quell-VMware-VM-Dateien (VMX und VMDK), die auf dem &kvm;-Host entweder lokal oder über NFS zugänglich sind.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Ausreichend Speicherplatz auf dem Ziel-Host zum Speichern der konvertierten VM-Disk-Images.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+
+  <section xml:id="sec-virt-v2v-preparation">
+    <title>Vorbereiten der VMDP-Treiber</title>
+    <para>
+      Für Windows-Gastsysteme erfordert <command>virt-v2v</command>, dass Virtio-Treiber und Windows-Tools auf dem Host verfügbar sind. Das &vmdpa;-ISO-Image enthält ein Hilfsskript, das die korrekte Verzeichnisstruktur einrichtet.
+    </para>
+
+    <section xml:id="pro-virt-v2v-prepare-vmdp">
+      <title>Einrichten von VMDP-Treibern</title>
+      <para>
+        Hängen Sie das &vmdpa;-ISO-Image ein und führen Sie das <command>virt-v2v-vmdp.sh</command>-Skript aus dem <filename>v2v_scripts</filename>-Verzeichnis aus:
+      </para>
+      <procedure>
+       <step>
+        <para>
+         Hängen Sie das &vmdpa;-ISO-Image ein:
+        </para>
+        <screen>&prompt.sudo;<command>mount -o loop /path/to/vmdp-<replaceable>VERSION</replaceable>.iso /mnt</command></screen>
+       </step>
+       <step>
+        <para>
+         Führen Sie das Setup-Skript aus:
+        </para>
+        <screen>&prompt.sudo;<command>/mnt/v2v_scripts/virt-v2v-vmdp.sh /mnt/vmdp-<replaceable>VERSION</replaceable></command></screen>
+       </step>
+       <step>
+        <para>
+         Hängen Sie das ISO-Image aus:
+        </para>
+        <screen>&prompt.sudo;<command>umount /mnt</command></screen>
+       </step>
+      </procedure>
+      <para>
+        Das Skript führt die folgenden Aktionen aus:
+      </para>
+      <itemizedlist mark="bullet" spacing="normal">
+        <listitem>
+          <para>
+            Installiert Virtio-Treiber unter <filename>/usr/share/virtio-win/</filename> in der von <command>virt-v2v</command> erwarteten Verzeichnisstruktur.
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            Platziert <filename>pvxsvc.exe</filename> und andere erforderliche Windows-Tools in <filename>/usr/share/virt-tools/</filename>.
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            Erstellt Platzhalterdateien für das QEMU Guest Agent MSI und den Balloon Server, um nichtkritische Warnungen zu unterdrücken.
+          </para>
+        </listitem>
+      </itemizedlist>
+      <important>
+        <title>Kopieren Sie Treiberdateien nicht manuell</title>
+        <para>
+          Extrahieren und kopieren Sie VMDP-Dateien nicht manuell nach <filename>/usr/share/virt-tools/</filename> oder <filename>/usr/share/virtio-win/</filename>. Die von <command>virt-v2v</command> auf &productnameshort; &productnumber; erwartete Verzeichnisstruktur unterscheidet sich von früheren Versionen. Verwenden Sie immer das <command>virt-v2v-vmdp.sh</command>-Skript, um das korrekte Layout sicherzustellen.
+        </para>
+      </important>
+    </section>
+  </section>
+
+  <section xml:id="sec-virt-v2v-conversion">
+    <title>Konvertieren einer VMware-VM</title>
+    <para>
+      Verwenden Sie den Befehl <command>virt-v2v</command>, um die VMware-VM zu konvertieren. Das folgende Beispiel konvertiert eine Windows-Server-2022-VM:
+    </para>
+    <screen>&prompt.sudo;<command>virt-v2v -i vmx /path/to/windows2022.vmx \
+  -o local -of qcow2 -os /path/to/output/dir \
+  --network vmware-network-name:target-bridge-name</command></screen>
+    <para>
+      Wichtige Befehlsoptionen:
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term><option>-i vmx</option></term>
+        <listitem>
+          <para>
+            Eingabemodus: VMware-VMX-Konfigurationsdatei lesen.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><option>-o local</option></term>
+        <listitem>
+          <para>
+            Ausgabemodus: Festplatten-Image und XML-Konfiguration in das lokale Dateisystem schreiben. Verwenden Sie <option>-o libvirt</option>, um die VM direkt in libvirt zu definieren (erfordert vorkonfigurierte Speicherpools).
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><option>-of qcow2</option></term>
+        <listitem>
+          <para>
+            Ausgabe-Datenträgerformat. <literal>qcow2</literal> wird aus Gründen der Speichereffizienz empfohlen.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><option>-os</option> <replaceable>output-storage</replaceable></term>
+        <listitem>
+          <para>
+            Ausgabespeicherpfad. Für <option>-o local</option> ist dies ein Verzeichnispfad. Für <option>-o libvirt</option> ist dies ein Name für einen libvirt-Speicherpool.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><option>--network</option> <replaceable>source:target</replaceable></term>
+        <listitem>
+          <para>
+            Ordnen Sie einen VMware-Netzwerknamen einer Ziel-Bridge oder einem libvirt-Netzwerknamen zu. Falls weggelassen, erfordert die Netzwerkgerätezuordnung möglicherweise eine manuelle Anpassung im generierten XML.
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+
+    <section xml:id="sec-virt-v2v-conversion-libvirt">
+      <title>Verwendung des libvirt-Ausgabemodus</title>
+      <para>
+        Um die konvertierte VM direkt in libvirt zu definieren, verwenden Sie <option>-o libvirt</option>:
+      </para>
+      <screen>&prompt.sudo;<command>virt-v2v -i vmx /path/to/windows2022.vmx \
+  -o libvirt -of qcow2 -os default \
+  --network vm-network:default</command></screen>
+      <para>
+        Der Parameter <option>-os</option> gibt einen Namen für einen libvirt-Speicherpool an. Stellen Sie sicher, dass der Pool existiert und über ausreichend freien Speicherplatz verfügt, bevor Sie die Konvertierung ausführen.
+      </para>
+    </section>
+  </section>
+
+  <section xml:id="sec-virt-v2v-post-conversion">
+    <title>Schritte nach der Konvertierung</title>
+    <para>
+      Führen Sie nach einer erfolgreichen Konvertierung diese Schritte aus, um die Migration abzuschließen:
+    </para>
+    <orderedlist numeration="arabic" spacing="normal">
+      <listitem>
+        <para>
+          Starten Sie die konvertierte VM. Beim ersten Booten installiert die VM Virtio-Treiber. Die VM wird während dieses Vorgangs möglicherweise ein- oder zweimal neu gestartet.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Nachdem sich die VM stabilisiert hat, schalten Sie sie aus und ändern Sie den Videoadapter für eine optimale Grafikleistung auf virtio (viogpudo). Dies kann über <command>virsh edit</command> oder die &vmm;-GUI erfolgen.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Starten Sie die VM erneut. Sie wird die Treiberinstallation abschließen und normal booten.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Überprüfen Sie im Windows-Geräte-Manager, ob die Virtio-Treiber für Festplatte, Netzwerk und Grafik aktiv sind.
+        </para>
+      </listitem>
+    </orderedlist>
+    <note>
+      <title>UEFI-Startanforderung</title>
+      <para>
+        Windows Server 2022 und andere moderne Windows-Gastsysteme benötigen auf dem Zielsystem möglicherweise eine UEFI-Boot-Firmware. <command>virt-v2v</command> erkennt dies automatisch und legt den entsprechenden Firmwaretyp fest. Wenn die VM nicht startet, überprüfen Sie die Firmware-Einstellung in der VM-Konfiguration.
+      </para>
+    </note>
+  </section>
+
+  <section xml:id="sec-virt-v2v-warnings">
+    <title>Erwartete Warnungen während der Konvertierung</title>
+    <para>
+      Die folgenden Warnungen sind informativ und können bedenkenlos ignoriert werden:
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term>QEMU-Guest-Agent-MSI nicht gefunden</term>
+        <listitem>
+          <para>
+            <literal>virt-v2v: warning: QEMU Guest Agent MSI not found on tools ISO/directory.</literal>
+          </para>
+          <para>
+            &vmdpa; stellt kein eigenständiges QEMU-Guest-Agent-MSI-Paket bereit. Der Gast-Agent ist im VMDP <filename>setup.exe</filename> enthalten und wird während des ersten Starts der konvertierten VM automatisch installiert.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Balloon-Server nicht gefunden</term>
+        <listitem>
+          <para>
+            <literal>virt-v2v: warning: Balloon Server (blnsvr.exe) not found on tools ISO/directory.</literal>
+          </para>
+          <para>
+            &vmdpa; verwendet <filename>pvxsvc.exe</filename> anstelle von <filename>blnsvr.exe</filename>, um Balloon-Funktionalität bereitzustellen. Der Dienst wird während des ersten Starts der konvertierten VM installiert.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Zufallsstartwert konnte nicht festgelegt werden</term>
+        <listitem>
+          <para>
+            <literal>virt-v2v: warning: random seed could not be set for this type of guest</literal>
+          </para>
+          <para>
+            Diese Warnung weist darauf hin, dass <command>virt-v2v</command> keinen Zufallsstartwert für den Gast festlegen konnte. Dies beeinträchtigt das Konvertierungsergebnis nicht.
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+
+  <section xml:id="sec-virt-v2v-troubleshooting">
+    <title>Fehlerbehebung</title>
+
+    <section xml:id="sec-virt-v2v-trouble-hivex">
+      <title><literal>Hivex.Error</literal> während der Überprüfung</title>
+      <para>
+        Wenn <command>virt-v2v</command> mit folgendem Fehler fehlschlägt:
+      </para>
+      <screen>virt-v2v: error: libguestfs error: inspect_os: internal error:
+inspect_os: unhandled exception thrown: Hivex.Error</screen>
+      <para>
+        Dieser Fehler tritt auf, wenn libguestfs die Hive-Dateien der Windows-Registrierung nicht analysieren kann. Mögliche Gründe und Lösungen:
+      </para>
+      <itemizedlist mark="bullet" spacing="normal">
+        <listitem>
+          <para>
+            Vergewissern Sie sich, dass Sie die neueste Version von <literal>virt-v2v</literal> und <literal>guestfs-winsupport</literal> ausführen.
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            Legen Sie die Umgebungsvariable <envar>LIBGUESTFS_BACKEND=direct</envar> fest, bevor Sie die Konvertierung ausführen:
+          </para>
+          <screen>&prompt.user;<command>export LIBGUESTFS_BACKEND=direct</command></screen>
+        </listitem>
+        <listitem>
+          <para>
+            Stellen Sie sicher, dass die Quell-VMDK-Festplatte nicht beschädigt ist, indem Sie vor der Konvertierung eine Datenträgerüberprüfung auf der VMware-VM durchführen.
+          </para>
+        </listitem>
+      </itemizedlist>
+    </section>
+
+    <section xml:id="sec-virt-v2v-trouble-drivers-missing">
+      <title>Virtio-Treiber nicht gefunden</title>
+      <para>
+        Wenn Sie die Warnung sehen:
+      </para>
+      <screen>virt-v2v: warning: there are no virtio drivers available for this
+version of Windows (10.0 x86_64 Server win2k22).  virt-v2v looks
+for drivers in /usr/share/virtio-win</screen>
+      <para>
+        Dies bedeutet, dass <command>virt-v2v</command> die Virtio-Treiber für die erkannte Windows-Version nicht finden konnte. Der Gast wird mit langsameren emulierten Geräten anstelle von Virtio konfiguriert.
+      </para>
+      <para>
+        Lösung: Führen Sie das <command>virt-v2v-vmdp.sh</command>-Skript vom &vmdpa;-ISO-Image aus. Das Skript installiert die Treiber im korrekten Verzeichnislayout. Unter SLES 16 ist der erwartete Treiberpfad für Windows Server 2022 <filename>/usr/share/virtio-win/drivers/amd64/2k22/</filename>.
+      </para>
+      <important>
+        <title>Erstellen Sie als Workaround keine symbolischen Links manuell</title>
+        <para>
+          Obwohl das Erstellen eines symbolischen Links von <filename>2k22</filename> zu einem anderen Treiberverzeichnis (z. B. <filename>win11</filename>) die Warnung unterdrücken kann, handelt es sich nicht um eine unterstützte Konfiguration. Verwenden Sie immer das <command>virt-v2v-vmdp.sh</command>-Skript mit einem aktuellen &vmdpa;-ISO-Image.
+        </para>
+      </important>
+    </section>
+
+    <section xml:id="sec-virt-v2v-trouble-boot-fail">
+      <title>VM startet nach der Konvertierung nicht (Windows Server 2019/2022/2025)</title>
+      <para>
+        Nach der Konvertierung von Windows Server 2019, 2022 oder 2025 startet die VM möglicherweise nicht und zeigt einen <quote>Inaccessible Boot Device</quote>-Fehler oder einen Bluescreen aufgrund eines Seitenfehlers an.
+      </para>
+      <para>
+        Dieses Problem wird durch den Installationspfad des Virtio-Blocktreibers verursacht. Bei diesen Windows-Versionen installiert das VMDP-Setup den aktualisierten Virtio-Blocktreiber unter Verwendung von DIRID 13 im Treiberspeicherverzeichnis (<filename>\windows\system32\driverstore\filerepository</filename>), während der Treiber aus <filename>\windows\system32\drivers</filename> (DIRID 12) entfernt wird. Windows findet den Blocktreiber beim nächsten Start nicht.
+      </para>
+      <para>
+        Lösung: Stellen Sie sicher, dass Sie eine aktuelle &vmdpa;-ISO-Version (2,5 oder höher) verwenden, die den Fix enthält. Das aktualisierte VMDP-<filename>setup.exe</filename> kopiert den Treiber an beide Speicherorte, wodurch die VM korrekt starten kann.
+      </para>
+      <para>
+        Wenn die VM mit einer älteren VMDP-Version nicht startet, können Sie den Virtio-Blocktreiber manuell aus dem Treiberspeicher nach <filename>\windows\system32\drivers</filename> kopieren, um die Startfähigkeit wiederherzustellen.
+      </para>
+    </section>
+
+    <section xml:id="sec-virt-v2v-trouble-network">
+      <title>Probleme bei der Netzwerkzuordnung</title>
+      <para>
+        Wenn die <option>--network</option>-Zuordnung fehlschlägt, verfügt die konvertierte VM möglicherweise nicht über eine korrekt konfigurierte Netzwerkschnittstelle. Lösung:
+      </para>
+      <itemizedlist mark="bullet" spacing="normal">
+        <listitem>
+          <para>
+            Überprüfen Sie, ob der Quellnetzwerkname mit dem in der VMware-VMX-Datei definierten Netzwerknamen übereinstimmt.
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            Stellen Sie sicher, dass die Ziel-Bridge oder das libvirt-Netzwerk vor der Konvertierung auf dem Host vorhanden ist.
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            Wenn Sie <option>-o libvirt</option> verwenden, erstellen Sie ein libvirt-Netzwerk mit einem übereinstimmenden Namen unter Verwendung von <command>virsh net-create</command>.
+          </para>
+        </listitem>
+      </itemizedlist>
+    </section>
+
+    <section xml:id="sec-virt-v2v-trouble-debug">
+      <title>Debuggen von <command>virt-v2v</command></title>
+      <para>
+        Um ausführliche Ausgaben für das Debugging zu aktivieren, führen Sie <command>virt-v2v</command> mit der Option <option>-v</option> aus:
+      </para>
+      <screen>&prompt.sudo;<command>virt-v2v -v -i vmx /path/to/vm.vmx -o local -of qcow2 -os /output/dir</command></screen>
+      <para>
+        Für zusätzliches libguestfs-Debugging legen Sie Folgendes fest:
+      </para>
+      <screen>&prompt.user;<command>export LIBGUESTFS_DEBUG=1</command></screen>
+      <screen>&prompt.user;<command>export LIBGUESTFS_TRACE=1</command></screen>
+    </section>
+  </section>
+
+  <section xml:id="sec-vmdp-iso-contents">
+    <title>VMDP-ISO-Inhalte und andere Verwendungszwecke</title>
+
+    <section xml:id="sec-vmdp-iso-install-drivers">
+      <title>Installieren von Treibern bei der VM-Erstellung</title>
+      <para>
+        Die VMDP-ISO kann als virtuelle CD in einer KVM-VM geladen werden, um während der Windows-Installation VirtIO-Block- oder SCSI-Treiber bereitzustellen. Wählen Sie auf dem Bildschirm <guimenu>Wo möchten Sie Windows installieren?</guimenu> die Option <guimenu>Treiber laden</guimenu> und folgen Sie den Anweisungen, um den entsprechenden Treiber auszuwählen.
+      </para>
+    </section>
+
+    <section xml:id="sec-vmdp-iso-full-content">
+      <title>Vollständiger VMDP-Inhalt für Xen und KVM</title>
+      <para>
+        Die ISO enthält außerdem das vollständige VMDP-<filename>setup.exe</filename> sowie entpackte Inhalte für eine flexible Installation. Diese können für Windows-VMs verwendet werden, die sowohl auf Xen als auch auf KVM gehostet werden.
+      </para>
+    </section>
+  </section>
+
+  <section xml:id="sec-virt-v2v-example-w2k22">
+    <title>Vollständiges Beispiel: Windows Server 2022</title>
+    <para>
+      Das folgende Beispiel demonstriert eine vollständige Konvertierung einer Windows-Server-2022-VM von VMware zu &kvm;:
+    </para>
+    <procedure>
+     <step>
+      <para>
+       Hängen Sie die &vmdpa;-ISO-Datei ein:
+      </para>
+      <screen>&prompt.sudo;<command>mount -o loop /data/isos/vmdp/vmdp-VERSION.iso /mnt</command></screen>
+     </step>
+     <step>
+      <para>
+       Führen Sie das Setup-Skript aus:
+      </para>
+      <screen>&prompt.sudo;<command>/mnt/v2v_scripts/virt-v2v-vmdp.sh /mnt/vmdp-VERSION</command></screen>
+     </step>
+     <step>
+      <para>
+       Hängen Sie das ISO-Image aus:
+      </para>
+      <screen>&prompt.sudo;<command>umount /mnt</command></screen>
+     </step>
+     <step>
+      <para>
+       Umgehen Sie das <literal>Hivex.Error</literal>-Problem durch die Verwendung des direkten Backends:
+      </para>
+      <screen>&prompt.user;<command>export LIBGUESTFS_BACKEND=direct</command></screen>
+     </step>
+     <step>
+      <para>
+       Konvertieren Sie die VM und definieren Sie sie direkt in libvirt:
+      </para>
+      <screen>&prompt.sudo;<command>virt-v2v -i vmx /srv/vmware/windows2022/windows2022.vmx \
+  -o libvirt -of qcow2 -os default \
+  --network "VM Network":default</command></screen>
+     </step>
+    </procedure>
+    <para>
+      Nach Abschluss der Konvertierung:
+    </para>
+    <orderedlist numeration="arabic" spacing="normal">
+      <listitem>
+        <para>
+          Starten Sie die VM: <command>virsh start windows2022</command>
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Lassen Sie die VM neu starten (Installation der Virtio-Treiber)
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Sobald sie stabil läuft, schalten Sie sie aus und stellen Sie den Videoadapter auf Virtio um
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Starten Sie neu und überprüfen Sie, ob alle Virtio-Treiber aktiv sind
+        </para>
+      </listitem>
+    </orderedlist>
+  </section>
+</topic>

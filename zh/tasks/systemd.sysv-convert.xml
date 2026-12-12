@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="systemd-convert-sysv" xml:lang="zh-cn"
+ role="task"
+ xmlns="http://docbook.org/ns/docbook" version="5.1"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink">
+  <info>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <title>将 SysV init 转换为 &systemd; </title>
+</info>
+<para>
+SysV init 是较旧的 Linux 发行套件所使用的传统初始化系统。它通常被称为 init。将传统的 SysV init 脚本转换为 &systemd; 服务单元涉及用声明式配置文件替换过程式 shell 脚本。在 SysV 模型中，服务通过 <filename>/etc/init.d/</filename> 中的脚本进行管理，并使用 case 语句来处理启动、停止和重启操作。在 &systemd; 中，使用位于 <filename>/etc/systemd/system/</filename> 的单元文件，通过键值对来定义服务的行为。
+</para>
+<procedure>
+<step><para>在 <filename>/etc/init.d/</filename> 中打开您现有的脚本并查找 LSB（Linux Standard Base）标头。此块包含您为新单元文件所需的配置。</para></step>
+ <step><para>在 <filename>/etc/systemd/system/</filename> 创建一个新的 <literal>.service</literal> 文件，并使用收集到的元数据。
+ </para></step>
+<step><para>加载并测试新服务。在最终确定之前，告知 &systemd; 扫描新文件，然后尝试启动它。
+</para></step>
+<step><para>使用您收集的元数据创建 <literal>.service</literal> 单元文件。</para></step>
+  <step><para>启用新服务，使其在系统启动时运行：</para>
+  <screen>&prompt.sudo; <command>systemctl enable <replaceable>NEW_SERVICE</replaceable></command> </screen>
+ <para>您现在可以安全地删除或移动 <filename>/etc/init.d/</filename> 中的旧脚本，以避免混淆。</para>
+</step>
+</procedure>
+<para>在以下示例中，使用了 <literal>boot.local</literal> 和 <literal>after.local</literal>。</para>
+  <example>
+  <title>将 <literal>boot.local</literal> 和 <literal>after.local</literal> 转换为 &systemd;</title>
+  <para>像 <filename>/etc/init.d/boot.local</filename> 和 <filename>/etc/init.d/after.local</filename> 这样的 SysV init 脚本文件曾用于在引导过程结束时运行自定义命令或脚本。</para>
+   <para>在 &systemd; 环境中，若要运行您自己的启动脚本，我们建议创建一个自定义 &systemd; 服务单元文件。<literal>boot.local</literal> 脚本通常在引导过程的早期运行，而 <literal>after.local</literal> 则在大多数系统服务启动后运行。
+</para>
+  <procedure>
+  <step>
+ <para><emphasis role="bold">创建脚本：</emphasis>创建包含命令的脚本文件并使其可执行。例如：</para>
+<itemizedlist>
+<listitem><para>对于 <literal>boot.local</literal> 操作，创建 <filename>/usr/local/bin/my.early-boot.sh</filename> </para></listitem>
+<listitem><para>对于 <literal>after.local</literal> 操作，创建 <filename>/usr/local/bin/my.late-boot.sh</filename> </para></listitem>
+</itemizedlist>
+</step>
+<step>
+  <para><emphasis role="bold">创建 &systemd; 单元文件：</emphasis>在 <filename>/etc/systemd/system/</filename> 目录中创建 <literal>.service</literal> 单元文件。例如：</para>
+ <itemizedlist>
+ <listitem><para>对于 <literal>boot.local</literal>，此服务应在基本系统初始化之前运行。创建服务文件 <filename>/etc/systemd/system/my-early-boot.service</filename>：</para>
+<screen>[Unit]
+  Description=My early startup script
+  DefaultDependencies=no
+  After=basic.target
+  Before=basic.target sysinit.target shutdown.target
+
+  [Service]
+  Type=oneshot
+  ExecStart=/usr/local/bin/my-early-boot.sh
+  RemainAfterExit=yes
+
+  [Install]
+  WantedBy=basic.target
+</screen>
+<itemizedlist>
+ <listitem><para> <literal>Type=oneshot</literal> 适用于运行一次后退出的脚本。</para></listitem>
+ <listitem><para> <literal>DefaultDependencies=no</literal> 和 <literal> After/Before</literal> 可确保该服务的运行时间与 <literal>boot.local</literal> 相当。
+ </para></listitem>
+</itemizedlist>
+</listitem>
+ <listitem><para>对于 <literal>after.local</literal>，此服务应稍后运行，通常在多用户环境就绪时运行。如果它依赖于网络连接，请添加 <literal>After=network-online.target</literal>。创建 <filename>/etc/systemd/system/my-late-boot.service:</filename>：</para>
+<screen>[Unit]
+  Description=My late startup script
+  # Add After=network-online.target if your script needs network access
+  After=multi-user.target
+
+  [Service]
+  Type=oneshot
+  ExecStart=/usr/local/bin/my-late-boot.sh
+  RemainAfterExit=yes
+
+  [Install]
+  WantedBy=multi-user.target
+  </screen>
+</listitem>
+</itemizedlist>
+ </step>
+ <step>
+  <para><emphasis role="bold">重新加载 &systemd; 管理器：</emphasis>创建文件后，重新加载 &systemd; 管理器配置并启用您的新服务以在启动时运行：
+ </para>
+ <screen>&prompt.sudo; systemctl daemon-reload</screen>
+ <screen>&prompt.sudo; systemctl enable my-early-boot.service</screen>
+ <screen>&prompt.sudo; systemctl enable my-late-boot.service</screen>
+  </step>
+  <step>
+    <para><emphasis role="bold">启用服务：</emphasis>启用您的新服务以在启动时运行：
+   </para>
+   <screen>&prompt.sudo; systemctl enable my-early-boot.service</screen>
+   <screen>&prompt.sudo; systemctl enable my-late-boot.service</screen>
+    </step>
+ <step>
+  <para><emphasis role="bold">验证：</emphasis>要验证您的新服务是否按预期工作：</para>
+ <screen>&prompt.sudo; systemctl status my-early-boot.service</screen>
+ <screen>&prompt.sudo; systemctl status my-late-boot.service</screen>
+ <para>预期两者均显示 <literal>Active: inactive (dead)</literal>，且退出代码表示成功，因为它们是 <literal>Type=oneshot</literal> 类型，只执行一次。
+</para>
+ </step>
+</procedure>
+</example>
+<para>&systemd; 现在是 <phrase os="sles"> &productname; 16</phrase> <phrase os="sle4sap"></phrase> 的默认且唯一的初始化系统。</para>
+</topic>

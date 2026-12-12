@@ -1,0 +1,581 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-dhcp-kea"
+ role="task" xml:lang="de-de"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Konfigurieren eines DHCP-Servers mit &kea;</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Dieser Abschnitt erläutert, wie DHCP-Dienste mit &kea; konfiguriert werden, um Netzwerkkonfiguration und PXE-Startinformationen für &productname; &productnumber;-Installationen bereitzustellen. &kea; ist ein moderner DHCP-Server, der sowohl IPv4 als auch IPv6 mit Client-Klassenabgleich für PXE- und HTTP-Startszenarien unterstützt.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-dhcp-kea-intro">
+    <title>Die Rolle von &kea;-DHCP in PXE-Startumgebungen</title>
+    <para>
+      &kea; ist der moderne DHCP-Server, der von ISC als Nachfolger des alten ISC-DHCP-Servers entwickelt wurde. Er unterstützt sowohl DHCPv4 als auch DHCPv6 mit Client-Klassifizierungsfunktionen, die eine ordnungsgemäße Bereitstellung von Startdateien basierend auf Client-Architektur und Startmethode ermöglichen. &kea; verwendet JSON-basierte Konfigurationsdateien und unterstützt erweiterte Funktionen wie die Identifizierung von Herstellerklassen für HTTP-Starts.
+    </para>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-kea-reqs">
+    <title>Anforderungen für die Konfiguration von &kea;-DHCP-Diensten</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          Installierte &kea;-DHCP-Pakete: <package>kea-dhcp4</package> und <package>kea-dhcp6</package>.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Unter <filename>/srv/tftpboot</filename> ordnungsgemäß organisierte PXE-Startdateien.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Für den DHCP-Dienst konfigurierte Netzwerkschnittstelle.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Administratorrechte zum Konfigurieren von DHCP-Diensten.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-kea-dhcpv4">
+    <title>Konfigurieren des &kea;-DHCPv4-Servers</title>
+    <para>
+      Die &kea;-DHCPv4-Konfiguration verwendet Client-Klassen, um PXE- und HTTP-Client-Typen abzugleichen und geeignete Startdateien für verschiedene Architekturen bereitzustellen.
+    </para>
+    <procedure xml:id="proc-configure-kea-dhcpv4">
+      <title>Einrichten des &kea;-DHCPv4-Servers</title>
+      <step>
+        <para>
+          Konfigurieren Sie den &kea;-DHCPv4-Server:
+        </para>
+<screen>&prompt.sudo;<command>cat > /etc/kea/kea-dhcp4.conf &lt;&lt; 'EOF'</command>
+{
+  "Dhcp4": {
+    "interfaces-config": {
+      "interfaces": [
+        "eno1"
+      ]
+    },
+    "control-socket": {
+      "socket-type": "unix",
+      "socket-name": "/tmp/kea4-ctrl-socket"
+    },
+    "lease-database": {
+      "type": "memfile",
+      "persist": true,
+      "name": "/var/lib/kea/dhcp4.leases",
+      "lfc-interval": 3600
+    },
+    "expired-leases-processing": {
+      "reclaim-timer-wait-time": 10,
+      "flush-reclaimed-timer-wait-time": 25,
+      "hold-reclaimed-time": 3600,
+      "max-reclaim-leases": 100,
+      "max-reclaim-time": 250,
+      "unwarned-reclaim-cycles": 5
+    },
+    "renew-timer": 1800,
+    "rebind-timer": 3150,
+    "valid-lifetime": 3600,
+    "option-data": [],
+    "client-classes": [
+      {
+        "name": "pxeclients#00000",
+        "test": "substring(option[60].hex,0,20) == 'PXEClient:Arch:00000'",
+        "next-server": "192.168.1.200",
+        "boot-file-name": "/boot/grub2/i386-pc/core.0"
+      },
+      {
+        "name": "pxeclients#00007",
+        "test": "substring(option[60].hex,0,20) == 'PXEClient:Arch:00007'",
+        "next-server": "192.168.1.200",
+        "boot-file-name": "/boot/grub2/x86_64-efi/bootx64.efi"
+      },
+      {
+        "name": "pxeclients#0000e",
+        "test": "substring(option[60].hex,0,20) == 'PXEClient:Arch:0000e'",
+        "next-server": "192.168.1.200",
+        "boot-file-name": "/boot/grub2/powerpc-ieee1275/core.elf"
+      },<phrase os="sles">
+      {
+        "name": "pxeclients#00011",
+        "test": "substring(option[60].hex,0,20) == 'PXEClient:Arch:00011'",
+        "next-server": "192.168.1.200",
+        "boot-file-name": "/boot/grub2/arm64-efi/bootaa64.efi"
+      },</phrase>
+      {
+        "name": "httpclients#00016",
+        "test": "substring(option[60].hex,0,21) == 'HTTPClient:Arch:00016'",
+        "boot-file-name": "http://192.168.1.200/boot/grub2/x86_64-efi/bootx64.efi",
+        "option-data": [
+          {
+            "name": "vendor-class-identifier",
+            "data": "HTTPClient"
+          }
+        ]
+      }<phrase os="sles">,
+      {
+        "name": "httpclients#00019",
+        "test": "substring(option[60].hex,0,21) == 'HTTPClient:Arch:00019'",
+        "boot-file-name": "http://192.168.1.200/boot/grub2/arm64-efi/bootaa64.efi",
+        "option-data": [
+          {
+            "name": "vendor-class-identifier",
+            "data": "HTTPClient"
+          }
+        ]
+      }</phrase>
+    ],
+    "subnet4": [
+      {
+        "id": 1,
+        "subnet": "192.168.1.0/24",
+        "pools": [
+          {
+            "pool": "192.168.1.100 - 192.168.1.199"
+          }
+        ],
+        "option-data": [
+          {
+            "name": "routers",
+            "data": "192.168.1.1"
+          },
+          {
+            "name": "ntp-servers",
+            "data": "192.168.1.1"
+          },
+          {
+            "name": "domain-name-servers",
+            "data": "192.168.1.200"
+          },
+          {
+            "name": "domain-search",
+            "data": "example.net"
+          }
+        ],
+        "reservations": []
+      }
+    ],
+    "loggers": [
+      {
+        "name": "kea-dhcp4",
+        "output-options": [
+          {
+            "output": "/var/log/kea/dhcp4.log"
+          }
+        ],
+        "severity": "INFO",
+        "debuglevel": 0
+      }
+    ]
+  }
+}
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          Erstellen Sie das &kea;-Protokollverzeichnis:
+        </para>
+<screen>&prompt.sudo;<command>mkdir -p /var/log/kea</command></screen>
+      </step>
+      <step>
+        <para>
+          Testen Sie die &kea;-DHCPv4-Konfiguration:
+        </para>
+<screen>&prompt.sudo;<command>kea-dhcp4 -t /etc/kea/kea-dhcp4.conf</command></screen>
+      </step>
+      <step>
+        <para>
+          Aktivieren und starten Sie den &kea;-DHCPv4-Dienst:
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable --now kea-dhcp4</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-kea-dhcpv6">
+    <title>Konfigurieren des &kea;-DHCPv6-Servers</title>
+    <para>
+      Die &kea;-DHCPv6-Konfiguration bietet die IPv6-Adresszuweisung und Informationen zu Startdateien mithilfe des Herstellerklassenabgleichs für verschiedene Client-Architekturen.
+    </para>
+    <procedure xml:id="proc-configure-kea-dhcpv6">
+      <title>Einrichten des &kea;-DHCPv6-Servers</title>
+      <step>
+        <para>
+          Konfigurieren Sie den &kea;-DHCPv6-Server:
+        </para>
+<screen>&prompt.sudo;<command>cat > /etc/kea/kea-dhcp6.conf &lt;&lt; 'EOF'</command>
+{
+  "Dhcp6": {
+    "interfaces-config": {
+      "interfaces": [
+        "eno1"
+      ]
+    },
+    "control-socket": {
+      "socket-type": "unix",
+      "socket-name": "/tmp/kea6-ctrl-socket"
+    },
+    "lease-database": {
+      "type": "memfile",
+      "persist": true,
+      "name": "/var/lib/kea/dhcp6.leases",
+      "lfc-interval": 3600
+    },
+    "expired-leases-processing": {
+      "reclaim-timer-wait-time": 10,
+      "flush-reclaimed-timer-wait-time": 25,
+      "hold-reclaimed-time": 3600,
+      "max-reclaim-leases": 100,
+      "max-reclaim-time": 250,
+      "unwarned-reclaim-cycles": 5
+    },
+    "renew-timer": 1800,
+    "rebind-timer": 2880,
+    "preferred-lifetime": 3600,
+    "valid-lifetime": 7200,
+    "option-data": [],
+    "option-def": [],
+    "client-classes": [
+      {
+        "name": "pxeclients#00000",
+        "test": "substring(option[16].hex,6,20) == 'PXEClient:Arch:00000'",
+        "option-data": [
+          {
+            "name": "bootfile-url",
+            "data": "tftp://[2001:db8:0:1::200]/boot/grub2/i386-pc/core.0"
+          }
+        ]
+      },
+      {
+        "name": "pxeclients#00007",
+        "test": "substring(option[16].hex,6,20) == 'PXEClient:Arch:00007'",
+        "option-data": [
+          {
+            "name": "bootfile-url",
+            "data": "tftp://[2001:db8:0:1::200]/boot/grub2/x86_64-efi/bootx64.efi"
+          }
+        ]
+      },
+      {
+        "name": "pxeclients#0000e",
+        "test": "substring(option[16].hex,6,20) == 'PXEClient:Arch:0000e'",
+        "option-data": [
+          {
+            "name": "bootfile-url",
+            "data": "tftp://[2001:db8:0:1::200]/boot/grub2/powerpc-ieee1275/core.elf"
+          }
+        ]
+      }<phrase os="sles">,
+      {
+        "name": "pxeclients#00011",
+        "test": "substring(option[16].hex,6,20) == 'PXEClient:Arch:00011'",
+        "option-data": [
+          {
+            "name": "bootfile-url",
+            "data": "tftp://[2001:db8:0:1::200]/boot/grub2/arm64-efi/bootaa64.efi"
+          }
+        ]
+      }</phrase>
+    ],
+    "subnet6": [
+      {
+        "id": 1,
+        "subnet": "2001:db8:0:1::/64",
+        "interface": "eno1",
+        "pools": [
+          {
+            "pool": "2001:db8:0:1:d::/112"
+          }
+        ],
+        "option-data": [
+          {
+            "name": "sntp-servers",
+            "data": "2001:db8:0:1::1"
+          },
+          {
+            "name": "dns-servers",
+            "data": "2001:db8:0:1::200"
+          },
+          {
+            "name": "domain-search",
+            "data": "example.net"
+          }
+        ],
+        "reservations": []
+      }
+    ],
+    "loggers": [
+      {
+        "name": "kea-dhcp6",
+        "output-options": [
+          {
+            "output": "/var/log/kea/dhcp6.log"
+          }
+        ],
+        "severity": "INFO",
+        "debuglevel": 0
+      }
+    ]
+  }
+}
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          Testen Sie die &kea;-DHCPv6-Konfiguration:
+        </para>
+<screen>&prompt.sudo;<command>kea-dhcp6 -t /etc/kea/kea-dhcp6.conf</command></screen>
+      </step>
+      <step>
+        <para>
+          Aktivieren und starten Sie den &kea;-DHCPv6-Dienst:
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable --now kea-dhcp6</command></screen>
+      </step>
+    </procedure>
+    <note>
+      <title>Startdateipfade erfordern den optionalen Secure-Boot-Schritt</title>
+      <para os="sles">
+        Die oben verwendeten Startdateipfade <filename>bootx64.efi</filename> und <filename>bootaa64.efi</filename> (sowohl in der DHCPv4- als auch in der DHCPv6-Konfiguration) sind die signierten Dateien aus dem optionalen Secure-Boot-Schritt in <xref linkend="sles-pxe-server-netboot-directories-uefi-secure-boot-core-efi-fallback"/>. Wenn Sie diesen Schritt nicht durchgeführt haben, ersetzen Sie sie durch <filename>core.efi</filename> (immer noch im jeweiligen <filename>x86_64-efi</filename>/<filename>arm64-efi</filename>-Verzeichnis), was funktioniert, solange &uefisecboot; auf dem Client deaktiviert ist.
+      </para>
+      <para os="sles4sap">
+        Der oben verwendete Startdateipfad <filename>bootx64.efi</filename> (sowohl in der DHCPv4- als auch in der DHCPv6-Konfiguration) ist die signierte Datei aus dem optionalen Secure-Boot-Schritt in <xref linkend="sles-pxe-server-netboot-directories-uefi-secure-boot-core-efi-fallback"/>. Wenn Sie diesen Schritt nicht durchgeführt haben, ersetzen Sie ihn durch <filename>core.efi</filename> (immer noch im <filename>x86_64-efi</filename>-Verzeichnis), was funktioniert, solange &uefisecboot; auf dem Client deaktiviert ist.
+      </para>
+    </note>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-kea-verify">
+    <title>Überprüfen der &kea;-DHCP-Konfiguration</title>
+    <para>
+      Testen Sie die Funktionalität des &kea;-DHCP-Servers, um eine ordnungsgemäße Netzwerkkonfiguration und die Bereitstellung der Startdateien für die PXE-Clients sicherzustellen.
+    </para>
+    <procedure xml:id="proc-verify-dhcp-kea">
+      <title>Testen von &kea;-DHCP-Servern</title>
+      <step>
+        <para>
+          Überprüfen Sie den &kea;-DHCPv4-Dienststatus:
+        </para>
+<screen>&prompt.user;<command>systemctl status kea-dhcp4</command></screen>
+      </step>
+      <step>
+        <para>
+          Überprüfen Sie den &kea;-DHCPv6-Dienststatus:
+        </para>
+<screen>&prompt.user;<command>systemctl status kea-dhcp6</command></screen>
+      </step>
+      <step>
+        <para>
+          Überprüfen Sie die DHCP-Portbindung:
+        </para>
+<screen>&prompt.user;<command>ss -ulnp | grep -E ":67|:547"</command></screen>
+      </step>
+      <step>
+        <para>
+          Überwachen Sie DHCPv4-Protokolle:
+        </para>
+<screen>&prompt.user;<command>tail -f /var/log/kea/dhcp4.log</command></screen>
+      </step>
+      <step>
+        <para>
+          Überwachen Sie DHCPv6-Protokolle:
+        </para>
+<screen>&prompt.user;<command>tail -f /var/log/kea/dhcp6.log</command></screen>
+      </step>
+      <step>
+        <para>
+          Überprüfen Sie aktive DHCP-Leases:
+        </para>
+<screen>&prompt.user;<command>cat /var/lib/kea/dhcp4.leases</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-kea-troubleshooting">
+    <title>Beheben von Fehlern bei der &kea;-DHCP-Konfiguration</title>
+    <para>
+      Häufige Probleme beim Konfigurieren von &kea;-DHCP-Servern für PXE-Startumgebungen.
+    </para>
+    <section xml:id="sles-pxe-server-dhcp-kea-troubleshoot-config">
+      <title>&kea;-Konfigurations- und Dienstprobleme</title>
+      <para>
+        &kea;-Dienste können aufgrund von JSON-Konfigurationsfehlern oder Problemen mit der Netzwerkschnittstelle nicht gestartet werden.
+      </para>
+      <procedure xml:id="proc-debug-kea-config">
+        <title>Beheben von Problemen bei der &kea;-Konfiguration</title>
+        <step>
+          <para>
+            Testen Sie die Syntax der DHCPv4-Konfiguration:
+          </para>
+<screen>&prompt.sudo;<command>kea-dhcp4 -t /etc/kea/kea-dhcp4.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Testen Sie die Syntax der DHCPv6-Konfiguration:
+          </para>
+<screen>&prompt.sudo;<command>kea-dhcp6 -t /etc/kea/kea-dhcp6.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Suchen Sie nach JSON-Syntaxfehlern:
+          </para>
+<screen>&prompt.user;<command>python3 -m json.tool /etc/kea/kea-dhcp4.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Überprüfen Sie die Konfiguration der Netzwerkschnittstelle:
+          </para>
+<screen>&prompt.user;<command>ip addr show eno1</command></screen>
+        </step>
+        <step>
+          <para>
+            Überprüfen Sie die &kea;-Dienstprotokolle:
+          </para>
+<screen>&prompt.user;<command>journalctl -u kea-dhcp4 -f</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-dhcp-kea-troubleshoot-leases">
+      <title>Probleme bei &kea;-DHCP-Lease-Zuweisungen</title>
+      <para>
+        Clients erhalten möglicherweise aufgrund von Problemen mit der Subnetzkonfiguration oder der Pool-Auslastung keine IP-Adressen.
+      </para>
+      <procedure xml:id="proc-debug-kea-leases">
+        <title>Diagnose von &kea;-Lease-Problemen</title>
+        <step>
+          <para>
+            Überprüfen Sie die Subnetz- und Pool-Konfiguration:
+          </para>
+<screen>&prompt.user;<command>grep -A 10 "subnet4\|pools" /etc/kea/kea-dhcp4.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Überwachen Sie Lease-Zuweisungen in Echtzeit:
+          </para>
+<screen>&prompt.user;<command>tail -f /var/log/kea/dhcp4.log | grep -E "ALLOC|DISCOVER"</command></screen>
+        </step>
+        <step>
+          <para>
+            Überprüfen Sie die Lease-Datenbank auf Konflikte:
+          </para>
+<screen>&prompt.user;<command>cat /var/lib/kea/dhcp4.leases | tail -20</command></screen>
+        </step>
+        <step>
+          <para>
+            Überprüfen Sie die Schnittstellenbindung:
+          </para>
+<screen>&prompt.user;<command>grep interfaces /etc/kea/kea-dhcp4.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Löschen Sie die Lease-Datenbank bei Bedarf:
+          </para>
+<screen>&prompt.sudo;<command>systemctl stop kea-dhcp4</command></screen>
+<screen>&prompt.sudo;<command>mv /var/lib/kea/dhcp4.leases /var/lib/kea/dhcp4.leases.backup</command></screen>
+<screen>&prompt.sudo;<command>systemctl start kea-dhcp4</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-dhcp-kea-troubleshoot-pxe">
+      <title>Probleme beim PXE-Client-Klassenabgleich</title>
+      <para>
+        PXE-Clients erhalten möglicherweise IP-Adressen, jedoch aufgrund von Problemen bei der Client-Klassenkonfiguration nicht die richtigen Startdateien.
+      </para>
+      <procedure xml:id="proc-debug-kea-pxe">
+        <title>Beheben von Fehlern bei der &kea;-Client-Klassifizierung</title>
+        <step>
+          <para>
+            Überprüfen Sie Client-Klassendefinitionen:
+          </para>
+<screen>&prompt.user;<command>grep -A 5 "client-classes" /etc/kea/kea-dhcp4.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Überwachen Sie den Client-Klassenabgleich in Protokollen:
+          </para>
+<screen>&prompt.user;<command>tail -f /var/log/kea/dhcp4.log | grep -i class</command></screen>
+        </step>
+        <step>
+          <para>
+            Überprüfen Sie die Muster des Herstellerklassenbezeichners:
+          </para>
+<screen>&prompt.user;<command>grep "PXEClient\|HTTPClient" /etc/kea/kea-dhcp4.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Testen Sie die Aufrufbarkeit von Startdateien:
+          </para>
+<screen>&prompt.user;<command>curl -I http://192.168.1.200/boot/grub2/x86_64-efi/bootx64.efi</command></screen>
+        </step>
+        <step>
+          <para>
+            Aktivieren Sie die Debug-Protokollierung für eine detaillierte Client-Analyse:
+          </para>
+<screen>&prompt.sudo;<command>sed -i 's/"debuglevel": 0/"debuglevel": 99/' /etc/kea/kea-dhcp4.conf</command></screen>
+<screen>&prompt.sudo;<command>systemctl restart kea-dhcp4</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-dhcp-kea-troubleshoot-ipv6">
+      <title>DHCPv6-spezifische Probleme</title>
+      <para>
+        IPv6-DHCP-Clients erfordern eine ordnungsgemäße Router Advertising-Konfiguration und verarbeiten Herstellerklassenoptionen anders als IPv4.
+      </para>
+      <procedure xml:id="proc-debug-kea-ipv6">
+        <title>Beheben von &kea;-DHCPv6-Problemen</title>
+        <step>
+          <para>
+            Überprüfen Sie die DHCPv6-Subnetzkonfiguration:
+          </para>
+<screen>&prompt.user;<command>grep -A 10 "subnet6" /etc/kea/kea-dhcp6.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Überprüfen Sie den Status des IPv6-Router Advertisement:
+          </para>
+<screen>&prompt.user;<command>systemctl status radvd</command></screen>
+        </step>
+        <step>
+          <para>
+            Überwachen Sie den DHCPv6-Klassenabgleich des Herstellers:
+          </para>
+<screen>&prompt.user;<command>tail -f /var/log/kea/dhcp6.log | grep "option\[16\]"</command></screen>
+        </step>
+        <step>
+          <para>
+            Überprüfen Sie das Format der IPv6-Startdatei-URL-Option:
+          </para>
+<screen>&prompt.user;<command>grep "bootfile-url" /etc/kea/kea-dhcp6.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Testen Sie die IPv6-Konnektivität mit dem Startserver:
+          </para>
+<screen>&prompt.user;<command>ping6 2001:db8:0:1::200</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-kea-next-steps">
+    <title>Nächste Schritte</title>
+    <para>
+      &kea; stellt PXE-Clients nun sowohl über IPv4 als auch über IPv6 Netzwerkkonfiguration und Informationen zu Startdateien bereit. Das Client-Klassifizierungssystem weist für jede Client-Architektur die korrekte Startdatei zu und unterstützt sowohl traditionelle PXE- als auch moderne HTTP-Startmethoden.
+    </para>
+  </section>
+</topic>

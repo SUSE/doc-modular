@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/tuning_kexec.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="kdump-enable-and-configure"
+ role="task" xml:lang="fr-fr"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Installation et activation de &kdump;</title>
+    <meta name="maintainer" content="ssarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Selon la façon dont le système a été installé, &kdump; peut ne pas être installé ou activé. Assurez-vous qu'il est à la fois installé et activé, afin qu'un plantage produise un vidage mémoire que vous pourrez analyser par la suite.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="kdump-enable-and-configure-standard">
+    <title>Installation de &kdump;<phrase os="sles"> sur un système standard (non immuable)</phrase></title>
+    <procedure>
+      <step>
+        <para>
+          Installez le paquetage &kdump;. Le paquet entraîne l'installation de <package>kexec-tools</package> et de <package>makedumpfile</package> en tant que dépendances :
+        </para>
+        <screen>&prompt.sudo; zypper install kdump</screen>
+      </step>
+      <step>
+        <para>
+          Activez et démarrez le service &kdump; :
+        </para>
+        <screen>&prompt.sudo; systemctl enable --now kdump</screen>
+        <para>
+          Si aucune mémoire n'est encore réservée pour le noyau Linux de secours, <literal>kdump.service</literal> ne parvient pas à démarrer. Le journal indique alors que <literal>No crashkernel memory reserved, Kdump cannot
+          start.</literal> <literal>kdump-commandline.service</literal> ajoute toujours les valeurs <literal>crashkernel=</literal> à la configuration du chargeur de démarrage. &kdump; démarre après le redémarrage à l'étape suivante.
+        </para>
+      </step>
+      <step>
+        <para>
+          Redémarrez pour que la réservation de mémoire destinée au noyau Linux de secours prenne effet :
+        </para>
+        <screen>&prompt.sudo; reboot</screen>
+      </step>
+    </procedure>
+    <para>
+      La valeur par défaut de <literal>KDUMP_CRASHKERNEL="auto"</literal> réserve une quantité de mémoire calculée automatiquement, ce qui fonctionne pour la plupart des systèmes. Pour vérifier la valeur ou définir la vôtre, consultez <xref linkend="kdump-crashkernel-memory-sizing"/>.
+    </para>
+  </section>
+  <section xml:id="kdump-enable-and-configure-immutable" os="sles">
+    <title>Installation de &kdump; sur la variante immuable</title>
+    <para>
+      Sur la variante immuable de &productnameshort;, installez et activez &kdump; avec <command>transactional-update setup-kdump</command>. Dans un nouvel instantané, la commande installe &kdump;, l'active et écrit les valeurs <literal>crashkernel=</literal> calculées dans la configuration du chargeur de démarrage :
+    </para>
+    <screen>&prompt.sudo; transactional-update setup-kdump</screen>
+    <para>
+      Pour définir une taille de mémoire personnalisée pour le noyau Linux de secours au lieu de celle calculée automatiquement, ajoutez <literal>--crashkernel</literal> :
+    </para>
+    <screen>&prompt.sudo; transactional-update setup-kdump --crashkernel=<replaceable>LOW</replaceable>[,<replaceable>HIGH</replaceable>]</screen>
+    <para>
+      Indiquez les tailles en mégaoctets. Avec <replaceable>LOW</replaceable> uniquement, la commande définit une taille fixe, <literal>crashkernel=<replaceable>LOW</replaceable>M</literal>. Avec les deux valeurs, elle définit <literal>crashkernel=<replaceable>LOW</replaceable>M,low
+      crashkernel=<replaceable>HIGH</replaceable>M,high</literal>, le format utilisé par &x86-64;. Sur &aarch64;, &power; et &zseries;, indiquez uniquement <replaceable>LOW</replaceable>.
+    </para>
+    <para>
+      Redémarrez pour activer le nouvel instantané et commencer à utiliser la configuration &kdump; mise à jour :
+    </para>
+    <screen>&prompt.sudo; reboot</screen>
+    <important>
+      <title>La modification de la réservation de mémoire pour le noyau Linux de secours nécessite une mise à jour explicite du chargeur de démarrage</title>
+      <para>
+        <command>transactional-update setup-kdump</command> définit <literal>KDUMP_UPDATE_BOOTLOADER="false"</literal>. Contrairement à un système non immuable, <literal>kdump-commandline.service</literal> ne met pas automatiquement à jour le chargeur de démarrage sur cette variante, même après un redémarrage : Si la ligne de commande du noyau Linux en cours d'exécution ne correspond pas à ce que <literal>KDUMP_CRASHKERNEL</literal> attend, le service se contente de consigner un avertissement et se termine avec une erreur, laissant l'ancienne réservation en place. Après avoir modifié directement <literal>KDUMP_CRASHKERNEL</literal>, répercutez explicitement cette modification dans la configuration du chargeur de démarrage :
+      </para>
+      <screen>&prompt.sudo; transactional-update run kdumptool commandline -u</screen>
+      <para>
+        Redémarrez ensuite pour activer le nouvel instantané. Ce n'est qu'après cela que la nouvelle valeur <literal>crashkernel=</literal> apparaît sur la ligne de commande du noyau Linux.
+      </para>
+    </important>
+  </section>
+  <section xml:id="kdump-enable-and-configure-startup-flow">
+    <title>Ce qui se passe lorsque &kdump; démarre</title>
+    <para>
+      Lorsque <literal>kdump.service</literal> démarre, il reconstruit le <filename>initramfs</filename> de capture si nécessaire et charge le noyau Linux de capture et le <filename>initramfs</filename> dans la zone de mémoire réservée. Ensuite, <literal>kdump-commandline.service</literal> vérifie si la ligne de commande du noyau Linux en cours d'exécution (<filename>/proc/cmdline</filename>) contient les valeurs <literal>crashkernel=</literal> que <literal>KDUMP_CRASHKERNEL</literal> spécifie. Avec la valeur <literal>KDUMP_CRASHKERNEL="auto"</literal> par défaut, ce sont les valeurs que <command>kdumptool calibrate</command> calcule, et les petites différences de taille sont ignorées. Si les valeurs sont manquantes ou différentes et que <literal>KDUMP_UPDATE_BOOTLOADER</literal> est <literal>true</literal> (la valeur par défaut), <literal>kdump-commandline.service</literal> met à jour la configuration du chargeur de démarrage via <command>pbl</command>(8).
+    </para>
+    <para>
+      Pour vérifier si le service a trouvé et appliqué un changement :
+    </para>
+    <screen>&prompt.sudo; journalctl -u kdump-commandline.service</screen>
+    <para os="sles;sles4sap">Exemple de sortie d'un système &x86-64; qui n'avait pas encore de mémoire réservée pour le noyau Linux de capture en cas de plantage :</para>
+    <screen os="sles;sles4sap">Oct 27 10:12:31 sles16 systemd[1]: Started Check and update kdump options on the kernel command line.
+Oct 27 10:12:31 sles16 kdumptool[4136]: Kdump expects these crashkernel= values on the kernel command line:
+Oct 27 10:12:31 sles16 kdumptool[4136]:     crashkernel=72M,low crashkernel=384M,high
+Oct 27 10:12:31 sles16 kdumptool[4136]: (based on the output of 'kdumptool calibrate')
+Oct 27 10:12:31 sles16 kdumptool[4136]: No crashkernel= found in /proc/cmdline. Kdump can't be started.
+Oct 27 10:12:31 sles16 kdumptool[4136]: Updated the command line options in the bootloader.
+Oct 27 10:12:31 sles16 kdumptool[4136]: Changes will take effect on next boot.
+Oct 27 10:12:31 sles16 systemd[1]: kdump-commandline.service: Deactivated successfully.</screen>
+    <para>
+      Si <literal>kdump-commandline.service</literal> a mis à jour la configuration du chargeur de démarrage, un redémarrage est nécessaire avant que les nouvelles valeurs <literal>crashkernel=</literal> ne prennent effet et que &kdump; puisse commencer à capturer les vidages.
+    </para>
+    <important>
+      <title>Ne placez pas les valeurs <literal>crashkernel=</literal> définies manuellement dans <literal>GRUB_CMDLINE_LINUX</literal></title>
+      <para>
+        Sur un système où <literal>KDUMP_UPDATE_BOOTLOADER</literal> est <literal>true</literal>, <literal>kdump-commandline.service</literal> remplace, dans <filename>/etc/default/grub</filename>, les valeurs <literal>crashkernel=</literal> de <literal>GRUB_CMDLINE_LINUX_DEFAULT</literal> et ne modifie jamais <literal>GRUB_CMDLINE_LINUX</literal>. Une valeur <literal>crashkernel=</literal> dans <literal>GRUB_CMDLINE_LINUX</literal> s'applique à chaque entrée de démarrage, y compris les entrées de récupération, qui ne comportent sinon aucune réservation. Sur l'entrée de démarrage normale, elle apparaît alors aux côtés de la valeur que le service définit, de sorte que la ligne de commande comporte deux réservations contradictoires.
+      </para>
+      <para>
+        Pour définir <literal>crashkernel=</literal> vous-même, définissez <literal>KDUMP_UPDATE_BOOTLOADER="false"</literal> dans <filename>/etc/sysconfig/kdump</filename> afin que le service ne le réécrive plus, et placez la valeur uniquement dans <literal>GRUB_CMDLINE_LINUX_DEFAULT</literal>.
+      </para>
+    </important>
+  </section>
+</topic>

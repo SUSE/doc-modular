@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="about-kdump"
+ role="concept" xml:lang="fr-fr"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Qu'est-ce que &kdump; et comment fonctionne-t-il ?</title>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+&kdump; est un mécanisme de vidage sur incident du noyau qui capture l'état de la mémoire du système dans un fichier vmcore lorsqu'un plantage du système se produit. Un fichier vmcore est un instantané de la mémoire système (RAM) de votre ordinateur pris au moment exact où le noyau Linux a planté.
+      </para>
+    </abstract>
+  </info>
+  <section  xml:id="important-kdump">
+   <title>Pourquoi &kdump; est-il critique pour le débogage des plantages du système ?</title>
+    <para>L'importance principale de &kdump; réside dans sa capacité à capturer un instantané de la mémoire d'un système au moment exact d'un échec critique.</para>
+     <para> Lorsqu'un noyau Linux subit une erreur fatale, syslog ou journald cessent généralement de fonctionner eux aussi, ne laissant souvent aucune trace de ce qui a mal tourné. &kdump; contourne cette limitation en utilisant &kexec; pour démarrer un noyau de capture secondaire dans une tranche réservée de la RAM. Le système instable qui a planté est remplacé par un noyau de capture stable qui vient de démarrer.</para>
+ <para> Sans cet outil, les administrateurs se retrouvent souvent avec rien d'autre qu'un écran vide ou une console figée, ce qui rend presque impossible le diagnostic de la cause profonde des plantages intermittents ou silencieux du système.</para>
+ </section>
+ <section  xml:id="dual-kernel-kdump">
+  <title>Comprendre le modèle à double noyau</title>
+  <para>Kdump utilise un second noyau isolé, appelé noyau de capture ou noyau de plantage, pour gérer un plantage du système en toute sécurité. Lorsque le noyau système principal échoue, vous ne pouvez pas lui faire confiance pour écrire ses propres journaux de plantage sur le disque&mdash; car la mémoire du noyau pourrait être corrompue et le noyau lui-même n'est plus fiable. L'approche à double noyau résout ce problème en basculant vers un environnement complètement différent.</para>
+ <para>Le modèle repose sur deux noyaux distincts résidant simultanément en mémoire :</para>
+ <itemizedlist>
+  <listitem><para><emphasis role="bold">Le noyau de production (primaire)</emphasis> est le noyau que vous utilisez au quotidien. Il exécute vos applications et vos services.</para></listitem>
+  <listitem><para><emphasis role="bold">Le noyau de capture (de plantage)</emphasis> est une seconde copie du noyau chargée dans une petite zone réservée de la RAM. Il ne démarre que lorsque le noyau primaire entre en panique. Parallèlement au noyau de plantage, une image <filename>initramfs</filename> à usage spécifique est chargée dans la RAM réservée. Elle est construite par l'outil Kdump et inclut tous les pilotes, paramètres et programmes nécessaires pour stocker le fichier vmcore.
+    </para></listitem>
+</itemizedlist>
+  </section>
+  <section  xml:id="kexec-kdump">
+    <title>Qu'est-ce que &kexec; et comment démarre-t-il le noyau de plantage ? </title>
+     <para>&kexec; est un appel système qui fonctionne comme un chargeur de démarrage défini par logiciel, permettant à un noyau en cours d'exécution de contourner l'étape BIOS/UEFI du matériel et de transférer directement le contrôle à un nouveau noyau. En chargeant l'image et les paramètres du noyau secondaire en mémoire alors que le système est toujours actif, &kexec; effectue un redémarrage à chaud qui préserve l'état de la RAM et réduit considérablement le temps d'arrêt. Ce mécanisme est l'épine dorsale du modèle à double noyau &kdump;, car il fournit un moyen fiable de passer d'un environnement de production en cours de plantage à un environnement de récupération propre pour la capture de données.</para>
+  <para>Le composant le plus important de &kexec; est la commande <command>kexec</command>. Vous pouvez charger un noyau avec &kexec; de deux manières :</para>
+<itemizedlist>
+<listitem><para>Charger le noyau dans l'espace d'adressage d'un noyau de production pour un redémarrage normal :</para>
+<screen>&prompt.sudo; kexec -l <replaceable>KERNEL_IMAGE</replaceable> </screen>
+<para>Vous pouvez ultérieurement démarrer sur ce noyau avec la commande <command>kexec -e</command>. Au lieu d'utiliser &kexec;, vous pouvez utiliser directement un programme appelé <filename>kexec-bootloader</filename>. Il trouve le noyau par défaut, l'initrd et les options de ligne de commande à partir de la configuration du chargeur de démarrage et transmet le tout à &kexec; pour charger correctement le noyau par défaut.
+</para>
+</listitem>
+<listitem><para>Charger le noyau dans une zone réservée de la mémoire :</para>
+  <screen>&prompt.sudo; kexec -p <replaceable>KERNEL_IMAGE</replaceable> </screen>
+  <para>Ce noyau est démarré automatiquement lorsque le système plante. C'est ce que &kdump; utilise pour charger le noyau de capture. </para>
+  </listitem>
+</itemizedlist>
+</section>
+  <section  xml:id="vmcore-file-kdump">
+    <title>Quelles données sont capturées dans un fichier vmcore Linux ?</title>
+     <para>
+Un fichier vmcore est un instantané de la mémoire physique (RAM) de votre système pris au moment exact où le noyau Linux a planté. Lorsque kdump est configuré sur un système, le service kdump charge le noyau de capture et <filename>initramfs</filename> au démarrage du système, en utilisant le programme <literal>kexec</literal>, dans une zone de RAM préalablement réservée&mdash; dite zone du noyau de plantage. Si, à un moment donné, le système plante, le noyau de capture est démarré. Sa mémoire est limitée à la zone réservée au noyau de plantage, de sorte qu'aucune partie de la mémoire utilisée par le noyau de production planté n'est écrasée. Le rôle du noyau de capture et de <filename>initramfs</filename> est de sauvegarder le contenu de la mémoire du noyau de production dans un fichier vmcore.
+       </para>
+     <para>Le fichier vmcore est un instantané de la RAM et comprend :</para>
+ <itemizedlist>
+<listitem><para><emphasis role="bold">État du noyau :</emphasis> Toutes les structures de données actives du noyau, les variables globales et la pile d'appels, montrant ce que l'UC exécutait au moment du plantage.</para></listitem>
+<listitem><para><emphasis role="bold">Informations sur les processus :</emphasis> La liste de tous les processus en cours d'exécution, avec leurs piles et registres respectifs.</para></listitem>
+<listitem><para><emphasis role="bold">Pages mémoire :</emphasis> Selon vos paramètres, il peut contenir les données réellement conservées en RAM par les applications.</para></listitem>
+<listitem><para><emphasis role="bold">VMCOREINFO :</emphasis> section spéciale qui indique aux outils d'analyse comment la mémoire du noyau Linux était organisée afin qu'ils puissent interpréter les données brutes.</para></listitem>
+ </itemizedlist>
+   </section>
+</topic>

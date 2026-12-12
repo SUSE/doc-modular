@@ -1,0 +1,474 @@
+<?xml version="1.0"?><!DOCTYPE topic [
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+  %entities;
+]>
+
+<topic xml:id="libvirt-migrating-vms" role="reference" xml:lang="fr-fr" xmlns="http://docbook.org/ns/docbook" version="5.2" xmlns:its="http://www.w3.org/2005/11/its" xmlns:xi="http://www.w3.org/2001/XInclude" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:trans="http://docbook.org/ns/transclusion">
+  <title>Migration de &vmguest;s</title>
+  <info>
+    <dm:docmanager xmlns:dm="urn:x-suse:ns:docmanager">
+      <dm:bugtracker/>
+      <dm:translation>yes</dm:translation>
+    </dm:docmanager>
+  <revhistory xml:id="rh-sec-libvirt-admin-migrate">
+   <revision>
+     <date>2025-06-12</date>
+     <revdescription>
+       <para/>
+     </revdescription>
+   </revision>
+ </revhistory>
+</info>
+  <para>
+    L'un des avantages majeurs de la virtualisation est que les &vmguest;s sont portables. Lorsqu'un &vmhost; nécessite une maintenance, ou lorsque l'hôte devient surchargé, les invités peuvent être déplacés vers un autre &vmhost;. &kvm; prennent même en charge les migrations <quote>à chaud</quote>, pendant lesquelles la &vmguest; est constamment disponible.
+  </para>
+  <section xml:id="libvirt-migration-types">
+    <title>Types de migration</title>
+
+    <para>
+      Selon le scénario requis, il existe trois façons de migrer des machines virtuelles (VM).
+    </para>
+
+    <variablelist>
+      <varlistentry>
+        <term>Migration à chaud</term>
+        <listitem>
+          <para>
+            La VM source continue de fonctionner pendant que sa configuration et sa mémoire sont transférées vers l'hôte cible. Une fois le transfert terminé, la VM source est suspendue et la VM cible est reprise.
+          </para>
+          <para>
+            La migration à chaud est utile pour les VM qui doivent rester en ligne sans aucun temps d'arrêt.
+          </para>
+          <note>
+            <para>
+              Les VM subissant une charge d'E/S importante ou des écritures fréquentes de pages mémoire sont difficiles à migrer à chaud. Dans de tels cas, envisagez d'utiliser une migration avec interruption ou une migration hors ligne.
+            </para>
+          </note>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Migration avec interruption</term>
+        <listitem>
+          <para>
+            La VM source est suspendue et sa configuration ainsi que sa mémoire sont transférées vers l'hôte cible. Ensuite, la VM cible est reprise.
+          </para>
+          <para>
+            La migration avec interruption est plus fiable que la migration à chaud, bien qu'elle crée un temps d'arrêt pour la VM. Si le temps d'arrêt est tolérable, la migration avec interruption peut être une option pour les VM difficiles à migrer à chaud.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Migration hors ligne</term>
+        <listitem>
+          <para>
+            La définition de la VM est transférée vers l'hôte cible. La VM source n'est pas interrompue et la VM cible n'est pas reprise.
+          </para>
+          <para>
+            La migration hors ligne peut être utilisée pour migrer des VM inactives.
+          </para>
+          <important>
+            <para>
+            Avec la migration hors ligne, l'option <option>--persistent</option> doit être utilisée.
+            </para>
+          </important>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+  <section xml:id="libvirt-admin-live-migration-requirements">
+    <title>Conditions de migration</title>
+
+    <para>
+      Pour migrer avec succès une &vmguest; vers un autre &vmhost;, les conditions suivantes doivent être remplies :
+    </para>
+
+    <itemizedlist>
+      <listitem>
+        <para>
+          Les systèmes source et cible doivent avoir la même architecture.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Les périphériques de stockage doivent être accessibles depuis les deux machines, par exemple via NFS ou iSCSI. Pour plus d'informations, reportez-vous au <xref linkend="libvirt-storage"/>.
+        </para>
+        <para>
+          Ceci est également vrai pour les images de CD-ROM ou de disquette qui sont connectées pendant le déplacement. Cependant, vous pouvez les déconnecter avant le déplacement comme décrit dans <xref linkend="sec-libvirt-config-cdrom-media-change"/>.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <systemitem class="daemon">virtqemud</systemitem> doit s'exécuter sur les deux &vmhost;s et vous devez être en mesure d'ouvrir une connexion &libvirt; distante entre l'hôte cible et l'hôte source (ou vice versa). Reportez-vous à la <xref linkend="sec-libvirt-connect-remote"/> pour obtenir des informations détaillées.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Si une passerelle de périmètre de sécurité est en cours d'exécution sur l'hôte cible, des ports doivent être ouverts pour permettre la migration. Si vous ne spécifiez pas de port pendant le processus de migration, &libvirt; en choisit un dans la plage 49152:49215. Assurez-vous que cette plage (recommandée) ou un port dédié de votre choix est ouvert dans la passerelle de périmètre de sécurité sur l'<emphasis>hôte cible</emphasis>.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Les machines source et cible doivent se trouver sur le même sous-réseau, sinon la connexion réseau ne fonctionnera plus après la migration.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Tous les &vmhost; participant à la migration doivent avoir le même UID pour l'utilisateur qemu et les mêmes GID pour les groupes kvm, qemu et libvirt.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Aucune &vmguest; en cours d'exécution ou en pause portant le même nom ne doit exister sur l'hôte cible. Si une machine éteinte portant le même nom existe, sa configuration est écrasée.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Tous les modèles de processeur, à l'exception du modèle <emphasis>host cpu</emphasis>, sont pris en charge lors de la migration de &vmguest;.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Le type de périphérique disque <xref linkend="gloss-vt-acronym-sata"/> n'est pas migrable.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          La fonctionnalité de dispositif d'intercommunication (pass-through) du système de fichiers est incompatible avec la migration.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Le &vmhost; et le &vmguest; doivent disposer d'un système de synchronisation de l'heure (chrony ou ntp) correctement configuré.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Aucun périphérique physique ne peut être mis directement à la disposition de l'invité par l'hôte. La migration à chaud n'est actuellement pas prise en charge lors de l'utilisation de périphériques dotés d'un dispositif d'intercommunication (pass-through) PCI ou de <xref linkend="vt-io-sriov"/>. Si la migration à chaud doit être prise en charge, utilisez la virtualisation logicielle (paravirtualisation ou virtualisation complète).
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Le paramètre de mode de cache est un paramètre important pour la migration. Utilisez <literal>cache="none"</literal> ou <literal>cache="directsync"</literal> pour une migration à chaud sécurisée. Pour plus d'informations, consultez <link os="sles" xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SLES-virtualization-disk-cache/index.html#virtual-disk-cache">Cache de disque virtuel</link><link os="sles4sap" xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SAP-virtualization-disk-cache/index.html#virtual-disk-cache">Cache de disque virtuel</link>.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          La migration vers une version antérieure, par exemple de &slsa; 15 SP2 vers 15 SP1, n'est pas prise en charge.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          SUSE s'efforce de prendre en charge la migration à chaud de &vmguest; depuis un &vmhost; exécutant un Service Pack sous LTSS vers un &vmhost; exécutant un Service Pack plus récent au sein de la même version majeure de &slsa;. Par exemple, une migration &vmguest; d'un hôte &slsa; 12 SP2 vers un hôte &slsa; 12 SP5. SUSE n'effectue que des tests minimaux des scénarios de migration LTSS vers une version plus récente et recommande des tests approfondis sur site avant de tenter de migrer des &vmguest; critiques.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Le répertoire d'images doit avoir le même chemin d'accès sur les deux hôtes.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Tous les hôtes doivent être au même niveau de microcode (en particulier les mises à jour de microcode Spectre). Cela peut être réalisé en installant les dernières mises à jour de &productname; sur tous les hôtes.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sec-libvirt-admin-migrate-virtmanager">
+    <title>Migration à chaud avec &vmm;</title>
+
+    <para>
+      Lors de l'utilisation de &vmm; pour migrer des &vmguest;s, peu importe la machine sur laquelle il est démarré. Vous pouvez démarrer &vmm; sur l'hôte source ou cible, ou même sur un troisième hôte. Dans ce dernier cas, vous devez être en mesure d'ouvrir des connexions distantes vers l'hôte cible et l'hôte source.
+    </para>
+
+    <procedure>
+      <step>
+        <para>
+          Démarrez &vmm; et établissez une connexion avec l'hôte cible ou source. Si &vmm; n'a été démarré ni sur l'hôte cible ni sur l'hôte source, des connexions vers les deux hôtes doivent être ouvertes.
+        </para>
+      </step>
+      <step>
+        <para>
+          Faites un clic droit sur &vmguest; que vous souhaitez migrer et choisissez <guimenu>Migrer</guimenu>. Assurez-vous que l'invité est en cours d'exécution ou en pause&mdash;il n'est pas possible de migrer des invités qui sont arrêtés.
+        </para>
+        <tip>
+          <title>Accélérer la migration</title>
+          <para>
+            Pour accélérer la migration, mettez en pause le &vmguest;. C'est l'équivalent de la <quote>migration avec interruption</quote> décrite dans <xref linkend="libvirt-migration-types"/>.
+          </para>
+        </tip>
+      </step>
+      <step>
+        <para>
+          Choisissez un <guimenu>Nouvel hôte</guimenu> pour le &vmguest;. Si l'hôte cible souhaité n'apparaît pas, assurez-vous que vous êtes connecté à l'hôte.
+        </para>
+        <para>
+          Pour modifier les options par défaut de connexion à l'hôte distant, sous <guimenu>Connexion</guimenu>, définissez le <guimenu>Mode</guimenu>, ainsi que l'<guimenu>Adresse</guimenu> (adresse IP ou nom d'hôte) et le <guimenu>Port</guimenu> de l'hôte cible. Si vous spécifiez un <guimenu>Port</guimenu>, vous devez également spécifier une <guimenu>Adresse</guimenu>.
+        </para>
+        <para>
+          Sous <guimenu>Options avancées</guimenu>, choisissez si le déplacement doit être permanent (par défaut) ou temporaire, en utilisant <guimenu>Déplacement temporaire</guimenu>.
+        </para>
+        <para>
+          De plus, il existe l'option <guimenu>Autoriser les opérations non sécurisées</guimenu>, qui permet de migrer sans désactiver le cache du &vmhost;. Cela peut accélérer la migration, mais ne fonctionne que lorsque la configuration actuelle permet une vue cohérente du stockage &vmguest; sans utiliser <literal>cache="none"</literal>/<literal>0_DIRECT</literal>.
+        </para>
+        <note>
+          <title>Option de bande passante</title>
+          <para>
+            Dans les versions récentes de &vmm;, l'option permettant de définir une bande passante pour la migration a été supprimée. Pour définir une bande passante spécifique, utilisez <command>virsh</command> à la place.
+          </para>
+        </note>
+      </step>
+      <step>
+        <para>
+          Pour effectuer la migration, cliquez sur <guimenu>Migrer</guimenu>.
+        </para>
+        <para>
+          Une fois la migration terminée, la fenêtre <guimenu>Migrer</guimenu> se ferme et le &vmguest; est désormais répertorié sur le nouvel hôte dans la fenêtre &vmm;. Le &vmguest; d'origine est toujours disponible sur l'hôte source à l'état arrêté.
+        </para>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sec-libvirt-admin-migrate-virsh">
+    <title>Migration avec <command>virsh</command></title>
+
+    <para>
+      Pour migrer un &vmguest; avec <command>virsh</command> <option>migrate</option>, vous devez disposer d'un accès shell direct ou distant au &vmhost;, car la commande doit être exécutée sur l'hôte. La commande de migration se présente comme suit :
+    </para>
+
+<screen>&prompt.user;virsh migrate [OPTIONS] <replaceable>VM_ID_or_NAME</replaceable> <replaceable>CONNECTION_URI</replaceable> [--migrateuri tcp://<replaceable>REMOTE_HOST:PORT</replaceable>]</screen>
+
+    <para>
+      Les principales options sont listées ci-dessous. Pour en connaître la liste complète, reportez-vous à <command>virsh help
+      migrate</command>.
+    </para>
+
+    <variablelist>
+      <varlistentry>
+        <term><option>--live</option></term>
+        <listitem>
+          <para>
+            Effectue une migration à chaud. Si rien n'est spécifié, l'invité est mis en pause pendant la migration (<quote>migration à froid</quote>).
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><option>--suspend</option></term>
+        <listitem>
+          <para>
+            Laisse la machine virtuelle en pause sur l'hôte cible pendant une migration à chaud ou à froid.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><option>--persistent</option></term>
+        <listitem>
+          <para>
+            Conserve la machine virtuelle migrée sur l'hôte cible. Sans cette option, la machine virtuelle n'est pas incluse dans la liste des domaines signalés par <command>virsh list --all</command> lorsqu'elle est arrêtée.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><option>--undefinesource</option></term>
+        <listitem>
+          <para>
+            Lorsqu'elle est spécifiée, la définition &vmguest; sur l'hôte source est supprimée après une migration réussie. Cependant, les disques virtuels attachés à cet invité ne sont <emphasis>pas</emphasis> supprimés.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><option>--parallel --parallel-connections <replaceable>NUM_OF_CONNECTIONS</replaceable></option></term>
+        <listitem>
+          <para>
+            La migration parallèle peut être utilisée pour augmenter le débit des données de migration dans les cas où un seul thread de migration n'est pas capable de saturer la liaison réseau entre les hôtes source et cible. Sur les hôtes équipés d'interfaces réseau de 40&nbsp;Go, il peut être nécessaire d'utiliser quatre threads de migration pour saturer la liaison. La migration parallèle permet de réduire le temps nécessaire à la migration de machines virtuelles dotées d'une mémoire importante.
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+
+    <para>
+      Les exemples suivants utilisent &wsIVname; comme système source et &wsIname; comme système cible ; le nom de &vmguest; est <literal>opensuse131</literal> avec l'ID <literal>37</literal>.
+    </para>
+
+    <variablelist>
+      <varlistentry>
+        <term>Migration à froid avec les paramètres par défaut</term>
+        <listitem>
+<screen>&prompt.user;virsh migrate 37 qemu+ssh://&exampleuser_plain;@&wsIname;/system</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Migration à chaud transitoire avec les paramètres par défaut</term>
+        <listitem>
+<screen>&prompt.user;virsh migrate --live opensuse131 qemu+ssh://&exampleuser_plain;@&wsIname;/system</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Migration à chaud persistante ; suppression de la définition de la machine virtuelle sur la source</term>
+        <listitem>
+<screen>&prompt.user;virsh migrate --live --persistent --undefinesource 37 \
+qemu+tls://&exampleuser_plain;@&wsIname;/system</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Migration à froid utilisant le port 49152</term>
+        <listitem>
+<screen>&prompt.user;virsh migrate opensuse131 qemu+ssh://&exampleuser_plain;@&wsIname;/system \
+--migrateuri tcp://@&wsIname;:49152</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Migration à chaud transférant tout le stockage utilisé</term>
+        <listitem>
+<screen>&prompt.user;virsh migrate --live --persistent --copy-storage-all \
+opensuse156 qemu+ssh://&exampleuser_plain;@&wsIname;/system</screen>
+          <important>
+            <para>
+              Lors de la migration du stockage d'une machine virtuelle à l'aide de l'option <option>--copy-storage-all</option>, le stockage doit être placé dans un pool de stockage &libvirt;. Le pool de stockage cible doit exister avec un type et un nom identiques à ceux du pool source.
+            </para>
+            <para>
+              Pour obtenir la représentation XML du pool source, utilisez la commande suivante :
+            </para>
+<screen>&prompt.sudo;virsh pool-dumpxml <replaceable>EXAMPLE_VM</replaceable> &gt; <replaceable>EXAMPLE_POOL.xml</replaceable></screen>
+            <para>
+              Pour créer et démarrer le pool de stockage sur l'hôte cible, copiez-y sa représentation XML et utilisez les commandes suivantes :
+            </para>
+<screen>&prompt.sudo;virsh pool-define <replaceable>EXAMPLE_POOL.xml</replaceable>
+&prompt.sudo;virsh pool-start <replaceable>EXAMPLE_VM</replaceable></screen>
+          </important>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+
+    <note>
+      <title>Migrations transitoires par rapport aux migrations persistantes</title>
+      <para>
+        Par défaut, <command>virsh migrate</command> crée une copie temporaire (transitoire) du &vmguest; sur l'hôte cible. Une version arrêtée de la description originale de l'invité reste sur l'hôte source. Une copie transitoire est supprimée du serveur après son arrêt.
+      </para>
+      <para>
+        Pour créer une copie permanente d'un invité sur l'hôte cible, utilisez le commutateur <option>--persistent</option>. Une version arrêtée de la description originale de l'invité reste également sur l'hôte source. Utilisez l'option <option>--undefinesource</option> avec <option>--persistent</option> pour un déplacement <quote>réel</quote> où une copie permanente est créée sur l'hôte cible et la version sur l'hôte source est supprimée.
+      </para>
+      <para>
+        Il n'est pas recommandé d'utiliser <option>--undefinesource</option> sans l'option <option>--persistent</option>, car cela entraîne la perte des deux définitions &vmguest; lorsque l'invité est arrêté sur l'hôte cible.
+      </para>
+    </note>
+  </section>
+<!-- Step by step example -->
+  <section xml:id="sec-libvirt-migrate-stepbstep">
+    <title>Exemple étape par étape</title>
+
+    <section xml:id="sec-migrate-stepbstep-export">
+      <title>Exportation du stockage</title>
+      <para>
+        Tout d'abord, vous devez exporter le stockage pour partager l'image de l'invité entre les hôtes. Cela peut se faire à l'aide d'un serveur NFS. Dans l'exemple suivant, nous souhaitons partager le répertoire <filename>/volume1/VM</filename> pour toutes les machines se trouvant sur le réseau 10.0.1.0/24. Nous utilisons un serveur NFS &sle;. En tant qu'utilisateur root, modifiez le fichier <filename>/etc/exports</filename> et ajoutez :
+      </para>
+<screen>/volume1/VM 10.0.1.0/24  (rw,sync,no_root_squash)</screen>
+      <para>
+        Vous devez redémarrer le serveur NFS :
+      </para>
+<screen>&prompt.sudo;systemctl restart nfsserver
+&prompt.sudo;exportfs
+/volume1/VM      10.0.1.0/24</screen>
+    </section>
+
+    <section xml:id="sec-migrate-stepbstep-pool">
+      <title>Définition du pool sur les hôtes cibles</title>
+      <para>
+        Sur chaque hôte où vous souhaitez migrer le &vmguest;, le pool doit être défini pour pouvoir accéder au volume (qui contient l'image de l'invité). L'adresse IP de notre serveur NFS est 10.0.1.99, son partage est le répertoire <filename>/volume1/VM</filename>, et nous souhaitons le monter dans le répertoire <filename>/var/lib/libvirt/images/VM</filename>. Le nom du pool est <emphasis>VM</emphasis>. Pour définir ce pool, créez un fichier <filename>VM.xml</filename> avec le contenu suivant :
+      </para>
+<screen>&lt;pool type='netfs'&gt;
+  &lt;name&gt;VM&lt;/name&gt;
+  &lt;source&gt;
+    &lt;host name='10.0.1.99'/&gt;
+    &lt;dir path='/volume1/VM'/&gt;
+    &lt;format type='auto'/&gt;
+  &lt;/source&gt;
+  &lt;target&gt;
+    &lt;path&gt;/var/lib/libvirt/images/VM&lt;/path&gt;
+    &lt;permissions&gt;
+      &lt;mode&gt;0755&lt;/mode&gt;
+      &lt;owner&gt;-1&lt;/owner&gt;
+      &lt;group&gt;-1&lt;/group&gt;
+    &lt;/permissions&gt;
+  &lt;/target&gt;
+  &lt;/pool&gt;</screen>
+      <para>
+        Chargez-le ensuite dans &libvirt; en utilisant la commande <command>pool-define</command> :
+      </para>
+<screen>&prompt.root;virsh pool-define VM.xml</screen>
+      <para>
+        Une autre façon de définir ce pool consiste à utiliser la commande <command>virsh</command> :
+      </para>
+<screen>&prompt.root;virsh pool-define-as VM --type netfs --source-host 10.0.1.99 \
+     --source-path /volume1/VM --target /var/lib/libvirt/images/VM
+Pool VM created</screen>
+      <para>
+        Les commandes suivantes supposent que vous êtes dans le shell interactif de <command>virsh</command>, auquel vous pouvez également accéder en utilisant la commande <command>virsh</command> sans aucun argument. Le pool de stockage peut ensuite être configuré pour démarrer automatiquement au démarrage de l'hôte (option autostart) :
+      </para>
+<screen><prompt>virsh # </prompt>pool-autostart VM
+Pool VM marked as autostarted</screen>
+      <para>
+        Pour désactiver le démarrage automatique :
+      </para>
+<screen><prompt>virsh # </prompt>pool-autostart VM --disable
+Pool VM unmarked as autostarted</screen>
+      <para>
+        Vérifiez si le pool de stockage est présent :
+      </para>
+<screen><prompt>virsh # </prompt>pool-list --all
+ Name                 State      Autostart
+-------------------------------------------
+ default              active     yes
+ VM                   active     yes
+
+<prompt>virsh # </prompt>pool-info VM
+Name:           VM
+UUID:           42efe1b3-7eaa-4e24-a06a-ba7c9ee29741
+State:          running
+Persistent:     yes
+Autostart:      yes
+Capacity:       2,68 TiB
+Allocation:     2,38 TiB
+Available:      306,05 GiB</screen>
+      <warning>
+        <title>Le pool de stockage doit exister sur tous les hôtes cibles</title>
+        <para>
+          Rappel : Ce pool de stockage doit être défini sur chaque hôte où vous souhaitez pouvoir migrer votre &vmguest;.
+        </para>
+      </warning>
+    </section>
+
+    <section xml:id="sec-migrate-stepbstep-volume">
+      <title>Création du volume</title>
+      <para>
+        Le pool de stockage a été défini&mdash; nous avons maintenant besoin d'un volume contenant l'image disque :
+      </para>
+<screen><prompt>virsh # </prompt>vol-create-as VM sled12.qcow2 8G --format qcow2
+Vol sled12.qcow2 created</screen>
+      <para>
+        Les noms de volume indiqués sont utilisés ultérieurement pour installer l'invité avec virt-install.
+      </para>
+    </section>
+
+    <section xml:id="sec-migrate-stepbstep-guest">
+      <title>Création du &vmguest;</title>
+      <para>
+        Créons un &productname; &vmguest; avec la commande <command>virt-install</command>. Le pool <emphasis>VM</emphasis> est spécifié avec l'option <command>--disk</command> ; <emphasis>cache=none</emphasis> est recommandé si vous ne souhaitez pas utiliser l'option <command>--unsafe</command> lors de la migration.
+      </para>
+<screen>&prompt.root;virt-install --connect qemu:///system --virt-type kvm --name \
+   sles15 --memory 1024 --disk vol=VM/sled12.qcow2,cache=none --cdrom \
+   /mnt/install/ISO/SLE-15-Server-DVD-x86_64-Build0327-Media1.iso --graphics \
+   vnc --os-variant sled15
+Starting install...
+Creating domain...</screen>
+    </section>
+
+    <section xml:id="sec-migrate-stepbstep-migrate">
+      <title>Migration du &vmguest;</title>
+      <para>
+        Tout est prêt pour effectuer la migration maintenant. Exécutez la commande <command>migrate</command> sur le &vmhost; qui héberge actuellement le &vmguest;, et choisissez la cible.
+      </para>
+<screen>virsh # migrate --live sled12 --verbose qemu+ssh://<replaceable>IP/Hostname</replaceable>/system
+Password:
+Migration: [ 12 %]</screen>
+    </section>
+  </section>
+</topic>

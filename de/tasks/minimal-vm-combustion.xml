@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="minimal-vm-combustion"
+role="task" xml:lang="de-de"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Automatisiertes Setup mit &combustion;</title>
+    <meta name="maintainer" content="eliska.romanova@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Erfahren Sie, wie Sie &minimalvm;-Images mithilfe der automatisierten &combustion;-Implementierung konfigurieren.
+      </para>
+    </abstract>
+  </info>
+  <para>
+    &sleminvm; wird mit dem &combustion;-Konfigurationstool geliefert, das das System beim ersten Start anhand eines von Ihnen bereitgestellten Skripts konfiguriert. Dies kann besonders nützlich sein, wenn Sie mehrere virtuelle Maschinen mit einer identischen Erstkonfiguration bereitstellen müssen. Wenn &combustion; erfolgreich ausgeführt wird, startet &jeosfirstboot; nicht. Da &minimalvm; kein Standard-&rootuser;-Passwort konfiguriert, muss das Skript eine Anmeldemethode enthalten, entweder ein &rootuser;-Passwort oder einen öffentlichen SSH-Schlüssel für den Fernzugriff.
+  </para>
+  <procedure>
+    <step>
+      <para>
+        Erstellen Sie eine Konfigurationsdatei mit dem Namen <filename>script</filename>.
+      </para>
+      <para>
+        Weitere Informationen zum Erstellen des Skripts finden Sie unter <link xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SLES-deployment-raw-images-VM/index.html#deployment-configuring-with-combustion"></link>.
+      </para>
+    </step>
+    <step>
+      <para>
+        Fügen Sie dem Skript mindestens eine Anmeldemethode hinzu:
+      </para>
+      <itemizedlist>
+        <listitem>
+          <para>
+            Um sich mit einem Passwort anzumelden, generieren Sie einen Hash Ihres gewünschten &rootuser;-Passworts:
+          </para>
+<screen>&prompt.user;openssl passwd -6</screen>
+          <para>
+            Fügen Sie dem Skript die folgende Zeile hinzu und ersetzen Sie <replaceable>HASH</replaceable> durch den Wert, den Sie gerade generiert haben:
+          </para>
+<screen>echo 'root:<replaceable>HASH</replaceable>' | chpasswd -e</screen>
+        </listitem>
+        <listitem>
+          <para>
+            Um die SSH-Schlüsselauthentifizierung einzurichten, fügen Sie dem Skript die folgenden Zeilen hinzu:
+          </para>
+<screen>mkdir -pm 700 /root/.ssh
+echo '<replaceable>SSH_PUBLIC_KEY</replaceable>' >> /root/.ssh/authorized_keys</screen>
+        </listitem>
+      </itemizedlist>
+    </step>
+    <step>
+      <para>
+        Machen Sie das Skript ausführbar:
+      </para>
+<screen>&prompt.user;chmod +x script</screen>
+    </step>
+    <step>
+      <para>
+        Übergeben Sie das Skript an die virtuelle Maschine. Wählen Sie die Methode, die zu Ihrer Plattform passt.
+      </para>
+      <variablelist>
+        <varlistentry>
+          <term>&kvm;-Plattformen</term>
+          <listitem>
+            <para>
+              Übergeben Sie die Skriptdatei direkt mit <literal>fw_cfg</literal>.
+            </para>
+            <para>
+              &qemu;:
+            </para>
+<screen>&prompt.user;qemu-system-<replaceable>ARCH</replaceable> \
+    -enable-kvm \
+    -cpu host \
+    -m 1G \
+    -smp 1 \
+    -drive if=virtio,format=qcow2,file=<replaceable>IMAGE</replaceable>.qcow2 \
+    -nographic \
+    -netdev user,id=net0,hostfwd=tcp::2222-:22 \
+    -device virtio-net,netdev=net0 \
+    -fw_cfg name=opt/org.opensuse.combustion/script,file=script</screen>
+            <para>
+              <command>virt-install</command>:
+            </para>
+<screen>&prompt.user;virt-install \
+    --name <replaceable>VM_NAME</replaceable> \
+    --memory 1024 \
+    --vcpus 1 \
+    --import \
+    --disk <replaceable>IMAGE</replaceable>.qcow2,bus=virtio \
+    --osinfo detect=on,require=off \
+    --sysinfo type=fwcfg,entry0.name="opt/org.opensuse.combustion/script",entry0.file="<replaceable>ABSOLUTE_PATH_TO_SCRIPT</replaceable>"
+            </screen>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>&hyperv;, &vmware; und andere Plattformen</term>
+          <listitem>
+            <para>
+              Stellen Sie das Skript auf einem Speichergerät mit dem Dateisystem-Label <literal>combustion</literal> bereit, wobei das Skript unter <literal>combustion/script</literal> gespeichert ist.
+            </para>
+            <para>
+              So erstellen Sie ein solches Gerät als ISO-Image:
+            </para>
+<screen>&prompt.user;mkdir -p iso_root/combustion
+&prompt.user;mv script iso_root/combustion/
+&prompt.user;mkisofs -output combustion.iso -volid combustion -rational-rock iso_root</screen>
+            <para>
+              Erstellen Sie die virtuelle Maschine unter Verwendung Ihres heruntergeladenen &minimalvm;-Images als primäre virtuelle Festplatte. Bevor Sie die virtuelle Maschine zum ersten Mal starten, binden Sie <filename>combustion.iso</filename> als virtuelles optisches Laufwerk ein.
+            </para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+    </step>
+  </procedure>
+  <para>
+    Standardmäßig erzeugt &combustion; keine Ausgabe, während es ausgeführt wird. Der Hinweis darauf, dass es funktioniert hat, ist, dass &jeosfirstboot; nicht startet und Sie sich als &rootuser; mit der Methode anmelden können, die Sie im Skript konfiguriert haben.
+  </para>
+</topic>

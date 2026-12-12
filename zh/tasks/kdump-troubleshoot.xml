@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/tuning_kexec.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="kdump-troubleshoot"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>故障排除 &kdump;</title>
+    <meta name="maintainer" content="ssarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        &kdump; 通常会在以下三个环节之一出问题：崩溃内核的内存预留太小、捕获内核无法启动，或转储未能保存。通过以下检查确定是哪个阶段出了问题。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="kdump-troubleshoot-insufficient-memory">
+    <title>崩溃内核内存预留不足</title>
+    <para>
+      如果崩溃时出现内存不足的错误消息，或捕获内核中调用了内存不足（OOM）进程终止机制，则说明为该系统预留的崩溃内核内存太少。即使遵循了 <xref linkend="kdump-crashkernel-memory-sizing"/>，预留的内存也可能不够，因为合适的预留量取决于崩溃时实际运行的工作负载。
+    </para>
+    <procedure>
+      <step>
+        <para>
+          通过内核命令行检查当前的内存预留量：
+        </para>
+        <screen>&prompt.user; cat /proc/cmdline</screen>
+        <para>
+          将显示的每个 <literal>crashkernel=</literal> 值（纯数值，或单独的 <literal>,low</literal>/<literal>,high</literal> 值）相加，以获得以 MiB 为单位的当前总预留量。
+        </para>
+      </step>
+      <step>
+        <para>
+          编辑 <filename>/etc/sysconfig/kdump</filename> 并将 <literal>KDUMP_CRASHKERNEL</literal> 大致增加到当前总量的两倍：
+        </para>
+        <screen>KDUMP_CRASHKERNEL="crashkernel=<replaceable>DOUBLED_SIZE</replaceable>M"</screen>
+      </step>
+      <step>
+        <para>
+          重启以应用新的预留空间，然后尝试再次重现崩溃。请参见<xref linkend="kdump-verify-capture"/>。
+        </para>
+        <screen>&prompt.sudo; reboot</screen>
+      </step>
+      <step>
+        <para>
+          重复此操作，每次增加较小的幅度，直到转储能够可靠地完成。记录一个介于上次失败时和上次成功时的预留量之间的值，比反复将预留量翻倍更快找到合理的最终值。
+        </para>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="kdump-troubleshoot-other-issues">
+    <title>其他常见问题</title>
+    <variablelist>
+      <varlistentry>
+        <term>捕获内核引导期间屏幕保持空白</term>
+        <listitem>
+          <para>
+            配置串行控制台，以便将捕获内核的引导消息记录在您能够查看的位置。空白的本地控制台无法为您提供任何调试信息。获得输出后，通过在 <filename>/etc/sysconfig/kdump</filename> 中设置 <literal>KDUMP_VERBOSE="11"</literal> 来增加日志记录。值 11 会从捕获内核的命令行中去除 <literal>quiet</literal> 选项。它还会开启 <command>makedumpfile</command> 和用于保存转储的 <command>kdump-save</command> 脚本的调试输出。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><command>makedumpfile</command> 或捕获期间的网络配置错误</term>
+        <listitem>
+          <para>
+            设置 <literal>KDUMP_CONTINUE_ON_ERROR="false"</literal> 或 <literal>KDUMP_IMMEDIATE_REBOOT="false"</literal>。当发生错误或 <command>makedumpfile</command> 完成后，它不会自动重启，而是将您带入捕获环境内的交互式 shell，以便您可以直接检查问题。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>捕获内核引导期间的 Dracut 错误</term>
+        <listitem>
+          <para>
+            将 dracut 自身的调试选项添加到 <filename>/etc/sysconfig/kdump</filename> 中的 <literal>KDUMP_COMMANDLINE_APPEND</literal>；例如，<literal>KDUMP_COMMANDLINE_APPEND="rd.debug"</literal>。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>捕获 <literal>initramfs</literal> 生成不正确</term>
+        <listitem>
+          <para>
+            在启用调试的情况下重新生成它，以查看其失败位置：
+          </para>
+          <screen>&prompt.sudo; mkdumprd -f -d</screen>
+          <para>
+            直接检查生成的镜像内容：
+          </para>
+          <screen>&prompt.sudo; lsinitrd --unpack /var/lib/kdump/initrd</screen>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+</topic>

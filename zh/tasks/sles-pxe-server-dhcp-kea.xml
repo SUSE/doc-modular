@@ -1,0 +1,581 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-dhcp-kea"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>使用 &kea; 配置 DHCP 服务器</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        本节介绍了如何使用 &kea; 配置 DHCP 服务，从而为 &productname; &productnumber; 安装提供网络配置和 PXE 引导信息。&kea; 是一款现代化的 DHCP 服务器，支持 IPv4 和 IPv6，并针对 PXE 和 HTTP 引导场景提供客户端类别匹配功能。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-dhcp-kea-intro">
+    <title>&kea; DHCP 在 PXE 引导环境中的作用</title>
+    <para>
+      &kea; 是 ISC 开发的现代化 DHCP 服务器，也是旧版 ISC DHCP 服务器的继任产品。它同时支持 DHCPv4 和 DHCPv6，并具备客户端分类功能，能够根据客户端体系结构和引导方法提供正确的引导文件。&kea; 使用基于 JSON 的配置文件，并支持诸如用于 HTTP 引导的供应商类别识别等高级功能。
+    </para>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-kea-reqs">
+    <title>配置 &kea; DHCP 服务的先决条件</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          已安装 &kea; DHCP 软件包：<package>kea-dhcp4</package> 和 <package>kea-dhcp6</package>。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          已在 <filename>/srv/tftpboot</filename> 下正确整理 PXE 引导文件。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          已为 DHCP 服务配置网络接口。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          具备配置 DHCP 服务的管理员权限。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-kea-dhcpv4">
+    <title>配置 &kea; DHCPv4 服务器</title>
+    <para>
+      &kea; DHCPv4 配置使用客户端类别来匹配 PXE 和 HTTP 客户端类型，并针对不同体系结构提供适当的引导文件。
+    </para>
+    <procedure xml:id="proc-configure-kea-dhcpv4">
+      <title>设置 &kea; DHCPv4 服务器</title>
+      <step>
+        <para>
+          配置 &kea; DHCPv4 服务器：
+        </para>
+<screen>&prompt.sudo;<command>cat > /etc/kea/kea-dhcp4.conf &lt;&lt; 'EOF'</command>
+{
+  "Dhcp4": {
+    "interfaces-config": {
+      "interfaces": [
+        "eno1"
+      ]
+    },
+    "control-socket": {
+      "socket-type": "unix",
+      "socket-name": "/tmp/kea4-ctrl-socket"
+    },
+    "lease-database": {
+      "type": "memfile",
+      "persist": true,
+      "name": "/var/lib/kea/dhcp4.leases",
+      "lfc-interval": 3600
+    },
+    "expired-leases-processing": {
+      "reclaim-timer-wait-time": 10,
+      "flush-reclaimed-timer-wait-time": 25,
+      "hold-reclaimed-time": 3600,
+      "max-reclaim-leases": 100,
+      "max-reclaim-time": 250,
+      "unwarned-reclaim-cycles": 5
+    },
+    "renew-timer": 1800,
+    "rebind-timer": 3150,
+    "valid-lifetime": 3600,
+    "option-data": [],
+    "client-classes": [
+      {
+        "name": "pxeclients#00000",
+        "test": "substring(option[60].hex,0,20) == 'PXEClient:Arch:00000'",
+        "next-server": "192.168.1.200",
+        "boot-file-name": "/boot/grub2/i386-pc/core.0"
+      },
+      {
+        "name": "pxeclients#00007",
+        "test": "substring(option[60].hex,0,20) == 'PXEClient:Arch:00007'",
+        "next-server": "192.168.1.200",
+        "boot-file-name": "/boot/grub2/x86_64-efi/bootx64.efi"
+      },
+      {
+        "name": "pxeclients#0000e",
+        "test": "substring(option[60].hex,0,20) == 'PXEClient:Arch:0000e'",
+        "next-server": "192.168.1.200",
+        "boot-file-name": "/boot/grub2/powerpc-ieee1275/core.elf"
+      },<phrase os="sles">
+      {
+        "name": "pxeclients#00011",
+        "test": "substring(option[60].hex,0,20) == 'PXEClient:Arch:00011'",
+        "next-server": "192.168.1.200",
+        "boot-file-name": "/boot/grub2/arm64-efi/bootaa64.efi"
+      },</phrase>
+      {
+        "name": "httpclients#00016",
+        "test": "substring(option[60].hex,0,21) == 'HTTPClient:Arch:00016'",
+        "boot-file-name": "http://192.168.1.200/boot/grub2/x86_64-efi/bootx64.efi",
+        "option-data": [
+          {
+            "name": "vendor-class-identifier",
+            "data": "HTTPClient"
+          }
+        ]
+      }<phrase os="sles">,
+      {
+        "name": "httpclients#00019",
+        "test": "substring(option[60].hex,0,21) == 'HTTPClient:Arch:00019'",
+        "boot-file-name": "http://192.168.1.200/boot/grub2/arm64-efi/bootaa64.efi",
+        "option-data": [
+          {
+            "name": "vendor-class-identifier",
+            "data": "HTTPClient"
+          }
+        ]
+      }</phrase>
+    ],
+    "subnet4": [
+      {
+        "id": 1,
+        "subnet": "192.168.1.0/24",
+        "pools": [
+          {
+            "pool": "192.168.1.100 - 192.168.1.199"
+          }
+        ],
+        "option-data": [
+          {
+            "name": "routers",
+            "data": "192.168.1.1"
+          },
+          {
+            "name": "ntp-servers",
+            "data": "192.168.1.1"
+          },
+          {
+            "name": "domain-name-servers",
+            "data": "192.168.1.200"
+          },
+          {
+            "name": "domain-search",
+            "data": "example.net"
+          }
+        ],
+        "reservations": []
+      }
+    ],
+    "loggers": [
+      {
+        "name": "kea-dhcp4",
+        "output-options": [
+          {
+            "output": "/var/log/kea/dhcp4.log"
+          }
+        ],
+        "severity": "INFO",
+        "debuglevel": 0
+      }
+    ]
+  }
+}
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          创建 &kea; 日志目录：
+        </para>
+<screen>&prompt.sudo;<command>mkdir -p /var/log/kea</command></screen>
+      </step>
+      <step>
+        <para>
+          测试 &kea; DHCPv4 配置：
+        </para>
+<screen>&prompt.sudo;<command>kea-dhcp4 -t /etc/kea/kea-dhcp4.conf</command></screen>
+      </step>
+      <step>
+        <para>
+          启用并启动 &kea; DHCPv4 服务：
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable --now kea-dhcp4</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-kea-dhcpv6">
+    <title>配置 &kea; DHCPv6 服务器</title>
+    <para>
+      &kea; DHCPv6 配置通过供应商类别匹配功能针对不同客户端体系结构提供 IPv6 地址分配和引导文件信息。
+    </para>
+    <procedure xml:id="proc-configure-kea-dhcpv6">
+      <title>设置 &kea; DHCPv6 服务器</title>
+      <step>
+        <para>
+          配置 &kea; DHCPv6 服务器：
+        </para>
+<screen>&prompt.sudo;<command>cat > /etc/kea/kea-dhcp6.conf &lt;&lt; 'EOF'</command>
+{
+  "Dhcp6": {
+    "interfaces-config": {
+      "interfaces": [
+        "eno1"
+      ]
+    },
+    "control-socket": {
+      "socket-type": "unix",
+      "socket-name": "/tmp/kea6-ctrl-socket"
+    },
+    "lease-database": {
+      "type": "memfile",
+      "persist": true,
+      "name": "/var/lib/kea/dhcp6.leases",
+      "lfc-interval": 3600
+    },
+    "expired-leases-processing": {
+      "reclaim-timer-wait-time": 10,
+      "flush-reclaimed-timer-wait-time": 25,
+      "hold-reclaimed-time": 3600,
+      "max-reclaim-leases": 100,
+      "max-reclaim-time": 250,
+      "unwarned-reclaim-cycles": 5
+    },
+    "renew-timer": 1800,
+    "rebind-timer": 2880,
+    "preferred-lifetime": 3600,
+    "valid-lifetime": 7200,
+    "option-data": [],
+    "option-def": [],
+    "client-classes": [
+      {
+        "name": "pxeclients#00000",
+        "test": "substring(option[16].hex,6,20) == 'PXEClient:Arch:00000'",
+        "option-data": [
+          {
+            "name": "bootfile-url",
+            "data": "tftp://[2001:db8:0:1::200]/boot/grub2/i386-pc/core.0"
+          }
+        ]
+      },
+      {
+        "name": "pxeclients#00007",
+        "test": "substring(option[16].hex,6,20) == 'PXEClient:Arch:00007'",
+        "option-data": [
+          {
+            "name": "bootfile-url",
+            "data": "tftp://[2001:db8:0:1::200]/boot/grub2/x86_64-efi/bootx64.efi"
+          }
+        ]
+      },
+      {
+        "name": "pxeclients#0000e",
+        "test": "substring(option[16].hex,6,20) == 'PXEClient:Arch:0000e'",
+        "option-data": [
+          {
+            "name": "bootfile-url",
+            "data": "tftp://[2001:db8:0:1::200]/boot/grub2/powerpc-ieee1275/core.elf"
+          }
+        ]
+      }<phrase os="sles">,
+      {
+        "name": "pxeclients#00011",
+        "test": "substring(option[16].hex,6,20) == 'PXEClient:Arch:00011'",
+        "option-data": [
+          {
+            "name": "bootfile-url",
+            "data": "tftp://[2001:db8:0:1::200]/boot/grub2/arm64-efi/bootaa64.efi"
+          }
+        ]
+      }</phrase>
+    ],
+    "subnet6": [
+      {
+        "id": 1,
+        "subnet": "2001:db8:0:1::/64",
+        "interface": "eno1",
+        "pools": [
+          {
+            "pool": "2001:db8:0:1:d::/112"
+          }
+        ],
+        "option-data": [
+          {
+            "name": "sntp-servers",
+            "data": "2001:db8:0:1::1"
+          },
+          {
+            "name": "dns-servers",
+            "data": "2001:db8:0:1::200"
+          },
+          {
+            "name": "domain-search",
+            "data": "example.net"
+          }
+        ],
+        "reservations": []
+      }
+    ],
+    "loggers": [
+      {
+        "name": "kea-dhcp6",
+        "output-options": [
+          {
+            "output": "/var/log/kea/dhcp6.log"
+          }
+        ],
+        "severity": "INFO",
+        "debuglevel": 0
+      }
+    ]
+  }
+}
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          测试 &kea; DHCPv6 配置：
+        </para>
+<screen>&prompt.sudo;<command>kea-dhcp6 -t /etc/kea/kea-dhcp6.conf</command></screen>
+      </step>
+      <step>
+        <para>
+          启用并启动 &kea; DHCPv6 服务：
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable --now kea-dhcp6</command></screen>
+      </step>
+    </procedure>
+    <note>
+      <title>引导文件路径需要可选的“安全引导”步骤</title>
+      <para os="sles">
+        上述（在 DHCPv4 和 DHCPv6 配置中）使用的 <filename>bootx64.efi</filename> 和 <filename>bootaa64.efi</filename> 引导文件路径是 <xref linkend="sles-pxe-server-netboot-directories-uefi-secure-boot-core-efi-fallback"/> 中可选“安全引导”步骤提供的已签名文件。如果您未执行该步骤，请将其替换为 <filename>core.efi</filename>（仍位于相应的 <filename>x86_64-efi</filename>/<filename>arm64-efi</filename> 目录下），只要客户端上禁用了 &uefisecboot;，此方法即可生效。
+      </para>
+      <para os="sles4sap">
+        上述（在 DHCPv4 和 DHCPv6 配置中）使用的 <filename>bootx64.efi</filename> 引导文件路径是 <xref linkend="sles-pxe-server-netboot-directories-uefi-secure-boot-core-efi-fallback"/> 中可选“安全引导”步骤提供的已签名文件。如果您未执行该步骤，请将其替换为 <filename>core.efi</filename>（仍位于 <filename>x86_64-efi</filename> 目录下），只要客户端上禁用了 &uefisecboot;，此方法即可生效。
+      </para>
+    </note>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-kea-verify">
+    <title>验证 &kea; DHCP 配置</title>
+    <para>
+      测试 &kea; DHCP 服务器功能，确保能向 PXE 客户端提供正确的网络配置和引导文件。
+    </para>
+    <procedure xml:id="proc-verify-dhcp-kea">
+      <title>测试 &kea; DHCP 服务器</title>
+      <step>
+        <para>
+          检查 &kea; DHCPv4 服务状态：
+        </para>
+<screen>&prompt.user;<command>systemctl status kea-dhcp4</command></screen>
+      </step>
+      <step>
+        <para>
+          检查 &kea; DHCPv6 服务状态：
+        </para>
+<screen>&prompt.user;<command>systemctl status kea-dhcp6</command></screen>
+      </step>
+      <step>
+        <para>
+          验证 DHCP 端口绑定：
+        </para>
+<screen>&prompt.user;<command>ss -ulnp | grep -E ":67|:547"</command></screen>
+      </step>
+      <step>
+        <para>
+          监控 DHCPv4 日志：
+        </para>
+<screen>&prompt.user;<command>tail -f /var/log/kea/dhcp4.log</command></screen>
+      </step>
+      <step>
+        <para>
+          监控 DHCPv6 日志：
+        </para>
+<screen>&prompt.user;<command>tail -f /var/log/kea/dhcp6.log</command></screen>
+      </step>
+      <step>
+        <para>
+          查看有效的 DHCP 租约：
+        </para>
+<screen>&prompt.user;<command>cat /var/lib/kea/dhcp4.leases</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-kea-troubleshooting">
+    <title>&kea; DHCP 配置故障排除</title>
+    <para>
+      以下是为 PXE 引导环境配置 &kea; DHCP 服务器时常见的问题。
+    </para>
+    <section xml:id="sles-pxe-server-dhcp-kea-troubleshoot-config">
+      <title>&kea; 配置和服务问题</title>
+      <para>
+        &kea; 服务可能会因 JSON 配置错误或网络接口问题而无法启动。
+      </para>
+      <procedure xml:id="proc-debug-kea-config">
+        <title>解决 &kea; 配置问题</title>
+        <step>
+          <para>
+            测试 DHCPv4 配置语法：
+          </para>
+<screen>&prompt.sudo;<command>kea-dhcp4 -t /etc/kea/kea-dhcp4.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            测试 DHCPv6 配置语法：
+          </para>
+<screen>&prompt.sudo;<command>kea-dhcp6 -t /etc/kea/kea-dhcp6.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            检查是否存在 JSON 语法错误：
+          </para>
+<screen>&prompt.user;<command>python3 -m json.tool /etc/kea/kea-dhcp4.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            验证网络接口配置：
+          </para>
+<screen>&prompt.user;<command>ip addr show eno1</command></screen>
+        </step>
+        <step>
+          <para>
+            检查 &kea; 服务日志：
+          </para>
+<screen>&prompt.user;<command>journalctl -u kea-dhcp4 -f</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-dhcp-kea-troubleshoot-leases">
+      <title>&kea; DHCP 租约分配问题</title>
+      <para>
+        客户端可能会因子网配置或地址池耗尽问题而无法获取 IP 地址。
+      </para>
+      <procedure xml:id="proc-debug-kea-leases">
+        <title>诊断 &kea; 租约问题</title>
+        <step>
+          <para>
+            检查子网和地址池配置：
+          </para>
+<screen>&prompt.user;<command>grep -A 10 "subnet4\|pools" /etc/kea/kea-dhcp4.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            实时监控租约分配：
+          </para>
+<screen>&prompt.user;<command>tail -f /var/log/kea/dhcp4.log | grep -E "ALLOC|DISCOVER"</command></screen>
+        </step>
+        <step>
+          <para>
+            检查租约数据库是否存在冲突：
+          </para>
+<screen>&prompt.user;<command>cat /var/lib/kea/dhcp4.leases | tail -20</command></screen>
+        </step>
+        <step>
+          <para>
+            验证接口绑定：
+          </para>
+<screen>&prompt.user;<command>grep interfaces /etc/kea/kea-dhcp4.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            根据需要清理租约数据库：
+          </para>
+<screen>&prompt.sudo;<command>systemctl stop kea-dhcp4</command></screen>
+<screen>&prompt.sudo;<command>mv /var/lib/kea/dhcp4.leases /var/lib/kea/dhcp4.leases.backup</command></screen>
+<screen>&prompt.sudo;<command>systemctl start kea-dhcp4</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-dhcp-kea-troubleshoot-pxe">
+      <title>PXE 客户端类别匹配问题</title>
+      <para>
+        PXE 客户端能获取 IP 地址，但因客户端类别配置问题而无法获取正确的引导文件。
+      </para>
+      <procedure xml:id="proc-debug-kea-pxe">
+        <title>排查 &kea; 客户端分类问题</title>
+        <step>
+          <para>
+            检查客户端类别定义：
+          </para>
+<screen>&prompt.user;<command>grep -A 5 "client-classes" /etc/kea/kea-dhcp4.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            监控日志中的客户端类别匹配：
+          </para>
+<screen>&prompt.user;<command>tail -f /var/log/kea/dhcp4.log | grep -i class</command></screen>
+        </step>
+        <step>
+          <para>
+            验证供应商类别标识符模式：
+          </para>
+<screen>&prompt.user;<command>grep "PXEClient\|HTTPClient" /etc/kea/kea-dhcp4.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            测试引导文件可访问性：
+          </para>
+<screen>&prompt.user;<command>curl -I http://192.168.1.200/boot/grub2/x86_64-efi/bootx64.efi</command></screen>
+        </step>
+        <step>
+          <para>
+            启用调试日志记录以获取详细的客户端分析信息：
+          </para>
+<screen>&prompt.sudo;<command>sed -i 's/"debuglevel": 0/"debuglevel": 99/' /etc/kea/kea-dhcp4.conf</command></screen>
+<screen>&prompt.sudo;<command>systemctl restart kea-dhcp4</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-dhcp-kea-troubleshoot-ipv6">
+      <title>DHCPv6 特有的问题</title>
+      <para>
+        IPv6 DHCP 客户端需要正确的路由器通告配置，且其供应商类别选项处理方式与 IPv4 不同。
+      </para>
+      <procedure xml:id="proc-debug-kea-ipv6">
+        <title>解决 &kea; DHCPv6 问题</title>
+        <step>
+          <para>
+            检查 DHCPv6 子网配置：
+          </para>
+<screen>&prompt.user;<command>grep -A 10 "subnet6" /etc/kea/kea-dhcp6.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            验证 IPv6 路由器通告状态：
+          </para>
+<screen>&prompt.user;<command>systemctl status radvd</command></screen>
+        </step>
+        <step>
+          <para>
+            监控 DHCPv6 供应商类别匹配：
+          </para>
+<screen>&prompt.user;<command>tail -f /var/log/kea/dhcp6.log | grep "option\[16\]"</command></screen>
+        </step>
+        <step>
+          <para>
+            检查 IPv6 bootfile-url 选项格式：
+          </para>
+<screen>&prompt.user;<command>grep "bootfile-url" /etc/kea/kea-dhcp6.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            测试与引导服务器的 IPv6 连接：
+          </para>
+<screen>&prompt.user;<command>ping6 2001:db8:0:1::200</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-kea-next-steps">
+    <title>后续步骤</title>
+    <para>
+      &kea; 现在可以通过 IPv4 和 IPv6 为 PXE 客户端提供网络配置和引导文件信息。其客户端分类系统可根据客户端体系结构分配正确的引导文件，同时支持传统 PXE 引导和现代化 HTTP 引导方式。
+    </para>
+  </section>
+</topic>

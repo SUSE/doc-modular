@@ -1,0 +1,1047 @@
+<?xml version="1.0"?><!DOCTYPE topic [
+<!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+%entities;
+]>
+
+<topic xml:id="libvirt-connect" role="reference" xml:lang="pt-br" xmlns="http://docbook.org/ns/docbook" version="5.2" xmlns:its="http://www.w3.org/2005/11/its" xmlns:xi="http://www.w3.org/2001/XInclude" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:trans="http://docbook.org/ns/transclusion">
+ <title>Conectando e autorizando</title>
+ <info>
+  <dm:docmanager xmlns:dm="urn:x-suse:ns:docmanager">
+   <dm:bugtracker/>
+   <dm:translation>yes</dm:translation>
+  </dm:docmanager>
+ </info>
+ <para>
+  Gerenciar vários &vmhost;s, cada um hospedando múltiplos &vmguest;s, rapidamente se torna difícil. Um benefício do &libvirt; é a capacidade de conectar-se a vários &vmhost;s de uma só vez, fornecendo uma interface única para gerenciar todos os &vmguest;s e conectar-se ao console gráfico de cada um.
+ </para>
+ <para>
+  Para garantir que apenas usuários autorizados possam se conectar, o &libvirt; oferece vários tipos de conexão (via TLS, SSH, sockets Unix e TCP) que podem ser combinados com diferentes mecanismos de autorização (socket, &pk;, SASL e Kerberos).
+ </para>
+ <section xml:id="sec-libvirt-connect-auth">
+  <title>Autenticação</title>
+
+  <para>
+   O poder de gerenciar &vmguest;s e acessar seu console gráfico é algo que deve ser restrito a um círculo bem definido de pessoas. Para atingir esse objetivo, você pode usar as seguintes técnicas de autenticação no &vmhost;:
+  </para>
+
+  <itemizedlist mark="bullet" spacing="normal">
+   <listitem>
+    <para>
+     Controle de acesso para sockets Unix com permissões e propriedade de grupo. Este método está disponível apenas para conexões &libvirtd;.
+    </para>
+   </listitem>
+   <listitem>
+    <para>
+     Controle de acesso para sockets Unix com &pk;. Este método está disponível apenas para conexões &libvirtd; locais.
+    </para>
+   </listitem>
+   <listitem>
+    <para>
+     Autenticação de nome de usuário e senha com SASL (Simple Authentication and Security Layer). Este método está disponível para conexões &libvirtd; e VNC. O uso de SASL não requer contas de usuário reais no servidor, uma vez que ele usa seu próprio banco de dados para armazenar nomes de usuário e senhas. As conexões autenticadas com SASL são criptografadas.
+    </para>
+   </listitem>
+   <listitem>
+    <para>
+     Autenticação Kerberos. Este método, disponível apenas para conexões &libvirtd;, não é abordado neste manual. Consulte <link xlink:href="https://libvirt.org/auth.html#ACL_server_kerberos"></link> para obter os detalhes.
+    </para>
+   </listitem>
+   <listitem>
+    <para>
+     Autenticação de senha única. Este método está disponível apenas para conexões VNC.
+    </para>
+   </listitem>
+  </itemizedlist>
+
+  <important>
+   <title>A autenticação para &libvirtd; e VNC precisa ser configurada separadamente</title>
+   <para>
+    O acesso às funções de gerenciamento do &vmguest; (via &libvirtd;) e ao seu console gráfico sempre precisa ser configurado separadamente. Ao restringir o acesso às ferramentas de gerenciamento, essas restrições <emphasis>não</emphasis> se aplicam automaticamente às conexões VNC.
+   </para>
+  </important>
+
+  <para>
+   Ao acessar &vmguest;s remotamente via conexões TLS/SSL, o acesso pode ser controlado indiretamente em cada cliente restringindo as permissões de leitura do arquivo de chave do certificado a um determinado grupo. Consulte <xref linkend="sec-libvirt-connect-remote-tls-security"/> para obter os detalhes.
+  </para>
+
+  <section xml:id="sec-libvirt-connect-auth-libvirt">
+   <title>&libvirtd; autenticação</title>
+   <para>
+    A autenticação &libvirtd; é configurada em <filename>/etc/libvirt/libvirtd.conf</filename>. A configuração feita aqui se aplica a todas as ferramentas &libvirt;, como o &vmm; ou o <command>virsh</command>.
+   </para>
+   <para>
+    O &libvirt; oferece dois sockets: um socket somente leitura para fins de monitoramento e um socket de leitura/gravação para ser usado em operações de gerenciamento. O acesso a ambos os sockets pode ser configurado de forma independente. Por padrão, ambos os sockets pertencem ao <literal>root.root</literal>. As permissões de acesso padrão no socket de leitura/gravação são restritas ao usuário &rootuser; (<literal>0700</literal>) e totalmente abertas no socket somente leitura (<literal>0777</literal>).
+   </para>
+   <para>
+    As instruções a seguir descrevem como configurar as permissões de acesso para o socket de leitura/gravação. As mesmas instruções também se aplicam ao socket somente leitura. Todas as etapas de configuração precisam ser realizadas no &vmhost;.
+   </para>
+   <note>
+    <title>Configurações de autenticação padrão no &productname;</title>
+    <para>
+     O método de autenticação padrão no &productname; é o controle de acesso para sockets Unix. Apenas o usuário &rootuser; pode se autenticar. Ao acessar as ferramentas &libvirt; como um usuário não root diretamente no &vmhost;, você precisa fornecer a senha do &rootuser; por meio do &pk; uma vez. Você recebe então acesso para a sessão atual e para sessões futuras.
+    </para>
+    <para>
+     Alternativamente, você pode configurar o &libvirt; para permitir acesso <quote>do sistema</quote> a usuários sem privilégios. Consulte <xref linkend="sec-libvirt-connect-connecting-dac"/> para obter os detalhes.
+    </para>
+   </note>
+   <variablelist>
+    <title>Métodos de autorização recomendados</title>
+    <varlistentry>
+     <term>Conexões locais</term>
+     <listitem>
+      <itemizedlist>
+       <listitem>
+        <para><xref linkend="sec-libvirt-connect-auth-libvirt-pk"/></para>
+       </listitem>
+       <listitem>
+        <para><xref linkend="sec-libvirt-connect-auth-libvirt-traditional"/></para>
+       </listitem>
+      </itemizedlist>
+     </listitem>
+    </varlistentry>
+    <varlistentry>
+     <term>Túnel remoto via SSH</term>
+     <listitem>
+      <para>
+       <xref linkend="sec-libvirt-connect-auth-libvirt-traditional"/>
+      </para>
+     </listitem>
+    </varlistentry>
+    <varlistentry>
+     <term>Conexão TLS/SSL remota</term>
+     <listitem>
+      <itemizedlist>
+       <listitem>
+        <para><xref linkend="sec-libvirt-connect-auth-libvirt-sasl"/></para>
+       </listitem>
+       <listitem>
+        <para>
+         nenhum (acesso controlado no lado do cliente restringindo o acesso aos certificados)
+        </para>
+       </listitem>
+      </itemizedlist>
+     </listitem>
+    </varlistentry>
+   </variablelist>
+   <section xml:id="sec-libvirt-connect-auth-libvirt-traditional">
+    <title>Controle de acesso para sockets Unix com permissões e propriedade de grupo</title>
+    <para>
+     Para conceder acesso a contas que não sejam de &rootuser;, configure os sockets para pertencerem a um determinado grupo e serem acessíveis por ele (<systemitem class="groupname">libvirt</systemitem> no exemplo a seguir). Este método de autenticação pode ser usado para conexões SSH locais e remotas.
+    </para>
+    <procedure>
+     <step>
+      <para>
+       Caso não exista, crie o grupo que deve ser proprietário do socket:
+      </para>
+      <screen>&prompt.sudo;groupadd libvirt</screen>
+      <important>
+       <title>O grupo precisa existir</title>
+       <para>
+        O grupo deve existir antes de reiniciar o &libvirtd;. Caso contrário, o reinício falha.
+       </para>
+      </important>
+     </step>
+     <step>
+      <para>
+       Adicione os usuários desejados ao grupo:
+      </para>
+      <screen>&prompt.sudo;usermod --append --groups libvirt &exampleuser_plain;</screen>
+     </step>
+     <step>
+      <para>
+       Altere a configuração em <filename>/etc/libvirt/libvirtd.conf</filename> da seguinte forma:
+      </para>
+      <screen>unix_sock_group = "libvirt"<co xml:id="co-libvirt-connect-ssh-group"/>
+      unix_sock_rw_perms = "0770"<co xml:id="co-libvirt-connect-ssh-perms"/>
+      auth_unix_rw = "none"<co xml:id="co-libvirt-connect-ssh-enable"/></screen>
+      <calloutlist>
+       <callout arearefs="co-libvirt-connect-ssh-group">
+        <para>
+         O grupo proprietário é definido como <literal>libvirt</literal>.
+        </para>
+       </callout>
+       <callout arearefs="co-libvirt-connect-ssh-perms">
+        <para>
+         Define as permissões de acesso para o socket (<literal>srwxrwx---</literal>).
+        </para>
+       </callout>
+       <callout arearefs="co-libvirt-connect-ssh-enable">
+        <para>
+         Desativa outros métodos de autenticação (&pk; ou SASL). O acesso é controlado exclusivamente pelas permissões do socket.
+        </para>
+       </callout>
+      </calloutlist>
+     </step>
+     <step>
+      <para>
+       Reinicie &libvirtd;:
+      </para>
+      <screen>&prompt.sudo;systemctl start libvirtd</screen>
+     </step>
+    </procedure>
+   </section>
+   <section xml:id="sec-libvirt-connect-auth-libvirt-pk">
+    <title>Controle de acesso local para sockets Unix com &pk;</title>
+    <para>
+     O controle de acesso para sockets Unix com &pk; é o método de autenticação padrão no &productname; para conexões não remotas. Portanto, nenhuma alteração de configuração &libvirt; é necessária. Com a autorização &pk; habilitada, as permissões em ambos os sockets são definidas como <literal>0777</literal> por padrão e cada aplicativo que tenta acessar um socket precisa se autenticar via &pk;.
+    </para>
+    <important>
+     <title>Autenticação &pk; apenas para conexões locais</title>
+     <para>
+      A autenticação com &pk; só pode ser usada para conexões locais no próprio &vmhost;, já que o &pk; não lida com autenticação remota.
+      <!-- http://bugzilla.suse.com/show_bug.cgi?id=652371 -->
+     </para>
+    </important>
+    <para>
+     Existem duas políticas para acessar os sockets do &libvirt;:
+    </para>
+    <itemizedlist mark="bullet" spacing="normal">
+     <listitem>
+      <para>
+       <emphasis>org.libvirt.unix.monitor</emphasis>: acessando o socket somente leitura
+      </para>
+     </listitem>
+     <listitem>
+      <para>
+       <emphasis>org.libvirt.unix.manage</emphasis>: acessando o socket de leitura/gravação
+      </para>
+     </listitem>
+    </itemizedlist>
+    <para>
+     Por padrão, a política para acessar o socket de leitura/gravação é autenticar com a senha &rootuser; uma vez e conceder o privilégio para a sessão atual e para sessões futuras.
+    </para>
+    <para>
+     Para conceder aos usuários acesso a um socket sem ter que fornecer a senha &rootuser;, você precisa criar uma regra no <filename>/etc/polkit-1/rules.d</filename>. Crie o arquivo <filename>/etc/polkit-1/rules.d/10-grant-libvirt</filename> com o seguinte conteúdo para conceder acesso ao socket de leitura/gravação a todos os membros do grupo <systemitem class="groupname">libvirt</systemitem>:
+    </para>
+    <screen>polkit.addRule(function(action, subject) {
+    if (action.id == "org.libvirt.unix.manage" &amp;&amp; subject.isInGroup("libvirt")) {
+    return polkit.Result.YES;
+    }
+    });</screen>
+   </section>
+   <section xml:id="sec-libvirt-connect-auth-libvirt-sasl">
+    <title>Autenticação de nome de usuário e senha com SASL</title>
+    <para>
+     O SASL fornece autenticação de nome de usuário e senha e criptografia de dados (digest-md5, por padrão). Como o SASL mantém seu próprio banco de dados de usuários, os usuários não precisam existir no &vmhost;. O SASL é necessário para conexões TCP e também para conexões TLS/SSL.
+    </para>
+    <important>
+     <title>TCP simples e SASL com criptografia digest-md5</title>
+     <para>
+      Usar criptografia digest-md5 em uma conexão TCP que, de outra forma, não seria criptografada não oferece segurança suficiente para ambientes de produção. Recomenda-se usá-lo apenas em ambientes de teste.
+     </para>
+    </important>
+    <tip>
+     <title>Autenticação SASL sobre TLS/SSL</title>
+     <para>
+      O acesso a partir de conexões TLS/SSL remotas pode ser controlado indiretamente no <emphasis>lado do cliente</emphasis> restringindo o acesso ao arquivo de chave do certificado. No entanto, isso pode se mostrar propenso a erros ao lidar com muitos clientes. O uso de SASL com TLS adiciona segurança ao controlar adicionalmente o acesso no lado do servidor.
+     </para>
+    </tip>
+    <para>
+     Para configurar a autenticação SASL, proceda da seguinte forma:
+    </para>
+    <procedure>
+     <step>
+      <para>
+       Altere a configuração em <filename>/etc/libvirt/libvirtd.conf</filename> da seguinte forma:
+      </para>
+      <substeps performance="required">
+       <step>
+        <para>
+         Para habilitar SASL para conexões TCP:
+        </para>
+        <screen>auth_tcp = "sasl"</screen>
+       </step>
+       <step>
+        <para>
+         Para habilitar SASL para conexões TLS/SSL:
+        </para>
+        <screen>auth_tls = "sasl"</screen>
+       </step>
+      </substeps>
+     </step>
+     <step>
+      <para>
+       Reinicie &libvirtd;:
+      </para>
+      <screen>&prompt.sudo;systemctl restart libvirtd</screen>
+     </step>
+     <step>
+      <para>
+       O arquivo de configuração SASL do libvirt está localizado em <filename>/etc/sasl2/libvirtd.conf</filename>. Normalmente, não há necessidade de mudar os padrões. No entanto, se estiver usando SASL sobre TLS, você pode desativar a criptografia de sessão para evitar sobrecarga adicional (conexões TLS já são criptografadas) comentando a linha que define o parâmetro <literal>mech_list</literal>. Faça isso apenas para TLS/SASL. Para conexões TCP, este parâmetro deve ser definido como digest-md5.
+      </para>
+      <screen>#mech_list: digest-md5</screen>
+     </step>
+     <step>
+      <para>
+       Por padrão, nenhum usuário SASL está configurado, portanto, nenhum login é possível. Use os comandos a seguir para gerenciar usuários:
+      </para>
+      <variablelist>
+       <varlistentry>
+        <term>Adicionar o usuário &exampleuser;</term>
+        <listitem>
+         <screen>saslpasswd2 -a libvirt &exampleuser_plain;</screen>
+        </listitem>
+       </varlistentry>
+       <varlistentry>
+        <term>Apagar o usuário &exampleuser;</term>
+        <listitem>
+         <screen>saslpasswd2 -a libvirt -d &exampleuser_plain;</screen>
+        </listitem>
+       </varlistentry>
+       <varlistentry>
+        <term>Listar usuários existentes</term>
+        <listitem>
+         <screen>sasldblistusers2 -f /etc/libvirt/passwd.db</screen>
+        </listitem>
+       </varlistentry>
+      </variablelist>
+     </step>
+    </procedure>
+    <tip>
+     <title><command>virsh</command> e autenticação SASL</title>
+     <para>
+      Ao usar a autenticação SASL, você é solicitado a fornecer um nome de usuário e uma senha toda vez que emite um comando <command>virsh</command>. Evite isso usando <command>virsh</command> no modo shell.
+     </para>
+    </tip>
+   </section>
+  </section>
+
+  <section xml:id="sec-libvirt-connect-auth-vnc">
+   <title>Autenticação VNC</title>
+   <para>
+    Como o acesso ao console gráfico de um &vmguest; não é controlado por &libvirt;, mas pelo hipervisor específico, é sempre necessário configurar adicionalmente a autenticação VNC. O arquivo de configuração principal é <filename>/etc/libvirt/&lt;hypervisor>.conf</filename>. Esta seção descreve o hipervisor &qemu;/&kvm;, portanto, o arquivo de configuração de destino é <filename>/etc/libvirt/qemu.conf</filename>.
+   </para>
+   <para>
+    Dois tipos de autenticação estão disponíveis: SASL e autenticação por senha única. Se você estiver usando SASL para autenticação &libvirt;, é altamente recomendável usá-lo também para a autenticação VNC&mdash;é possível compartilhar o mesmo banco de dados.
+   </para>
+   <para>
+    Um terceiro método para restringir o acesso ao &vmguest; é habilitar o uso de criptografia TLS no servidor VNC. Isso requer que os clientes VNC tenham acesso a certificados de cliente x509. Ao restringir o acesso a esses certificados, o acesso pode ser controlado indiretamente no lado do cliente. Consulte a <xref linkend="sec-libvirt-connect-remote-tls-vnc-client"/> para obter os detalhes.
+   </para>
+   <section xml:id="sec-libvirt-connect-auth-vnc-tls">
+    <title>Autenticação de nome de usuário e senha com SASL</title>
+    <para>
+     SASL fornece autenticação de nome de usuário e senha e criptografia de dados. Como SASL mantém seu próprio banco de dados de usuários, os usuários não precisam existir no &vmhost;. Assim como na autenticação SASL para &libvirt;, você pode usar SASL sobre conexões TLS/SSL. Consulte <xref linkend="sec-libvirt-connect-remote-tls-vnc-client"/> para obter detalhes sobre como configurar essas conexões.
+    </para>
+    <para>
+     Para configurar a autenticação SASL para VNC, proceda da seguinte forma:
+    </para>
+    <procedure>
+     <step>
+      <para>
+       Crie um arquivo de configuração SASL. Recomenda-se usar o arquivo &libvirt; existente. Se você já configurou SASL para &libvirt; e planeja usar as mesmas configurações, incluindo o mesmo banco de dados de usuários e senhas, um link simples é adequado:
+      </para>
+      <screen>&prompt.sudo;ln -s /etc/sasl2/libvirt.conf /etc/sasl2/qemu.conf</screen>
+      <para>
+       Se você estiver configurando o SASL apenas para VNC ou planeja usar uma configuração diferente da usada para &libvirt;, copie o arquivo existente para usar como modelo:
+      </para>
+      <screen>&prompt.sudo;cp /etc/sasl2/libvirt.conf /etc/sasl2/qemu.conf</screen>
+      <para>
+       Em seguida, ajuste-o de acordo com as suas necessidades.
+      </para>
+     </step>
+     <step>
+      <para>
+       Altere a configuração em <filename>/etc/libvirt/qemu.conf</filename> da seguinte forma:
+      </para>
+      <screen>vnc_listen = "0.0.0.0"
+      vnc_sasl = 1
+      sasldb_path: /etc/libvirt/qemu_passwd.db</screen>
+      <para>
+       O primeiro parâmetro permite que o VNC escute em todas as interfaces públicas (em vez de apenas no host local), e o segundo parâmetro habilita a autenticação SASL.
+      </para>
+     </step>
+     <step>
+      <para>
+       Por padrão, nenhum usuário SASL está configurado, portanto, nenhum login é possível. Use os comandos a seguir para gerenciar usuários:
+      </para>
+      <variablelist>
+       <varlistentry>
+        <term>Adicionar o usuário &exampleuser;</term>
+        <listitem>
+         <screen>&prompt.user;saslpasswd2 -f /etc/libvirt/qemu_passwd.db -a qemu &exampleuser_plain;</screen>
+        </listitem>
+       </varlistentry>
+       <varlistentry>
+        <term>Apagar o usuário &exampleuser;</term>
+        <listitem>
+         <screen>&prompt.user;saslpasswd2 -f /etc/libvirt/qemu_passwd.db -a qemu -d &exampleuser_plain;</screen>
+        </listitem>
+       </varlistentry>
+       <varlistentry>
+        <term>Listar usuários existentes</term>
+        <listitem>
+         <screen>&prompt.user;sasldblistusers2 -f /etc/libvirt/qemu_passwd.db</screen>
+        </listitem>
+       </varlistentry>
+      </variablelist>
+     </step>
+     <step>
+      <para>
+       Reiniciar &libvirtd;:
+      </para>
+      <screen>&prompt.sudo;systemctl restart libvirtd</screen>
+     </step>
+     <step>
+      <para>
+       Reinicie todas as &vmguest;s que estavam em execução antes de alterar a configuração. &vmguest;s que não foram reiniciadas não podem usar a autenticação SASL para conexões VNC.
+      </para>
+     </step>
+    </procedure>
+    <note>
+     <title>Visualizadores VNC compatíveis</title>
+     <para>
+      A autenticação SASL é atualmente suportada por &vmm; e <command>virt-viewer</command>. Ambos os visualizadores também suportam conexões TLS/SSL.
+     </para>
+    </note>
+   </section>
+   <section xml:id="sec-libvirt-connect-auth-vnc-pw">
+    <title>Autenticação por senha única</title>
+    <para>
+     O acesso ao servidor VNC também pode ser controlado definindo uma senha VNC. Você pode definir uma senha global para todas as &vmguest;s ou definir senhas individuais para cada máquina virtual. Esta última opção requer a edição dos arquivos de configuração da &vmguest;.
+    </para>
+    <note>
+     <title>Sempre defina uma senha global</title>
+     <para>
+      Se você estiver usando autenticação por senha única, é uma boa prática definir uma senha global, mesmo que defina senhas para cada &vmguest;. Isso protege suas máquinas virtuais com uma senha de <quote>reserva</quote> caso você se esqueça de definir uma senha por máquina. A senha global só é usada se nenhuma outra senha estiver definida para a máquina.
+     </para>
+    </note>
+    <procedure>
+     <title>Definindo uma senha VNC global</title>
+     <step>
+      <para>
+       Altere a configuração em <filename>/etc/libvirt/qemu.conf</filename> da seguinte forma:
+      </para>
+      <screen>vnc_listen = "0.0.0.0"
+      vnc_password = "<replaceable>PASSWORD</replaceable>"</screen>
+      <para>
+       O primeiro parâmetro permite que o VNC escute em todas as interfaces públicas (em vez de apenas no host local), e o segundo parâmetro define a senha. O comprimento máximo da senha é de oito caracteres.
+      </para>
+     </step>
+     <step>
+      <para>
+       Reiniciar &libvirtd;:
+      </para>
+      <screen>&prompt.sudo;systemctl restart libvirtd</screen>
+     </step>
+     <step>
+      <para>
+       Reinicie todas as &vmguest;s que estavam em execução antes de alterar a configuração. &vmguest;s que não foram reiniciadas não podem usar autenticação por senha para conexões VNC.
+      </para>
+     </step>
+    </procedure>
+    <procedure>
+     <title>Definindo uma senha VNC específica para &vmguest;</title>
+     <step>
+      <para>
+       Altere a configuração em <filename>/etc/libvirt/qemu.conf</filename> da seguinte forma para permitir que o VNC escute em todas as interfaces públicas (em vez de apenas no host local).
+      </para>
+      <screen>vnc_listen = "0.0.0.0"</screen>
+     </step>
+     <step>
+      <para>
+       Abra o arquivo de configuração XML da &vmguest; em um editor. Substitua <replaceable>VM_NAME</replaceable> no exemplo a seguir pelo nome da &vmguest;. O editor usado é, por padrão, <envar>$EDITOR</envar>. Se essa variável não estiver definida, <command>vi</command> será usado.
+      </para>
+      <screen>&prompt.user;virsh edit <replaceable>VM_NAME</replaceable></screen>
+     </step>
+     <step>
+      <para>
+       Procure pelo elemento <literal>&lt;graphics></literal> com o atributo <literal>type='vnc'</literal>, por exemplo:
+      </para>
+      <screen>&lt;graphics type='vnc' port='-1' autoport='yes'/&gt;</screen>
+     </step>
+     <step>
+      <para>
+       Adicione o atributo <literal>passwd=<replaceable>PASSWORD</replaceable></literal>, salve o arquivo e feche o editor. O comprimento máximo da senha é de oito caracteres.
+      </para>
+      <screen>&lt;graphics type='vnc' port='-1' autoport='yes' passwd='PASSWORD'/&gt;</screen>
+     </step>
+     <step>
+      <para>
+       Reiniciar &libvirtd;:
+      </para>
+      <screen>&prompt.sudo;systemctl restart libvirtd</screen>
+     </step>
+     <step>
+      <para>
+       Reinicie todas as &vmguest;s que estavam em execução antes de alterar a configuração. As &vmguest;s que não foram reiniciadas não podem usar autenticação por senha para conexões VNC.
+      </para>
+     </step>
+    </procedure>
+    <warning>
+     <title>Segurança do protocolo VNC</title>
+     <para>
+      O protocolo VNC não é considerado seguro. Embora a senha seja enviada criptografada, ela pode estar vulnerável quando um invasor consegue interceptar tanto a senha criptografada quanto a chave de criptografia. Portanto, recomenda-se usar o VNC com TLS/SSL ou tunelado via SSH. <command>virt-viewer</command> e &vmm; suportam ambos os métodos.
+     </para>
+    </warning>
+   </section>
+  </section>
+ </section>
+ <section xml:id="sec-libvirt-connect-connecting">
+  <title>Conectando-se a um &vmhost;</title>
+
+  <para>
+   Para conectar-se a um hipervisor com &libvirt;, você precisa especificar um identificador uniforme de recurso (URI). Este URI é necessário com <command>virsh</command> e <command>virt-viewer</command> (exceto ao trabalhar como &rootuser; no &vmhost;) e é opcional para o &vmm;. Embora este último possa ser chamado com um parâmetro de conexão (por exemplo, <command>virt-manager -c qemu:///system</command>), ele também oferece uma interface gráfica para criar URIs de conexão. Consulte <xref linkend="sec-libvirt-connect-connecting-vmm"/> para obter os detalhes.
+  </para>
+
+  <screen><replaceable>HYPERVISOR</replaceable><co xml:id="co-libvirt-connect-hyperv"/><replaceable>+PROTOCOL</replaceable><co xml:id="co-libvirt-connect-protocol"/>://<replaceable>USER@REMOTE</replaceable><co xml:id="co-libvirt-connect-remote"/>/<replaceable>CONNECTION_TYPE</replaceable><co xml:id="co-libvirt-connect-type"/></screen>
+
+  <calloutlist>
+   <callout arearefs="co-libvirt-connect-hyperv">
+    <para>
+     Especifique o hipervisor. &productname; atualmente suporta os seguintes hipervisores: <option>test</option> (fins de teste), <option>qemu</option> (opção &kvm;). Esse parâmetro é obrigatório.
+    </para>
+   </callout>
+   <callout arearefs="co-libvirt-connect-protocol">
+    <para>
+     Ao conectar-se a um host remoto, especifique o protocolo aqui. Pode ser um dos seguintes: <option>ssh</option> (conexão via túnel SSH), <option>tcp</option> (conexão TCP com autenticação SASL/Kerberos), <option>tls</option> (conexão criptografada TLS/SSL com autenticação via certificados x509).
+    </para>
+   </callout>
+   <callout arearefs="co-libvirt-connect-remote">
+    <para>
+     Ao conectar-se a um host remoto, especifique o nome de usuário e o nome de host remoto. Se nenhum nome de usuário for especificado, será usado o nome de usuário de quem executou o comando (<envar>$USER</envar>). Consulte abaixo para obter mais informações. Para conexões TLS, o nome de host precisa ser especificado exatamente como no certificado x509.
+    </para>
+   </callout>
+   <callout arearefs="co-libvirt-connect-type">
+    <para>
+     Ao conectar-se ao hipervisor <literal>&qemu;/&kvm;</literal>, dois tipos de conexão são aceitos: <option>system</option> para direitos de acesso total, ou <option>session</option> para acesso restrito. Como o acesso <option>session</option> não é suportado no &productname;, esta documentação foca no acesso <option>system</option>.
+    </para>
+   </callout>
+  </calloutlist>
+
+  <variablelist>
+   <title>Exemplos de URIs de conexão de hipervisor</title>
+   <varlistentry>
+    <term><option>test:///default</option></term>
+    <listitem>
+     <para>
+      Conecte-se ao hipervisor de teste local.
+     </para>
+    </listitem>
+   </varlistentry>
+   <varlistentry>
+    <term><option>qemu+ssh://&exampleuser_plain;@&wsIVname;/system</option></term>
+    <listitem>
+     <para>
+      Conecte-se ao hipervisor &qemu; no host remoto &wsIVname;. A conexão é estabelecida via um túnel SSH.
+     </para>
+    </listitem>
+   </varlistentry>
+   <varlistentry>
+    <term><option>qemu+tls://&wsIIIname;/system</option></term>
+    <listitem>
+     <para>
+      Conecte-se ao hipervisor &qemu; no host remoto &wsIVname;. A conexão é estabelecida usando TLS/SSL.
+     </para>
+    </listitem>
+   </varlistentry>
+  </variablelist>
+
+  <para>
+   Para mais detalhes e exemplos, consulte a documentação do &libvirt; em <link xlink:href="https://libvirt.org/uri.html"></link>.
+  </para>
+
+  <note>
+   <title>Nomes de usuário em URIs</title>
+   <para>
+    Um nome de usuário precisa ser especificado ao usar autenticação de socket Unix (independentemente de estar usando o esquema de autenticação de usuário/senha ou &pk;). Isso se aplica a todas as conexões SSH e locais.
+   </para>
+   <para>
+    Não há necessidade de especificar um nome de usuário ao usar autenticação SASL (para conexões TCP ou TLS) ou ao não realizar autenticação adicional do lado do servidor para conexões TLS. Com SASL, o nome de usuário não é avaliado&mdash;; você é solicitado a fornecer uma combinação de usuário/senha SASL em qualquer caso.
+   </para>
+  </note>
+
+  <!-- tbazant 2014-09-26: note from jfehlig -> postponing to SLE12SP1 please
+       Section "11.3.1 “system” Access for Non-Privileged Users" is not right.
+       Changing 'user=' and 'group=' in /etc/libvirt/qemu.conf changes the user
+       and group each VM runs as (i.e, the user:group used to launch the VM's
+       associated qemu process).  This improves host security, ensuring a rouge
+       VM Guest is not running as root.  (BTW, this is an improvement wrt
+       SLES11, where libvirt launches qemu processes as user:group root:root.)
+  -->
+
+  <section xml:id="sec-libvirt-connect-connecting-dac">
+   <title>Acesso <quote>system</quote> para usuários não privilegiados</title>
+   <para>
+    Como mencionado acima, uma conexão com o hipervisor &qemu; pode ser estabelecida usando dois protocolos diferentes: <literal>session</literal> e <literal>system</literal>. Uma conexão <quote>de sessão</quote> é gerada com os mesmos privilégios que o programa cliente. Tal conexão destina-se à virtualização de desktop, pois apresenta restrições: por exemplo, não permite atribuir dispositivos USB/PCI nem configurar redes virtuais, e o acesso remoto a &libvirtd; é limitado.
+   </para>
+   <para>
+    A conexão <quote>de sistema</quote> destinada à virtualização de servidor não possui restrições funcionais, mas, por padrão, só é acessível por &rootuser;. No entanto, com a adição do driver DAC (controle de acesso discricionário) ao &libvirt;, agora é possível conceder aos usuários não privilegiados acesso <quote>de sistema</quote>. Para conceder acesso <quote>de sistema</quote> ao usuário &exampleuser;, proceda da seguinte forma:
+   </para>
+   <procedure>
+    <title>Concedendo acesso <quote>de sistema</quote> a um usuário comum</title>
+    <step>
+     <para>
+      Habilite o acesso via sockets Unix, conforme descrito em <xref linkend="sec-libvirt-connect-auth-libvirt-traditional"/>. Nesse exemplo, o acesso ao libvirt é concedido a todos os membros do grupo <systemitem class="groupname">libvirt</systemitem>, e &exampleuser; passa a fazer parte desse grupo. Isso garante que &exampleuser; possa se conectar usando <command>virsh</command> ou &vmm;.
+     </para>
+    </step>
+    <step>
+     <para>
+      Edite <filename>/etc/libvirt/qemu.conf</filename> e altere a configuração da seguinte forma:
+     </para>
+     <screen>user = "tux"
+     group = "libvirt"
+     dynamic_ownership = 1</screen>
+     <para>
+      Isso garante que os &vmguest;s sejam iniciados por &exampleuser; e que os recursos vinculados ao convidado, por exemplo, discos virtuais, possam ser acessados e modificados por &exampleuser;.
+     </para>
+    </step>
+    <step>
+     <para>
+      Torne &exampleuser; um membro do grupo <systemitem class="groupname">kvm</systemitem>:
+     </para>
+     <screen>&prompt.sudo;usermod --append --groups kvm &exampleuser_plain;</screen>
+     <para>
+      Esta etapa é necessária para conceder acesso ao <filename>/dev/kvm</filename>, o que é necessário para iniciar &vmguest;s.
+     </para>
+    </step>
+    <step>
+     <para>
+      Reinicie &libvirtd;:
+     </para>
+     <screen>&prompt.sudo;systemctl restart libvirtd</screen>
+    </step>
+   </procedure>
+  </section>
+
+  <section xml:id="sec-libvirt-connect-connecting-vmm">
+   <title>Gerenciando conexões com &vmm;</title>
+   <para>
+    O &vmm; usa um <literal>Connection</literal> para cada &vmhost; que gerencia. Cada conexão contém todos os &vmguest;s no respectivo host. Por padrão, uma conexão com o host local já está configurada e conectada.
+   </para>
+   <para>
+    Todas as conexões configuradas são exibidas na janela principal do &vmm;. Conexões ativas são marcadas com um pequeno triângulo, no qual você pode clicar para recolher ou expandir a lista de &vmguest;s para esta conexão.
+   </para>
+   <para>
+    Conexões inativas são listadas em cinza e são marcadas com <literal>Not
+    Connected</literal>. Clique duas vezes nele ou clique nele com o botão direito e escolha <guimenu>Conectar</guimenu> no menu de contexto. Você também pode <guimenu>Excluir</guimenu> uma conexão existente a partir deste menu.
+   </para>
+   <note>
+    <title>Editando conexões existentes</title>
+    <para>
+     Não é possível editar uma conexão existente. Para alterar uma conexão, crie uma nova com os parâmetros desejados e exclua a <quote>antiga</quote>.
+    </para>
+   </note>
+   <para>
+    Para adicionar uma nova conexão no &vmm;, proceda da seguinte forma:
+   </para>
+   <procedure>
+    <step>
+     <para>
+      Escolha <menuchoice> <guimenu>Arquivo</guimenu> <guimenu>Adicionar Conexão</guimenu> </menuchoice>
+     </para>
+    </step>
+    <step>
+     <para>
+      Escolha o <guimenu>Hipervisor</guimenu> do host (<guimenu>&qemu;/KVM</guimenu>)
+     </para>
+    </step>
+    <step performance="optional">
+     <para>
+      Para configurar uma conexão remota, escolha <guimenu>Conectar ao host remoto</guimenu>. Para obter mais informações, consulte <xref linkend="sec-libvirt-connect-remote"/>.
+     </para>
+     <para>
+      No caso de uma conexão remota, especifique o <guimenu>Nome do host</guimenu> da máquina remota no formato <literal><replaceable>USERNAME</replaceable>@<replaceable>REMOTE
+      _HOST</replaceable></literal>.
+     </para>
+     <important>
+      <title>Especificando um nome de usuário</title>
+      <para>
+       Não é necessário especificar um nome de usuário para conexões TCP e TLS: nesses casos, ele não é avaliado. No entanto, para conexões SSH, especificar um nome de usuário é necessário quando você deseja se conectar como um usuário diferente de <systemitem class="username">root</systemitem>.
+      </para>
+     </important>
+    </step>
+    <step>
+     <para>
+      Se você não quiser que a conexão seja iniciada automaticamente ao iniciar o &vmm;, desative <guimenu>Conectar automaticamente</guimenu>.
+     </para>
+    </step>
+    <step>
+     <para>
+      Conclua a configuração clicando em <guimenu>Conectar</guimenu>.
+     </para>
+    </step>
+   </procedure>
+  </section>
+ </section>
+ <section xml:id="sec-libvirt-connect-remote">
+  <title>Configurando conexões remotas</title>
+
+  <para>
+   Um grande benefício do &libvirt; é a capacidade de gerenciar &vmguest;s em diferentes hosts remotos a partir de um local central. Esta seção fornece instruções detalhadas sobre como configurar o servidor e o cliente para permitir conexões remotas.
+  </para>
+
+  <section xml:id="sec-libvirt-connect-remote-ssh">
+   <title>Túnel remoto sobre SSH (<literal>qemu+ssh</literal>)</title>
+   <para>
+    Habilitar uma conexão remota que é tunelada sobre SSH no &vmhost; requer apenas a capacidade de aceitar conexões SSH. Certifique-se de que o daemon SSH esteja iniciado (<command>systemctl status sshd</command>) e que as portas para o serviço <systemitem class="service">SSH</systemitem> estejam abertas no gateway de segurança.
+   </para>
+   <para>
+    A autenticação de usuários para conexões SSH pode ser feita com base nas permissões tradicionais dos arquivos e em seus proprietários (usuários e grupos), conforme descrito em <xref linkend="sec-libvirt-connect-auth-libvirt-traditional"/>. Conectar-se como usuário &exampleuser_plain; (<literal>qemu+ssh://&exampleuser_plain;sIVname;/system</literal>) funciona imediatamente e não requer configuração adicional do lado do &libvirt;.
+   </para>
+   <para>
+    Ao conectar via SSH <literal>qemu+ssh://<replaceable>USER</replaceable>@<replaceable>SYSTEM</replaceable></literal>, você precisa fornecer a senha de <replaceable>USER</replaceable>. Isso pode ser evitado copiando sua chave pública para <filename>~<replaceable>USER</replaceable>/.ssh/authorized_keys</filename> no &vmhost;.
+   </para>
+  </section>
+
+  <section xml:id="sec-libvirt-connect-remote-tls">
+   <title>Conexão remota TLS/SSL com certificado x509 (<literal>qemu+tls</literal></title>
+   <para>
+    Usar conexões TCP com criptografia TLS/SSL e autenticação via certificados x509 é muito mais complicado de configurar do que SSH, mas é muito mais escalável. Use este método se você precisar gerenciar vários &vmhost;s com um número variável de administradores.
+   </para>
+   <section xml:id="sec-libvirt-connect-remote-tls-concept">
+    <title>Conceito básico</title>
+    <para>
+     O protocolo TLS (Transport Layer Security) criptografa a comunicação entre dois computadores usando certificados. O computador que inicia a conexão é sempre considerado o <quote>cliente</quote>, usando um <quote>certificado de cliente</quote>, enquanto o computador receptor é sempre considerado o <quote>servidor</quote>, usando um <quote>certificado de servidor</quote>. Este cenário se aplica, por exemplo, se você gerencia seus &vmhost;s a partir de um desktop central.
+    </para>
+    <para>
+     Se as conexões forem iniciadas a partir de ambos os computadores, cada um precisa ter um certificado de cliente <emphasis>e</emphasis> um de servidor. Este é o caso, por exemplo, se você migrar um &vmguest; de um host para outro.
+    </para>
+    <para>
+     Cada certificado x509 tem um arquivo de chave privada correspondente. Somente a combinação de certificado e arquivo de chave privada pode identificar-se corretamente. Para garantir que um certificado foi emitido pelo proprietário presumido, ele é assinado e emitido por uma autoridade central de certificados chamada autoridade certificadora (CA). Tanto os certificados do cliente quanto os do servidor devem ser emitidos pela mesma CA.
+    </para>
+    <important>
+     <title>Autenticação de usuário</title>
+     <para>
+      Usar uma conexão TLS/SSL remota apenas garante que dois computadores tenham permissão para se comunicar em uma determinada direção. Restringir o acesso a determinados usuários pode ser alcançado indiretamente no lado do cliente, restringindo o acesso aos certificados. Para obter mais informações, consulte <xref linkend="sec-libvirt-connect-remote-tls-security"/>. 
+     </para>
+     <para>
+      &libvirt; também suporta autenticação de usuário no servidor com SASL. Para obter mais informações, consulte <xref linkend="sec-libvirt-connect-remote-tls-sasl"/>.
+     </para>
+    </important>
+   </section>
+   <section xml:id="sec-libvirt-connect-remote-tls-server">
+    <title>Configurando o &vmhost;</title>
+    <para>
+     O &vmhost; é a máquina que recebe as conexões. Portanto, os certificados do <emphasis>servidor</emphasis> precisam ser instalados. O certificado da CA também precisa ser instalado. Quando os certificados estiverem instalados, o suporte a TLS poderá ser ativado para &libvirt;.
+    </para>
+    <procedure>
+     <step>
+      <para>
+       Crie o certificado do servidor e exporte-o junto com o respectivo certificado da CA.
+      </para>
+     </step>
+     <step>
+      <para>
+       Crie os seguintes diretórios no &vmhost;:
+      </para>
+      <screen>&prompt.sudo;mkdir -p /etc/pki/CA/ /etc/pki/libvirt/private/</screen>
+      <para>
+       Instale os certificados da seguinte forma:
+      </para>
+      <screen>&prompt.sudo;/etc/pki/CA/cacert.pem
+      &prompt.sudo;/etc/pki/libvirt/servercert.pem
+      &prompt.sudo;/etc/pki/libvirt/private/serverkey.pem</screen>
+      <important>
+       <title>Restrinja o acesso aos certificados</title>
+       <para>
+        Certifique-se de restringir o acesso aos certificados, conforme explicado em <xref linkend="sec-libvirt-connect-remote-tls-security"/>.
+       </para>
+      </important>
+     </step>
+     <step>
+      <para>
+       Habilite o suporte a TLS ativando o socket relevante e reiniciando o &libvirtd;:
+      </para>
+      <screen>
+       &prompt.sudo;systemctl stop libvirtd.service
+       &prompt.sudo;systemctl enable --now libvirtd-tls.socket
+       &prompt.sudo;systemctl start libvirtd.service
+      </screen>
+     </step>
+     <step>
+      <para>
+       Por padrão, o &libvirt; usa a porta TCP 16514 para aceitar conexões TLS seguras. Abra esta porta no gateway de segurança.
+      </para>
+     </step>
+    </procedure>
+    <important>
+     <title>Reiniciando o &libvirtd; com TLS habilitado</title>
+     <para>
+      Se você habilitar TLS para o &libvirt;, os certificados do servidor precisam estar instalados; caso contrário, a reinicialização do &libvirtd; falhará. Você também precisa reiniciar o &libvirtd; caso altere os certificados.
+     </para>
+    </important>
+   </section>
+   <section xml:id="sec-libvirt-connect-remote-tls-client">
+    <title>Configurando o cliente e testando a configuração</title>
+    <para>
+     O cliente é a máquina que inicia as conexões. Portanto, os certificados do <emphasis>cliente</emphasis> precisam estar instalados. O certificado da CA também precisa ser instalado.
+    </para>
+    <procedure>
+     <step>
+      <para>
+       Crie o certificado do cliente e exporte-o juntamente com o respectivo certificado da CA.
+      </para>
+     </step>
+     <step>
+      <para>
+       Crie os seguintes diretórios no cliente:
+      </para>
+      <screen>&prompt.sudo;mkdir -p /etc/pki/CA/ /etc/pki/libvirt/private/</screen>
+      <para>
+       Instale os certificados da seguinte forma:
+      </para>
+      <screen>&prompt.sudo;/etc/pki/CA/cacert.pem
+      &prompt.sudo;/etc/pki/libvirt/clientcert.pem
+      &prompt.sudo;/etc/pki/libvirt/private/clientkey.pem</screen>
+      <important>
+       <title>Restrinja o acesso aos certificados</title>
+       <para>
+        Certifique-se de restringir o acesso aos certificados, conforme explicado em <xref linkend="sec-libvirt-connect-remote-tls-security"/>.
+       </para>
+      </important>
+     </step>
+     <step>
+      <para>
+       Teste a configuração cliente/servidor executando o seguinte comando. Substitua <replaceable>&wsIVname;</replaceable> pelo nome do seu &vmhost;. Especifique o mesmo nome de host totalmente qualificado usado ao criar o certificado do servidor.
+      </para>
+      <screen>#&qemu;/&kvm;
+      virsh -c qemu+tls://<replaceable>&wsIVname;</replaceable>/system list --all</screen>
+      <para>
+       Se sua configuração estiver correta, você poderá ver uma lista de todos os &vmguest; registrados no &libvirt; no &vmhost;.
+      </para>
+     </step>
+    </procedure>
+   </section>
+   <section xml:id="sec-libvirt-connect-remote-tls-vnc">
+    <title>Habilitando VNC para conexões TLS/SSL</title>
+    <para>
+     Atualmente, a comunicação VNC sobre TLS é suportada apenas por algumas ferramentas. Visualizadores de VNC comuns, como <command>tightvnc</command> ou <command>tigervnc</command>, não suportam TLS/SSL.
+    </para>
+    <section xml:id="sec-libvirt-connect-remote-tls-vnc-server">
+     <title>VNC sobre TLS/SSL: configuração do &vmhost;</title>
+     <para>
+      Para acessar o console gráfico via VNC sobre TLS/SSL, você precisa configurar o &vmhost; da seguinte maneira:
+     </para>
+     <procedure>
+      <step>
+       <para>
+        Abra as portas para o serviço <systemitem class="service">VNC</systemitem> no seu gateway de segurança.
+       </para>
+      </step>
+      <step>
+       <para>
+        Crie um diretório <filename>/etc/pki/libvirt-vnc</filename> e vincule os certificados a este diretório da seguinte forma:
+       </para>
+       <screen>&prompt.sudo;mkdir -p /etc/pki/libvirt-vnc &amp;&amp; cd /etc/pki/libvirt-vnc
+       &prompt.sudo;ln -s /etc/pki/CA/cacert.pem ca-cert.pem
+       &prompt.sudo;ln -s /etc/pki/libvirt/servercert.pem server-cert.pem
+       &prompt.sudo;ln -s /etc/pki/libvirt/private/serverkey.pem server-key.pem</screen>
+      </step>
+      <step>
+       <para>
+        Edite <filename>/etc/libvirt/qemu.conf</filename> e configure os seguintes parâmetros:
+       </para>
+       <screen>vnc_listen = "0.0.0.0"
+       vnc_tls = 1
+       vnc_tls_x509_verify = 1</screen>
+      </step>
+      <step>
+       <para>
+        Reinicie a &libvirtd;:
+       </para>
+       <screen>&prompt.sudo;systemctl restart libvirtd</screen>
+       <important>
+        <title>Os &vmguest; precisam ser reiniciados</title>
+        <para>
+         A configuração VNC TLS só é definida ao iniciar um &vmguest;. Portanto, você precisa reiniciar todas as máquinas que estavam em execução antes de fazer a alteração de configuração.
+        </para>
+       </important>
+      </step>
+     </procedure>
+    </section>
+    <section xml:id="sec-libvirt-connect-remote-tls-vnc-client">
+     <title>VNC sobre TLS/SSL: configuração do cliente</title>
+     <para>
+      A única ação necessária no lado do cliente é colocar os certificados de cliente x509 em um local reconhecido pelo cliente de sua escolha. No entanto, &vmm; e <command>virt-viewer</command> esperam os certificados em um local diferente. &vmm; pode ler a partir de um local de todo o sistema aplicado a todos os usuários, ou de um local por usuário.
+     </para>
+     <variablelist>
+      <varlistentry>
+       <term><emphasis role="bold"> &vmm; (<command>virt-manager</command>) </emphasis></term>
+       <listitem>
+        <para>
+         Para conectar ao host remoto, &vmm; requer a configuração explicada em <xref linkend="sec-libvirt-connect-remote-tls-client"/>. Para conseguir se conectar via VNC, os certificados do cliente também precisam ser colocados nos seguintes locais:
+        </para>
+        <variablelist>
+         <varlistentry>
+          <term>Local de todo o sistema</term>
+          <listitem>
+           <simplelist>
+            <member>
+             <filename>/etc/pki/CA/cacert.pem</filename>
+            </member>
+            <member>
+             <filename>/etc/pki/libvirt-vnc/clientcert.pem</filename>
+            </member>
+            <member>
+             <filename>/etc/pki/libvirt-vnc/private/clientkey.pem</filename>
+            </member>
+           </simplelist>
+          </listitem>
+         </varlistentry>
+         <varlistentry>
+          <term>Local por usuário</term>
+          <listitem>
+           <simplelist>
+            <member>
+             <filename>/etc/pki/CA/cacert.pem</filename>
+            </member>
+            <member>
+             <filename>~/.pki/libvirt-vnc/clientcert.pem</filename>
+            </member>
+            <member>
+             <filename>~/.pki/libvirt-vnc/private/clientkey.pem</filename>
+            </member>
+           </simplelist>
+          </listitem>
+         </varlistentry>
+        </variablelist>
+       </listitem>
+      </varlistentry>
+      <varlistentry>
+       <term><emphasis role="bold"><command>virt-viewer</command></emphasis></term>
+       <listitem>
+        <para>
+         <command>virt-viewer</command> aceita apenas certificados de um local de todo o sistema:
+        </para>
+        <simplelist>
+         <member>
+          <filename>/etc/pki/CA/cacert.pem</filename>
+         </member>
+         <member>
+          <filename>/etc/pki/libvirt-vnc/clientcert.pem</filename>
+         </member>
+         <member>
+          <filename>/etc/pki/libvirt-vnc/private/clientkey.pem</filename>
+         </member>
+        </simplelist>
+       </listitem>
+      </varlistentry>
+     </variablelist>
+     <important>
+      <title>Restrinja o acesso aos certificados</title>
+      <para>
+       Certifique-se de restringir o acesso aos certificados, conforme explicado em <xref linkend="sec-libvirt-connect-remote-tls-security"/>.
+      </para>
+     </important>
+    </section>
+   </section>
+   <section xml:id="sec-libvirt-connect-remote-tls-security">
+    <title>Restringindo o acesso (considerações de segurança)</title>
+    <para>
+     Cada certificado x509 consiste em duas partes: o certificado público e uma chave privada. Um cliente só pode se autenticar usando ambas as partes. Portanto, qualquer usuário que tenha acesso de leitura ao certificado do cliente e sua chave privada pode acessar seu &vmhost;. Por outro lado, uma máquina arbitrária equipada com o certificado de servidor completo pode fingir ser o &vmhost;. Como isso não é desejável, o acesso a pelo menos os arquivos de chave privada precisa ser restrito o máximo possível. A maneira mais fácil de controlar o acesso a um arquivo de chave é usar permissões de acesso.
+    </para>
+    <variablelist>
+     <varlistentry>
+      <term><emphasis role="bold">Certificados do servidor</emphasis></term>
+      <listitem>
+       <para>
+        Os certificados do servidor precisam ser legíveis para processos &qemu;. No &productname; &qemu;, os processos iniciados a partir de ferramentas &libvirt; pertencem ao &rootuser;, portanto, é suficiente que o &rootuser; possa ler os certificados:
+       </para>
+       <screen>&prompt.user;chmod 700 /etc/pki/libvirt/private/
+       &prompt.user;chmod 600 /etc/pki/libvirt/private/serverkey.pem</screen>
+       <para>
+        Se você alterar a propriedade para processos &qemu; no <filename>/etc/libvirt/qemu.conf</filename>, também precisará ajustar a propriedade do arquivo de chave.
+       </para>
+      </listitem>
+     </varlistentry>
+     <varlistentry>
+      <term><emphasis role="bold">Certificados de cliente de todo o sistema</emphasis></term>
+      <listitem>
+       <para>
+        Para controlar o acesso a um arquivo de chave que está disponível em todo o sistema, restrinja o acesso de leitura a um determinado grupo, para que apenas os membros desse grupo possam ler o arquivo de chave. No exemplo a seguir, um grupo <systemitem class="groupname">libvirt</systemitem> é criado, e a propriedade de grupo do arquivo <filename>clientkey.pem</filename> e seu diretório pai é definida como <systemitem class="groupname">libvirt</systemitem>. Depois disso, as permissões de acesso são restritas ao proprietário e ao grupo. Finalmente, o usuário &exampleuser; é adicionado ao grupo <systemitem class="groupname">libvirt</systemitem> e, assim, pode acessar o arquivo de chave.
+       </para>
+       <screen>CERTPATH="/etc/pki/libvirt/"
+       # create group libvirt
+       groupadd libvirt
+       # change ownership to user root and group libvirt
+       chown root.libvirt $CERTPATH/private $CERTPATH/clientkey.pem
+       # restrict permissions
+       chmod 750 $CERTPATH/private
+       chmod 640 $CERTPATH/private/clientkey.pem
+       # add user tux to group libvirt
+       usermod --append --groups libvirt tux</screen>
+      </listitem>
+     </varlistentry>
+     <varlistentry>
+      <term><emphasis role="bold">Certificados por usuário</emphasis></term>
+      <listitem>
+       <para>
+        Certificados de cliente específicos do usuário para acessar o console gráfico de um &vmguest; via VNC precisam ser colocados no diretório home do usuário em <filename>~/.pki</filename>. Ao contrário do SSH, por exemplo, o visualizador VNC que usa esses certificados não verifica as permissões de acesso do arquivo de chave privada. Portanto, é responsabilidade exclusiva do usuário garantir que o arquivo de chave não seja legível por outros.
+       </para>
+      </listitem>
+     </varlistentry>
+    </variablelist>
+    <section xml:id="sec-libvirt-connect-remote-tls-server-restrict">
+     <title>Restringindo o acesso do lado do servidor</title>
+     <para>
+      Por padrão, todo cliente equipado com certificados de cliente apropriados pode se conectar a um &vmhost; que aceite conexões TLS. Portanto, é possível usar autenticação adicional do lado do servidor com SASL, conforme descrito em <xref linkend="sec-libvirt-connect-auth-libvirt-sasl"/>.
+     </para>
+     <para>
+      Também é possível restringir o acesso com uma lista de permissão de DNs (nomes distintos), para que apenas clientes com um certificado correspondente a um DN da lista possam se conectar.
+     </para>
+     <para>
+      Adicione uma lista de DNs permitidos ao <literal>tls_allowed_dn_list</literal> em <filename>/etc/libvirt/libvirtd.conf</filename>. Esta lista pode conter caracteres curinga. Não especifique uma lista vazia, pois isso resultaria na recusa de todas as conexões.
+     </para>
+     <screen>tls_allowed_dn_list = [
+     "C=US,L=Provo,O=SUSE Linux Products GmbH,OU=*,CN=&wsIIname;,EMAIL=*",
+     "C=DE,L=Nuremberg,O=SUSE Linux Products GmbH,OU=Documentation,CN=*"]</screen>
+     <para>
+      Obtenha o nome distinto de um certificado com o seguinte comando:
+     </para>
+     <screen>&prompt.user;certtool -i --infile /etc/pki/libvirt/clientcert.pem | grep "Subject:"</screen>
+     <para>
+      Reinicie o &libvirtd; após ter alterado a configuração:
+     </para>
+     <screen>&prompt.sudo;systemctl restart libvirtd</screen>
+    </section>
+   </section>
+   <section xml:id="sec-libvirt-connect-remote-tls-sasl">
+    <title>Autenticação central de usuário com SASL para sockets TLS</title>
+    <!-- fs 2010-11-11:
+         SASL for VNC: http://bugzilla.suse.com/show_bug.cgi?id=652927
+    -->
+    <para>
+     Uma autenticação direta de usuário via TLS não é possível&mdash;isso é tratado indiretamente em cada cliente por meio das permissões de leitura para os certificados, conforme explicado em <xref linkend="sec-libvirt-connect-remote-tls-security"/>. No entanto, se for necessária uma autenticação de usuário centralizada baseada em servidor, o &libvirt; também permite usar SASL (Simple Authentication and Security Layer) sobre TLS para autenticação direta de usuário. Consulte o <xref linkend="sec-libvirt-connect-auth-libvirt-sasl"/> para ver os detalhes da configuração.
+    </para>
+   </section>
+   <section xml:id="sec-libvirt-connect-remote-tls-troubleshoot">
+    <title>Solução de problemas</title>
+    <para/>
+    <section xml:id="sec-libvirt-connect-remote-tls-troubleshoot-no-connect">
+     <title>&vmm;/<command>virsh</command> não conseguem se conectar ao servidor</title>
+     <para>
+      Verifique o seguinte na ordem indicada:
+     </para>
+     <simplelist>
+      <member>
+       É um problema no gateway de segurança (a porta TCP 16514 precisa estar aberta no servidor)?
+      </member>
+      <member>
+       O certificado do cliente (certificado e chave) pode ser lido pelo usuário que iniciou o &vmm;/<command>virsh</command>?
+      </member>
+      <member>
+       O mesmo nome de host totalmente qualificado que consta no certificado do servidor foi especificado na conexão?
+      </member>
+      <member>
+       O TLS está habilitado no servidor (<literal>listen_tls =
+       1</literal>)?
+      </member>
+      <member>
+       O &libvirtd; foi reiniciado no servidor?
+      </member>
+     </simplelist>
+    </section>
+    <section xml:id="sec-libvirt-connect-remote-tls-troubleshoot-vnc">
+     <title>Falha na conexão VNC</title>
+     <para>
+      Certifique-se de que você pode se conectar ao servidor remoto usando &vmm;. Se sim, verifique se a máquina virtual no servidor foi iniciada com suporte a TLS. O nome da máquina virtual no exemplo a seguir é <literal>sles</literal>.
+     </para>
+     <screen>&prompt.user;ps ax | grep qemu | grep "\-name sles" | awk -F" -vnc " '{ print FS $2 }'</screen>
+     <para>
+      Se a saída não começar com uma string semelhante à seguinte, a máquina não foi iniciada com suporte a TLS e deve ser reiniciada.
+     </para>
+     <screen> -vnc 0.0.0.0:0,tls,x509verify=/etc/pki/libvirt</screen>
+    </section>
+   </section>
+  </section>
+ </section>
+</topic>

@@ -1,0 +1,257 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-configure-ntp"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>使用 <systemitem>chrony</systemitem> 配置 NTP 服务器</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        本节介绍了如何使用 <systemitem>chrony</systemitem> 配置 NTP 服务，以保持 PXE 服务器时钟准确，并在需要时为 &productname; &productnumber; 安装过程中的 PXE 客户端提供时间同步。正确的时间同步可避免证书验证错误，并确保网络安装期间系统日志的时间戳准确。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-configure-ntp-intro">
+    <title>NTP 时间同步在 PXE 引导中的作用</title>
+    <para>
+      同步的时间可避免 HTTPS 连接期间的证书验证错误，并保持日志时间戳准确，尽管 NTP 对于 PXE 部署的正常工作并非严格必需。PXE 服务器本身是否需要为 PXE 客户端提供时间服务，取决于您的网络：
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          如果 PXE 客户端已经能够连接到 PXE 服务器以外的 NTP 源（例如独立于 PXE 服务器运行的网关或路由器；本文其余部分均采用这种设置，示例网络中的 NTP 服务器是位于 <literal>192.168.1.1</literal> 的网关），则您只需要 <systemitem>chrony</systemitem> 来保持 PXE 服务器自身的时钟准确。PXE 客户端通过 DHCP 从该外部源获取其 NTP 服务器地址，而不是从 PXE 服务器获取。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          如果 PXE 服务器同时也充当网络网关（例如在物理隔离或其他形式隔离、且客户端无法连接到其他 NTP 源的测试网络中），请按如下所示在 PXE 服务器上配置 <systemitem>chrony</systemitem>，以便同时为这些客户端提供时间服务。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-configure-ntp-reqs">
+    <title>配置 chrony NTP 服务的先决条件</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          已安装 <package>chrony</package> 软件包。
+        </para>
+<screen>&prompt.sudo;<command>zypper install chrony</command></screen>
+      </listitem>
+      <listitem>
+        <para>
+          能通过网络连接到上游 NTP 服务器。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          具备配置 NTP 服务的管理员权限。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-configure-ntp-setup">
+    <title>配置 <systemitem>chrony</systemitem> NTP 服务</title>
+    <para>
+      <systemitem>chrony</systemitem> 服务具备 NTP 功能，既能够自动与上游服务器实现时间同步，又拥有为网络客户端提供本地时间服务的能力。
+    </para>
+    <procedure xml:id="proc-configure-chrony">
+      <title>设置 <systemitem>chrony</systemitem> NTP 服务器</title>
+      <step>
+        <para>
+          启用并启动 <systemitem>chrony</systemitem> 服务：
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable --now chronyd.service</command></screen>
+      </step>
+      <step>
+        <para>
+          （可选）如果 PXE 客户端无法连接到 PXE 服务器以外的 NTP 源（例如，因为 PXE 服务器同时充当网络网关），则允许 PXE 客户端从该服务器同步时间：
+        </para>
+<screen>&prompt.sudo;<command>cat >> /etc/chrony.conf &lt;&lt; 'EOF'</command>
+# Allow NTP clients on the PXE network to sync from this server
+allow 192.168.1.0/24
+allow 2001:db8:0:1::/64
+EOF
+</screen>
+        <para>
+          重启 <systemitem>chrony</systemitem> 以应用该更改：
+        </para>
+<screen>&prompt.sudo;<command>systemctl restart chronyd.service</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-configure-ntp-verify">
+    <title>验证 NTP 配置</title>
+    <para>
+      测试 NTP 服务功能，确保时间同步正常工作。
+    </para>
+    <procedure xml:id="proc-verify-ntp">
+      <title>测试 NTP 服务器功能</title>
+      <step>
+        <para>
+          检查 <systemitem>chrony</systemitem> 服务状态：
+        </para>
+<screen>&prompt.user;<command>systemctl status chronyd.service</command></screen>
+      </step>
+      <step>
+        <para>
+          查看当前时间同步状态：
+        </para>
+<screen>&prompt.user;<command>chronyc tracking</command></screen>
+      </step>
+      <step>
+        <para>
+          列出已配置的 NTP 源：
+        </para>
+<screen>&prompt.user;<command>chronyc sources</command></screen>
+      </step>
+      <step>
+        <para>
+          查看 NTP 服务器统计信息：
+        </para>
+<screen>&prompt.user;<command>chronyc sourcestats</command></screen>
+      </step>
+      <step>
+        <para>
+          （可选）如果您已配置 <systemitem>chrony</systemitem> 为 PXE 客户端提供时间服务，请验证是否已设置 <literal>allow</literal> 指令：
+        </para>
+<screen>&prompt.user;<command>grep allow /etc/chrony.conf</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-configure-ntp-troubleshooting">
+    <title>NTP 配置查错</title>
+    <para>
+      本节介绍了在 PXE 环境中配置 <systemitem>chrony</systemitem> 以提供 NTP 服务时的常见问题。
+    </para>
+    <section xml:id="sles-pxe-server-ntp-troubleshoot-service">
+      <title>chrony 服务启动问题</title>
+      <para>
+        <systemitem>chrony</systemitem> 服务可能会因配置错误或网络连接问题而无法启动。
+      </para>
+      <procedure xml:id="proc-debug-ntp-service">
+        <title>解决 NTP 服务问题</title>
+        <step>
+          <para>
+            检查 <systemitem>chrony</systemitem> 服务状态和日志：
+          </para>
+<screen>&prompt.user;<command>systemctl status chronyd.service</command></screen>
+        </step>
+        <step>
+          <para>
+            查看详细服务日志：
+          </para>
+<screen>&prompt.user;<command>journalctl -u chronyd.service -f</command></screen>
+        </step>
+        <step>
+          <para>
+            测试 <systemitem>chrony</systemitem> 配置：
+          </para>
+<screen>&prompt.sudo;<command>chronyd -Q</command></screen>
+        </step>
+        <step>
+          <para>
+            根据需要重启服务：
+          </para>
+<screen>&prompt.sudo;<command>systemctl restart chronyd.service</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-ntp-troubleshoot-sync">
+      <title>时间同步失败</title>
+      <para>
+        时间同步可能会因网络问题或服务器配置错误而失败。
+      </para>
+      <procedure xml:id="proc-debug-ntp-sync">
+        <title>诊断时间同步问题</title>
+        <step>
+          <para>
+            查看当前同步状态：
+          </para>
+<screen>&prompt.user;<command>chronyc tracking</command></screen>
+        </step>
+        <step>
+          <para>
+            查看 NTP 源连接情况：
+          </para>
+<screen>&prompt.user;<command>chronyc sources -v</command></screen>
+        </step>
+        <step>
+          <para>
+            强制立即同步：
+          </para>
+<screen>&prompt.sudo;<command>chronyc makestep</command></screen>
+        </step>
+        <step>
+          <para>
+            检查系统时间与硬件时钟是否一致：
+          </para>
+<screen>&prompt.user;<command>timedatectl status</command></screen>
+        </step>
+        <step>
+          <para>
+            验证与 NTP 服务器的网络连接：
+          </para>
+<screen>&prompt.user;<command>chronyc activity</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-ntp-troubleshoot-firewall">
+      <title>防火墙和网络问题</title>
+      <para>
+        防火墙规则可能会阻止 NTP 流量，导致时间同步失败。
+      </para>
+      <procedure xml:id="proc-debug-ntp-firewall">
+        <title>解决 NTP 网络连接问题</title>
+        <step>
+          <para>
+            检查防火墙中是否已开放 NTP 端口：
+          </para>
+<screen>&prompt.user;<command>firewall-cmd --list-services | grep ntp</command></screen>
+        </step>
+        <step>
+          <para>
+            根据需要将 NTP 服务添加到防火墙：
+          </para>
+<screen>&prompt.sudo;<command>firewall-cmd --permanent --add-service=ntp</command></screen>
+        </step>
+        <step>
+          <para>
+            重新加载防火墙配置：
+          </para>
+<screen>&prompt.sudo;<command>firewall-cmd --reload</command></screen>
+        </step>
+        <step>
+          <para>
+            手动测试 NTP 连接情况：
+          </para>
+<screen>&prompt.user;<command>ntpdate -q pool.ntp.org</command></screen>
+        </step>
+        <step>
+          <para>
+            检查 <systemitem>chrony</systemitem> 端口使用情况：
+          </para>
+<screen>&prompt.user;<command>ss -ulnp | grep :123</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+  <section xml:id="sles-pxe-server-configure-ntp-next-steps">
+    <title>后续步骤</title>
+    <para>
+      NTP 现已配置。继续配置部署所需的其余 PXE 服务，例如 DHCP。
+    </para>
+  </section>
+</topic>

@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="systemd-mailto"
+       role="task" xml:lang="de-de"
+       xmlns="http://docbook.org/ns/docbook" version="5.2"
+       xmlns:its="http://www.w3.org/2005/11/its"
+       xmlns:xi="http://www.w3.org/2001/XInclude"
+       xmlns:xlink="http://www.w3.org/1999/xlink"
+       xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Einrichten der E-Mail-Benachrichtigung für &systemd;</title>
+    <meta name="maintainer" content="fs@suse.com" its:translate="no"/>
+  </info>
+  <para>
+    Zum Einrichten von E-Mail-Benachrichtigungen bei Fehlern von systemd-Diensten sind mehrere Komponenten erforderlich:
+  </para>
+  <orderedlist>
+    <listitem>
+      <para>
+        Ein korrekt konfigurierter E-Mail-Server (zum Beispiel Postfix) auf dem System, auf dem der Dienst ausgeführt wird (wird in diesem Artikel nicht behandelt). 
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        Ein Skript, das eine E-Mail sendet.
+      </para>
+    </listitem>  
+    <listitem>
+      <para>
+        Ein systemd-Dienst, der das E-Mail-Skript ausführt.
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        Eine Änderung der Dienstdatei des Dienstes, für den die Fehlerbenachrichtigung gesendet werden soll (Hinzufügen einer <literal>OnFailure</literal>-Option und der E-Mail-Empfänger).
+      </para>
+    </listitem>
+  </orderedlist>
+  <section>
+    <title>Das E-Mail-Skript</title>
+    <para>
+      Das Skript benötigt den Dienstnamen als Eingabeparameter. Es ruft eine oder mehrere E-Mail-Adressen aus der Dienstumgebung ab. So können Sie systemweit ein einziges Skript und einen einzigen Dienst für Fehlerbenachrichtigungen verwenden. Jede Dienstdatei gibt ihre eigenen Empfänger für die Fehlerbenachrichtigung an.
+    </para>
+    <procedure>
+      <step>
+        <para>
+          Erstellen Sie das Skript <filename>/usr/local/bin/send_service_failure_email.sh</filename>.
+        </para>
+<screen>#!/bin/sh
+
+# Send an alert email when a systemd service fails (via failure_email@.service)
+# Parameter: Service name (via %i from the service file)
+#
+# Email address(es) (comma separated, no spaces) must be configured in
+# the service file as environment ALERT_EMAILS:
+# Environment="ALERT_EMAILS=mail1@DOMAIN,mail2@DOMAIN"
+#
+
+UNIT="$1"
+
+# Fetch the environment variables from the failing unit
+ENV_VARS=$(systemctl show -p Environment --value "$UNIT")
+# Extract the value of ALERT_EMAILS
+EMAILS=\
+$(printf '%s\n' "$ENV_VARS" | tr ' ' '\n' | grep '^ALERT_EMAILS=' | cut -d= -f2)
+
+
+# Set fallback email address
+if [ -z "$EMAILS" ]; then
+    EMAILS="root@DOMAIN"
+fi
+
+/usr/sbin/sendmail -t &lt;&lt;EOF
+From: $(hostname)@DOMAIN
+To: $EMAILS
+Subject: [ALERT] Systemd service failure for: $UNIT
+
+The systemd service for $UNIT failed to execute on $(hostname) at $(date).
+
+Check journalctl -u $UNIT for details.
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          Ersetzen Sie <replaceable>DOMAIN</replaceable> durch den korrekten Domänennamen. Überprüfen Sie außerdem, ob <command>hostname</command> das gewünschte Ergebnis liefert. Falls nicht, ersetzen Sie es durch eine fest codierte Zeichenfolge. Erwägen Sie abschließend, die Fallback-E-Mail-Adresse zu ändern.
+        </para>
+      </step>  
+      <step>
+        <para>
+          Machen Sie das Skript ausführbar:
+        </para>
+<screen>&prompt.sudo;chmod 755 /usr/local/bin/send_service_failure_email.sh</screen>
+      </step>
+    </procedure>
+  </section>
+  <section>
+    <title>Der systemd-Dienst, der das E-Mail-Skript ausführt</title>
+    <para>
+      Um bei einem Fehler ein Ereignis auszulösen, benötigt systemd eine Dienstdatei, die in einem solchen Fall aufgerufen wird.
+    </para>
+    <procedure>
+      <step>
+      <para>
+        Erstellen Sie die Dienstdatei <filename>/etc/systemd/system/failure_email@.service</filename>.
+      </para>
+<screen>[Unit]
+Description=Send email notification on service failure for %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/send_service_failure_email.sh %i
+</screen>
+      </step>
+      <step>
+        <para>
+          Prüfen Sie die Dienstdatei und beheben Sie die gemeldeten Probleme:
+        </para>
+<screen>&prompt.user;systemd-analyze verify /etc/systemd/system/failure_email@.service</screen>
+        <para>
+        Wenn das Kommando keine Ausgabe zurückgibt, hat die Datei die Überprüfung erfolgreich bestanden.
+        </para>
+      </step>
+      <step>
+        <para>
+          Testen Sie die Prozedur. Starten Sie den Dienst unter Verwendung der <systemitem>dbus</systemitem>-Instanz für Testzwecke. (Sie können jeden anderen Dienst verwenden, der aktuell ausgeführt wird. Dieses Beispiel greift auf dbus zurück, da dieser Dienst definitiv auf jeder &suse;-Installation ausgeführt wird.)
+        </para>
+<screen>&prompt.sudo;systemctl start failure_email@dbus.service</screen>
+        <para>
+          Bei Erfolg erhält die Fallback-E-Mail-Adresse aus der <filename>send_service_failure_email.sh</filename> eine E-Mail mit dem Betreff <literal>[ALERT] Systemd service failure for:
+          dbus</literal>. (Dies ist nur ein Test; es liegt kein Problem mit dem <systemitem>dbus</systemitem>-Dienst vor. Sie können die E-Mail beruhigt löschen, da keine Maßnahmen erforderlich sind).
+        </para>
+        <para>
+          Überprüfen Sie zusätzlich das Journal:
+        </para>
+<screen>&prompt.user;journalctl -u failure_email@dbus.service</screen>
+        <para>
+          Wenn der Test erfolgreich verlaufen ist, fahren Sie mit dem letzten Schritt fort, der die erforderlichen Änderungen an Ihren Dienstdateien vornimmt.
+        </para>
+      </step>
+    </procedure>
+  </section>
+  <section>
+    <title>Bearbeiten von Dienstdateien</title>
+  <procedure>
+    <step>
+      <para>
+        Um eine E-Mail-Benachrichtigung bei einem Dienstfehler zu erhalten, fügen Sie der Dienstdatei eine <literal>OnFailure</literal>-Option hinzu und geben Sie die E-Mail-Empfänger an.
+      </para>
+<screen>[Unit]
+Description="Hello World script"
+OnFailure<co xml:id="systemd-mailto-onfailure"/>=failure-email@<co xml:id="systemd-mailto-unit"/>%N.service
+
+[Service]
+Environment<co xml:id="systemd-mailto-user"/>="ALERT_EMAILS=mail1@DOMAIN,mail2@DOMAIN"
+ExecStart=/usr/local/bin/helloworld.sh
+</screen>
+      <calloutlist>
+        <callout arearefs="systemd-mailto-onfailure">
+          <para>
+            Die Option <literal>OnFailure</literal> verwendet den Dienst als Argument.
+          </para>
+        </callout>
+        <callout arearefs="systemd-mailto-unit">
+          <para>
+            <literal>%N</literal> gibt den Basisnamen der Dienstdatei an (ohne Dateinamensuffix) (<literal>helloworld</literal> in diesem Beispiel). Dies entspricht dem Dienstnamen und wird als <literal>%i</literal> in der <literal>failure_email@.service</literal>-Datei an das Skript übergeben.
+          </para>
+        </callout>
+        <callout arearefs="systemd-mailto-user">
+          <para>
+            Die <literal>Environment</literal>-Option ermöglicht es Ihnen, Umgebungsvariablen für den jeweiligen Dienst zu definieren oder festzulegen. Dieser Parameter definiert die Variable <varname>ALERT_EMAILS</varname> und setzt ihren Wert auf die gewünschten E-Mail-Adressen. Wenn Sie mehr als eine E-Mail-Adresse angeben, verwenden Sie ein Komma als Trennzeichen (kein Leerraum).       
+          </para>
+        </callout>
+      </calloutlist>
+    </step>
+    <step>
+      <para>
+        Prüfen Sie die Dienstdatei und beheben Sie die gemeldeten Probleme:
+      </para>
+      <screen>&prompt.user;systemd-analyze verify /etc/systemd/system/helloworld.service</screen>
+    </step>
+    <result>
+      <para>
+        Sie haben die Fehlerbenachrichtigung für &systemd;-Dienste erfolgreich eingerichtet.
+      </para>
+    </result>
+  </procedure>
+  </section>
+</topic>

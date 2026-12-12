@@ -1,0 +1,941 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="agama-advanced-storage-configuration"
+ role="reference" xml:lang="es-es"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Configuración de almacenamiento avanzada mediante &agama; perfiles</title>
+    <!-- can be changed via merge in the assembly -->
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <!-- can be changed via merge in the assembly -->
+      <para>
+        La sección <literal>storage</literal> de un perfil &agama; os permite definir de forma declarativa el diseño del disco de destino, desde esquemas de partición simples hasta combinaciones complejas de particiones, LVM y RAID por software, todo ello antes de que el sistema arranque por primera vez.
+      </para>
+
+      <para>
+        Esta sección ilustra varios casos de uso comunes con ejemplos. Para obtener una referencia exhaustiva de todos los elementos, consultad el esquema <link xlink:href="https://github.com/agama-project/agama/blob/master/rust/share/storage.schema.json"></link>.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="schema-basics-agama-storage">
+    <title>Estructura básica del esquema <literal>storage</literal></title>
+    <para>
+      Esta sección se basa en la sección <literal>storage</literal> introducida en <xref linkend="storage-configuration-agama-installation-profile"/>, profundizando en cómo describir dispositivos, hacer coincidir hardware existente, dimensionar volúmenes y controlar el arranque.
+    </para>
+    <para>
+      Antes de ejecutar una instalación, validad la configuración utilizando las herramientas proporcionadas por &agama;.
+    </para>
+  </section>
+  <section xml:id="describe-devices-agama-storage">
+    <title>Descripción de los dispositivos</title>
+    <para>
+      La colección <literal>drives</literal> contiene varios campos opcionales, algunos de los cuales son mutuamente excluyentes.
+    </para>
+    <example>
+      <title>Elementos en la colección <literal>drive</literal></title>
+<screen>
+{
+  "alias": "...",
+  "search": { ... },
+  "encryption": { ... },
+  "filesystem": { ... },
+  "partitions": [ ... ],
+  "ptableType": "..."
+}
+</screen>
+    </example>
+    <para>
+      Normalmente, un dispositivo representado por una entrada <literal>drive</literal> se divide en varias particiones. Cada entrada de <literal>partitions</literal> tiene la siguiente estructura con varios campos opcionales:
+    </para>
+    <example>
+      <title>Estructura de <literal>partitions</literal></title>
+<screen>
+{
+  "alias": "...",
+  "search": { ... },
+  "id": "...",
+  "size": { ... },
+  "encryption": { ... },
+  "filesystem": { ... },
+  "delete": ...,
+  "deleteIfNeeded": ...
+}
+</screen>
+    </example>
+    <para>
+      Las unidades y las particiones se pueden combinar de tal manera que un disco se utilice para crear particiones y el otro se formatee directamente.
+    </para>
+    <example>
+      <title>Combinación de discos con particiones y formateo directo</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        {
+          "filesystem": { "path": "/" },
+          "size": { "min": "10 GiB" }
+        },
+        {
+          "filesystem": { "path": "swap" },
+          "size": "2 GiB"
+        }
+      ]
+    },
+    {
+      "filesystem": { "path": "/home" }
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      Una entrada de <literal>volumeGroups</literal> puede tener las siguientes propiedades:
+    </para>
+    <example>
+      <title>Estructura de <literal>volumeGroups</literal></title>
+<screen>
+{
+  "name": "...",
+  "search": { ... },
+  "extentSize": ...,
+  "physicalVolumes": [ ... ],
+  "logicalVolumes": [ ... ]
+}
+</screen>
+    </example>
+    <para>
+      Las entradas de <literal>logicalVolumes</literal> son relativamente similares a las utilizadas para describir particiones.
+    </para>
+    <example>
+      <title>Estructura de <literal>logicalVolumes</literal></title>
+<screen>
+{
+  "alias": "...",
+  "search": { ... },
+  "name": "...",
+  "size": { ... },
+  "encryption": { ... },
+  "filesystem": { ... },
+  "pool": ...,
+  "usedPool": "...",
+  "stripes": ...,
+  "stripeSize": ...,
+  "delete": ...,
+  "deleteIfNeeded": ...
+}
+</screen>
+    </example>
+    <para>
+      Para entender cómo encajan todos los elementos descritos anteriormente, considerad el siguiente ejemplo en el que el primer disco del sistema se particiona y se crea un grupo de volúmenes sobre esa partición después del cifrado, para asignar dos sistemas de archivos.
+    </para>
+    <example>
+      <title>Una combinación de partición de disco, grupos de volúmenes y sistemas de archivos</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        {
+          "alias": "pv",
+          "id": "lvm",
+          "size": { "min": "12 GiB" },
+          "encryption": {
+            "luks2": { "password": "my secret passphrase" }
+          }
+        }
+      ]
+    }
+  ],
+  "volumeGroups": [
+    {
+      "name": "system",
+      "physicalVolumes": [ "pv" ],
+      "logicalVolumes": [
+        {
+          "size":   { "min": "10 GiB" },
+          "filesystem": { "path": "/", "type": "btrfs" }
+        },
+        {
+          "size":   "2 GiB",
+          "filesystem": { "path": "swap", "type": "swap" }
+        }
+      ]
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      &agama; también puede gestionar matrices MD RAID definidas por software representadas como entradas en la colección <literal>mdRaids</literal>.
+    </para>
+    <example>
+      <title>Estructura de la colección <literal>mdRaids</literal></title>
+<screen>
+{
+  "alias": "...",
+  "name": "...",
+  "search": { ... },
+  "level": "...",
+  "parity": ...,
+  "chunkSize": ... ,
+  "devices": [ ... ],
+  "size": { ... },
+  "encryption": { ... },
+  "filesystem": { ... },
+  "partitions": [ ... ],
+  "ptableType": "...",
+}
+</screen>
+    </example>
+    <para>
+      La propiedad <literal>devices</literal> se utiliza para especificar los dispositivos que actúan como miembros del RAID.
+    </para>
+    <example>
+      <title>Un ejemplo con <literal>mdRaids</literal> y <literal>devices</literal></title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": "/dev/sda",
+      "partitions": [
+        { "alias": "sda-40", "size": "40 GiB" }
+      ]
+    },
+    {
+      "search": "/dev/sdb",
+      "partitions": [
+        { "alias": "sdb-40", "size": "40 GiB" }
+      ]
+    }
+  ],
+  "mdRaids": [
+    {
+      "devices": [ "sda-40", "sdb-40" ],
+      "level": "raid0"
+    }
+  ]
+}
+</screen>
+    </example>
+  </section>
+  <section xml:id="search-existing-devices-agama-storage">
+    <title>Búsqueda de dispositivos existentes</title>
+    <para>
+      Cuando una sección del perfil describe la modificación y eliminación de dispositivos, la descripción debe coincidir con uno o más dispositivos del sistema. Si una descripción coincide con varios dispositivos, se aplican las mismas operaciones a todos ellos. Este enfoque es útil en varias situaciones, como aplicar el mismo esquema de particionado a varios discos o eliminar todas las particiones de un disco que cumplan un criterio determinado.
+    </para>
+    <para>
+      La coincidencia se realiza utilizando una subsección <literal>search</literal>, como se ilustra a continuación. Por defecto, coinciden todos los dispositivos del ámbito que cumplen las condiciones. Podéis limitar el número de dispositivos que coinciden utilizando <literal>max</literal>. El siguiente ejemplo muestra cómo podéis utilizar varias secciones de búsqueda para encontrar los tres discos más grandes del sistema, eliminar todas las particiones mayores de 1 GiB en ellos y crear nuevas particiones de tipo RAID.
+    </para>
+    <example>
+      <title>Uso de la sección <literal>search</literal></title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": {
+        "sort": { "size": "desc" },
+        "max": 3
+      },
+      "partitions": [
+        {
+          "search": {
+            "condition": { "size": { "greater": "1 GiB" } }
+          },
+          "delete": true
+        },
+        {
+          "alias": "newRaidPart",
+          "id": "raid",
+          "size": { "min": "1 GiB" }
+        }
+      ]
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      El alcance de cada búsqueda depende de la posición de la sección <literal>search</literal> en el perfil. En el ejemplo, la búsqueda en la sección <literal>drives</literal> considera todos los discos del sistema, mientras que la búsqueda en la subsección <literal>partitions</literal> solo considera las particiones de los discos que coinciden con la búsqueda externa. Una sección de búsqueda dentro de la descripción de un MD RAID solo coincide con los dispositivos RAID por software. Una sección de búsqueda dentro de la subsección <literal>partitions</literal> de esa descripción de RAID solo coincide con las particiones de los RAID que han cumplido las condiciones de la búsqueda más externa.
+    </para>
+    <para>
+      Un dispositivo nunca puede coincidir con dos secciones diferentes del perfil &agama;. Cuando varias secciones al mismo nivel contienen una subsección de búsqueda, los dispositivos se hacen coincidir en el orden en que aparecen las secciones en el perfil.
+    </para>
+    <example>
+      <title>Orden de coincidencia de dispositivos</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": {
+        "sort": { "size": "desc" },
+        "max": 1
+      },
+      "alias": "biggest"
+    },
+    {
+      "search": {
+        "sort": { "size": "desc" },
+        "max": 1
+      },
+      "alias": "secondBiggest"
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      Una búsqueda vacía coincide con todos los dispositivos del ámbito. Por ejemplo, la configuración que se indica a continuación elimina todas las particiones del disco elegido, pero solo si el disco contiene particiones.
+    </para>
+    <example>
+      <title>Búsqueda vacía que coincide con todos los dispositivos del ámbito</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        { "search": {}, "delete": true }
+      ]
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      Si no hay ni un solo dispositivo del sistema que coincida con el ámbito y las condiciones de una búsqueda determinada, entonces se utiliza <literal>ifNotFound</literal>. Si el valor es <literal>skip</literal>, se ignora la definición del dispositivo. Si el valor es <literal>error</literal>, se aborta todo el proceso.
+    </para>
+    <para>
+      Las entradas de unidades son diferentes de las demás subsecciones que describen dispositivos porque las unidades solo pueden coincidir con dispositivos existentes. Si se omite la búsqueda para una unidad, se considera que contiene la siguiente configuración:
+    </para>
+    <example>
+      <title>Comportamiento de <literal>search</literal> si se omite para una unidad</title>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{
+  "search": {
+    "sort": "name",
+    "max": 1,
+    "ifNotFound": "error"
+  }
+}
+<phrase role="hide">]}</phrase>
+</screen>
+    </example>
+    <para>
+      Cuando la sintaxis de una subsección de búsqueda se vuelve engorrosa, podéis utilizar cadenas simples.
+    </para>
+    <para>
+      Podéis utilizar la búsqueda para encontrar un dispositivo por su nombre. Por ejemplo:
+    </para>
+    <example>
+      <title>Búsqueda mediante el nombre del dispositivo</title>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{ "search": "/dev/sda" }
+<phrase role="hide">]}</phrase>
+</screen>
+    </example>
+    <para>
+      La cadena <literal>*</literal> os permite hacer coincidir todos los dispositivos del contexto actual, si los hay. Esto es especialmente útil para hacer coincidir todas las particiones o volúmenes lógicos de un dispositivo, independientemente de si existe alguno. Por ejemplo, las dos secciones de búsqueda siguientes son equivalentes:
+    </para>
+    <example>
+      <title>Ejemplo de búsqueda equivalente</title>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{ "search": "*" }
+<phrase role="hide">]}</phrase>
+</screen>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{ "search": { "ifNotFound": "skip" } }
+<phrase role="hide">]}</phrase>
+</screen>
+    </example>
+  </section>
+  <section xml:id="additional-search-conditions-agama-storage">
+    <title>Condiciones de búsqueda adicionales</title>
+    <para>
+      Además de buscar coincidencias por nombre, tamaño o número de partición, <literal>condition</literal> de una sección <literal>search</literal> también acepta las siguientes condiciones. Las condiciones disponibles dependen del tipo de dispositivo:
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          <literal>driver</literal> y <literal>boss</literal> se aplican solo a <literal>drives</literal>.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <literal>id</literal> se aplica solo a <literal>partitions</literal>.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <literal>filesystem</literal> se aplica a <literal>drives</literal>, <literal>mdRaids</literal>, <literal>partitions</literal> y <literal>logicalVolumes</literal>.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <literal>partitions</literal> se aplica a <literal>drives</literal> y <literal>mdRaids</literal>.
+        </para>
+      </listitem>
+    </itemizedlist>
+    <variablelist>
+      <varlistentry>
+        <term><literal>filesystem</literal></term>
+        <listitem>
+          <para>
+            Busca coincidencias según la presencia, el tipo o la etiqueta de un sistema de archivos. Utilizad la cadena abreviada <literal>"any"</literal> para buscar coincidencias en dispositivos formateados, o <literal>"none"</literal> para buscar coincidencias en los no formateados; de lo contrario, proporcionad un objeto con <literal>type</literal> o <literal>label</literal>.
+          </para>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{ "search": { "condition": { "filesystem": "any" } } }
+<phrase role="hide">,</phrase>
+{ "search": { "condition": { "filesystem": { "type": "xfs" } } } }
+<phrase role="hide">,</phrase>
+{ "search": { "condition": { "filesystem": { "label": "DATA" } } } }
+<phrase role="hide">]}</phrase>
+</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>id</literal></term>
+        <listitem>
+          <para>
+            Busca particiones por su <literal>id</literal>. La siguiente tabla enumera todos los valores reconocidos y los tipos de tabla de particiones que los aceptan.
+          </para>
+          <table frame="all">
+            <title>Valores de ID de partición</title>
+            <tgroup cols="3">
+              <thead>
+                <row><entry>Valor</entry><entry>Descripción</entry><entry>Tabla de particiones</entry></row>
+              </thead>
+              <tbody>
+                <row><entry><literal>dos12</literal></entry><entry>Partición FAT12</entry><entry>MS-DOS</entry></row>
+                <row><entry><literal>dos16</literal></entry><entry>Partición FAT16</entry><entry>MS-DOS</entry></row>
+                <row><entry><literal>ntfs</literal></entry><entry>Partición NTFS o HPFS</entry><entry>MS-DOS</entry></row>
+                <row><entry><literal>dos32</literal></entry><entry>Partición FAT32</entry><entry>MS-DOS</entry></row>
+                <row><entry><literal>extended</literal></entry><entry>Partición extendida</entry><entry>MS-DOS</entry></row>
+                <row><entry><literal>diag</literal></entry><entry>Partición de diagnóstico</entry><entry>MS-DOS, GPT</entry></row>
+                <row><entry><literal>prep</literal></entry><entry>Partición de arranque PPC PReP</entry><entry>MS-DOS, GPT</entry></row>
+                <row><entry><literal>swap</literal></entry><entry>Partición de intercambio</entry><entry>MS-DOS, GPT, DASD</entry></row>
+                <row><entry><literal>linux</literal></entry><entry>Partición de Linux</entry><entry>MS-DOS, GPT, DASD, implícito</entry></row>
+                <row><entry><literal>irst</literal></entry><entry>Partición de Intel Rapid Start Technology</entry><entry>MS-DOS, GPT</entry></row>
+                <row><entry><literal>lvm</literal></entry><entry>Partición LVM</entry><entry>MS-DOS, GPT, DASD</entry></row>
+                <row><entry><literal>raid</literal></entry><entry>Partición RAID</entry><entry>MS-DOS, GPT, DASD</entry></row>
+                <row><entry><literal>xbootldr</literal></entry><entry>Partición de Boot Loader Specification</entry><entry>MS-DOS, GPT</entry></row>
+                <row><entry><literal>esp</literal></entry><entry>Partición del sistema EFI</entry><entry>MS-DOS, GPT</entry></row>
+                <row><entry><literal>bios_boot</literal></entry><entry>Partición de arranque de BIOS</entry><entry>GPT</entry></row>
+                <row><entry><literal>windows_basic_data</literal></entry><entry>Partición de datos básica de Windows</entry><entry>GPT</entry></row>
+                <row><entry><literal>microsoft_reserved</literal></entry><entry>Partición reservada de Microsoft</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_home</literal></entry><entry>Partición home de Linux</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_server_data</literal></entry><entry>Partición de datos de servidor Linux</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_arm</literal></entry><entry>Partición root de Linux (arm)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_aarch64</literal></entry><entry>Partición root de Linux (aarch64)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_ppc32</literal></entry><entry>Partición root de Linux (ppc)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_ppc64be</literal></entry><entry>Partición root de Linux (ppc64be)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_ppc64le</literal></entry><entry>Partición root de Linux (ppc64le)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_riscv32</literal></entry><entry>Partición root de Linux (riscv32)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_riscv64</literal></entry><entry>Partición root de Linux (riscv64)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_s390</literal></entry><entry>Partición root de Linux (s390)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_s390x</literal></entry><entry>Partición root de Linux (s390x)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_x86</literal></entry><entry>Partición root de Linux (x86)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_root_x86_64</literal></entry><entry>Partición root de Linux (x86_64)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_arm</literal></entry><entry>Partición usr de Linux (arm)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_aarch64</literal></entry><entry>Partición usr de Linux (aarch64)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_ppc32</literal></entry><entry>Partición usr de Linux (ppc)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_ppc64be</literal></entry><entry>Partición usr de Linux (ppc64be)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_ppc64le</literal></entry><entry>Partición usr de Linux (ppc64le)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_riscv32</literal></entry><entry>Partición usr de Linux (riscv32)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_riscv64</literal></entry><entry>Partición usr de Linux (riscv64)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_s390</literal></entry><entry>Partición usr de Linux (s390)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_s390x</literal></entry><entry>Partición usr de Linux (s390x)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_x86</literal></entry><entry>Partición usr de Linux (x86)</entry><entry>GPT</entry></row>
+                <row><entry><literal>linux_usr_x86_64</literal></entry><entry>Partición usr de Linux (x86_64)</entry><entry>GPT</entry></row>
+              </tbody>
+            </tgroup>
+          </table>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{ "partitions": [ { "search": { "condition": { "id": "esp" } } } ] }
+<phrase role="hide">]}</phrase>
+</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>driver</literal></term>
+        <listitem>
+          <para>
+            Coincide con las unidades gestionadas por el controlador del núcleo de Linux indicado, según lo notificado por <command>hwinfo</command>. Una unidad puede ser gestionada por varios controladores; la condición coincide si cualquiera de ellos es el indicado.
+          </para>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{ "search": { "condition": { "driver": "ahci" } } }
+<phrase role="hide">]}</phrase>
+</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>boss</literal></term>
+        <listitem>
+          <para>
+            Booleano. Si la unidad es un dispositivo BOSS (Boot Optimized Storage Solution), una tecnología introducida por Dell. Utilizad <literal>false</literal> para buscar coincidencias con cualquier otra unidad.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>partitions</literal></term>
+        <listitem>
+          <para>
+            Coincide con una unidad o RAID MD por la presencia o las propiedades de sus particiones. Utilice la cadena abreviada <literal>"any"</literal> o <literal>"none"</literal> solo para indicar la presencia, o un objeto con <literal>any</literal>, <literal>none</literal>, <literal>all</literal> o <literal>count</literal> para coincidir con una condición anidada.
+          </para>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{ "search": { "condition": { "partitions": "any" } } }
+<phrase role="hide">,</phrase>
+{ "search": { "condition": { "partitions": { "any": { "size": { "greater": "10 GiB" } } } } } }
+<phrase role="hide">,</phrase>
+{ "search": { "condition": { "partitions": { "count": { "min": 2, "max": 3 } } } } }
+<phrase role="hide">]}</phrase>
+</screen>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>
+      Combine condiciones con los operadores <literal>and</literal>, <literal>or</literal> y <literal>not</literal>, cada uno de los cuales acepta una o más condiciones anidadas:
+    </para>
+<screen language="agama-json">
+<phrase role="hide">"storage": { "drives": [</phrase>
+{
+  "search": {
+    "condition": {
+      "and": [
+        { "boss": false },
+        { "size": { "greater": "100 GiB" } }
+      ]
+    }
+  }
+}
+<phrase role="hide">]}</phrase>
+</screen>
+  </section>
+  <section xml:id="reference-other-devices-agama-storage">
+    <title>Referencia a otros dispositivos</title>
+    <para>
+      En determinados momentos, es necesario hacer referencia a otros dispositivos como parte de la especificación de un grupo de volúmenes LVM o RAID. Esos dispositivos pueden ser dispositivos del sistema existentes o dispositivos que se crearán como respuesta a otra entrada del perfil &agama;. Para ese propósito, puede utilizar <literal>alias</literal>.
+    </para>
+    <example>
+      <title>Uso de <literal>alias</literal> en la configuración del almacenamiento</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        { "size": "50 GiB", "id": "lvm", "alias": "newPV" }
+      ]
+    }
+   ],
+   "volumeGroups": [
+    {
+      "name": "newVG",
+      "physicalVolumes": [ "newPV" ],
+      "logicalVolumes": [ { "name": "data", "size": "20 GiB" } ]
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      Si una sección que coincide con varios dispositivos existentes contiene un alias, ese alias se considera como una referencia a todos los dispositivos. Considere los siguientes ejemplos equivalentes que asumen que hay al menos dos discos en el sistema:
+    </para>
+    <example>
+      <title>Ejemplos equivalentes de alias</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": {
+        "sort": { "size": "desc" },
+        "max": 1
+      },
+      "alias": "biggest"
+    },
+    {
+      "search": {
+        "sort": { "size": "desc" },
+        "max": 1
+      },
+      "alias": "secondBiggest"
+    }
+  ],
+  "mdRaids": [
+    {
+      "devices": [ "biggest", "secondBiggest" ],
+      "level": "raid0"
+    }
+  ]
+}
+</screen>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": {
+        "sort": { "size": "desc" },
+        "max": 2
+      },
+      "alias": "big"
+    }
+  ],
+  "mdRaids": [
+    {
+      "devices": [ "big" ],
+      "level": "raid0"
+    }
+  ]
+}
+</screen>
+    </example>
+  </section>
+  <section xml:id="specify-device-size-agama-storage">
+    <title>Especificación del tamaño de un dispositivo</title>
+    <para>
+      Al configurar el almacenamiento en el perfil &agama;, debe especificar el tamaño deseado para un nuevo dispositivo o el tamaño objetivo al cambiar el tamaño de uno existente. El esquema permite una especificación de tamaño flexible. El método más común es utilizar una cadena legible por humanos que pueda analizarse en un tamaño válido. Por ejemplo, <literal>10 GiB</literal>. Como alternativa, puede proporcionar el tamaño en forma de lista (una tupla) que contenga un tamaño mínimo y, opcionalmente, un tamaño máximo. El tamaño resultante estará entre estos dos umbrales. Si se omite el máximo, el dispositivo se expandirá para consumir todo el espacio contiguo disponible, respetando otras restricciones de tamaño especificadas.
+    </para>
+    <para>
+      Para configuraciones destinadas a particiones o volúmenes lógicos (LV) existentes&mdash;que deben incluir una sección de búsqueda&mdash;se puede utilizar la palabra clave especial <literal>current</literal> como límite de tamaño mínimo o máximo. Para el uso de <literal>current</literal> y cómo afecta al cambio de tamaño de los dispositivos correspondientes, consulte <xref linkend="delete-shrink-existing-devices-agama-storage"/>.
+    </para>
+    <para>
+      Si la propiedad de tamaño se omite por completo para un dispositivo existente (por ejemplo, combinada con la búsqueda), &agama; actúa como si tanto el límite mínimo como el máximo se hubieran establecido en <literal>current</literal>. Esta característica implica que la partición o el volumen lógico no cambia de tamaño. Si se omite el tamaño para un dispositivo que se va a crear pero incluye una entrada de sistema de archivos que especifica un punto de montaje, &agama; puede determinar los límites de tamaño aplicando los ajustes del producto de instalación. En la terminología de &agama;, el producto es el sistema operativo que se está instalando, y especifica los rangos de tamaño predeterminados para sus sistemas de archivos relevantes, tales como <filename>/</filename>, <filename>swap</filename> y <filename>/home</filename>.
+    </para>
+  </section>
+  <section xml:id="partition-boot-agama-storage">
+    <title>Partición necesaria para el arranque</title>
+    <para>
+      Puede usar la entrada <literal>boot</literal> para configurar si &agama; debe calcular y crear particiones adicionales necesarias para el arranque. El comportamiento es el mismo cuando se utiliza un alias. Si no se especifica el dispositivo, &agama; toma la ubicación del sistema de archivos root como referencia.
+    </para>
+    <example>
+      <title>Particiones necesarias para el arranque</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": "/dev/sda",
+      "alias": "bootDisk"
+    },
+    {
+      "search": "/dev/sdb",
+      "partitions": [
+        { "filesystem": { "path": "/" } }
+      ]
+    }
+  ],
+  "boot": {
+    "configure": true,
+    "device": "bootDisk"
+  }
+}
+</screen>
+    </example>
+  </section>
+  <section xml:id="keep-existing-filesystem-encryption-agama-storage">
+    <title>Mantener un sistema de archivos o una capa de cifrado existentes</title>
+    <para>
+      La entrada <literal>filesystem</literal> contiene un indicador <literal>reuseIfPossible</literal> con un valor predeterminado de <literal>false</literal>. Puede usarlo en combinación con <literal>search</literal> para especificar que el dispositivo no debe ser reformateado.
+    </para>
+  </section>
+  <section xml:id="delete-shrink-existing-devices-agama-storage">
+    <title>Eliminación y reducción de dispositivos existentes</title>
+    <para>
+      La propuesta de configuración de almacenamiento debe permitir definir cómo gestionar los componentes de almacenamiento existentes, incluyendo particiones, volúmenes lógicos LVM, RAID MD y grupos de volúmenes LVM. Se emplea un mecanismo de búsqueda para hacer coincidir una definición de partición o volumen lógico LVM con uno o más dispositivos ya presentes en el sistema. Una vez realizada la coincidencia, puede especificar la acción requerida.
+    </para>
+    <para>
+      El componente puede marcarse para ser eliminado incondicionalmente, o eliminado si es necesario para liberar espacio para dispositivos recién definidos. También puede reducirse al tamaño necesario o reducirse o ampliarse a un tamaño o rango específico. Incluso es posible expresar acciones combinadas, como intentar reducir un componente primero y proceder a eliminarlo solo si la reducción no libera suficiente espacio.
+    </para>
+    <para>
+      La eliminación se logra con el indicador correspondiente <literal>delete</literal> para la eliminación incondicional o el indicador <literal>deleteIfNeeded</literal> para la eliminación condicional. Si alguno de estos indicadores está activo para una partición, resulta ilógico especificar cualquier otro uso para ella, como declarar un sistema de archivos. Por ejemplo, puede configurar la propuesta para eliminar incondicionalmente la partición número <literal>1</literal> y luego eliminar condicionalmente otras particiones según sea necesario para asegurar el espacio para una nueva partición <literal>30 GiB</literal>.
+    </para>
+    <example>
+      <title>Eliminación y reducción de dispositivos existentes</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        {
+          "search": {
+            "condition": { "number": 1 }
+          },
+          "delete": true
+        },
+        { "search": {}, "deleteIfNeeded": true },
+        { "size": "30 GiB" }
+      ]
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      A menudo, algunas particiones o volúmenes lógicos se reducen solo para hacer espacio para los dispositivos declarados. Pero como el cambio de tamaño no es una operación destructiva, puede especificar que una partición determinada se redimensione (se reduzca o amplíe) y luego se formatee y/o monte.
+    </para>
+    <note>
+      <title>Limitación del cambio de tamaño</title>
+      <para>
+        El cambio de tamaño de una partición puede estar limitado dependiendo de su contenido y del tipo de sistema de archivos.
+      </para>
+    </note>
+    <para>
+      Combinar <literal>search</literal> y <literal>resize</literal> es suficiente para indicar que se espera que &agama; cambie el tamaño de una partición determinada, si es posible. La palabra clave <literal>current</literal> puede utilizarse como <literal>min</literal> y/o <literal>max</literal> para el rango de tamaño, y siempre es equivalente al tamaño original exacto del dispositivo. La forma más sencilla de utilizar <literal>current</literal> es especificar simplemente que el dispositivo coincidente debe mantener su tamaño original. Ese es el valor predeterminado para los dispositivos buscados (y encontrados), si se omite completamente el tamaño.
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        {
+          "search": {
+            "condition": { "number": 1 }
+          },
+          "size": { "min": "current", "max": "current" }
+        }
+      ]
+    }
+  ]
+}
+</screen>
+    <para>
+      Puede utilizar otras combinaciones para especificar cómo podría cambiarse el tamaño de un dispositivo, si es posible. Los siguientes ejemplos coinciden con particiones existentes por su etiqueta de sistema de archivos (establecida de antemano con una herramienta como <command>e2label</command> o durante una instalación previa), utilizando el campo <literal>label</literal> de la condición de búsqueda <literal>filesystem</literal>.
+    </para>
+    <example>
+      <title>Eliminación y reducción de dispositivos existentes coincidentes por etiqueta de sistema de archivos</title>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        {
+          "search": {
+            "condition": { "filesystem": { "label": "shrinkIfNeeded" } }
+          },
+          "size": { "min": 0, "max": "current" }
+        },
+        {
+          "search": {
+            "condition": { "filesystem": { "label": "resizeToFixedSize" } }
+          },
+          "size": "15 GiB"
+        },
+        {
+          "search": {
+            "condition": { "filesystem": { "label": "resizeByRange" } }
+          },
+          "size": { "min": "10 GiB", "max": "50 GiB" }
+        },
+        {
+          "search": {
+            "condition": { "filesystem": { "label": "growAsMuchAsPossible" } }
+          },
+          "size": { "min": "current" }
+        }
+      ]
+    }
+  ]
+}
+</screen>
+    </example>
+    <para>
+      Cuando los límites de tamaño se especifiquen como una combinación de <literal>current</literal> y un valor fijo, asegúrese de que el <literal>min</literal> resultante no sea mayor que el <literal>max</literal> resultante.
+    </para>
+    <para>
+      Tanto <literal>deleteIfNeeded</literal> como un rango de tamaño pueden combinarse para indicar que &agama; debe liberar espacio primero, reduciendo las particiones y eliminándolas solo si la reducción no es suficiente.
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        {
+          "search": {},
+          "size": { "min": 0, "max": "current" },
+          "deleteIfNeeded": true
+        }
+      ]
+    }
+  ]
+}
+</screen>
+  </section>
+  <section xml:id="generate-default-volumes-agama-storage">
+    <title>Generación de volúmenes predeterminados</title>
+    <para>
+      Cada producto proporciona una configuración que define los volúmenes de almacenamiento, como las particiones que se deben crear de forma predeterminada y los sistemas de archivos admitidos para cada una de ellas. Los volúmenes de producto predeterminados u obligatorios pueden generarse automáticamente utilizando una sección <literal>generate</literal> en las secciones <literal>partitions</literal> o <literal>logicalVolumes</literal>.
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        { "generate": "default" }
+      ]
+    }
+  ]
+}
+</screen>
+    <para>
+      La sección <literal>generate</literal> permite crear los volúmenes del producto sin tener que escribirlos todos explícitamente. La configuración anterior sería equivalente a lo siguiente:
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        { "filesystem": { "path": "/" } },
+        { "filesystem": { "path": "/home" } },
+        { "filesystem": { "path": "swap" } }
+      ]
+    }
+  ]
+}
+</screen>
+    <para>
+      Si se define explícitamente alguna vía, la sección <literal>generate</literal> no generará un volumen para ella. Por ejemplo, con la siguiente configuración, solo se añadirían automáticamente root y swap.
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        { "generate": "default" },
+        { "filesystem": { "path": "/home" } }
+      ]
+    }
+  ]
+}
+</screen>
+    <para>
+      Los volúmenes generados automáticamente también se pueden configurar. Por ejemplo, para cifrar las particiones:
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "partitions": [
+        {
+          "generate": {
+            "partitions": "default",
+            "encryption": {
+              "luks1": { "password": "12345" }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
+</screen>
+    <para>
+      La palabra clave <literal>mandatory</literal> se puede utilizar para generar solo las particiones o volúmenes lógicos obligatorios:
+    </para>
+<screen language="agama-json">
+"storage": {
+  "volumeGroups": [
+    {
+      "name": "system",
+      "logicalVolumes": [
+        { "generate": "mandatory" }
+      ]
+    }
+  ]
+}
+</screen>
+  </section>
+  <section xml:id="generate-physical-volumes-agama-storage">
+    <title>Generación de volúmenes físicos</title>
+    <para>
+      Puede configurar grupos de volúmenes para utilizar explícitamente un conjunto de dispositivos como volúmenes físicos. Los alias de los dispositivos que se van a utilizar se añaden a la lista de volúmenes físicos:
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": "/dev/vda",
+      "partitions": [
+        { "alias": "pv2", "size": "100 GiB" },
+        { "alias": "pv1", "size": "20 GiB" }
+      ]
+    }
+  ],
+  "volumeGroups": [
+    {
+      "name": "system",
+      "physicalVolumes": ["pv1", "pv2"]
+    }
+  ]
+}
+</screen>
+    <para>
+      Los volúmenes físicos también se pueden generar automáticamente, simplemente indicando los dispositivos de destino en los que crear las particiones. Para ello, se añade una sección <literal>generate</literal> a la lista de volúmenes físicos:
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": "/dev/vda",
+      "alias": "pvs-disk"
+    }
+  ],
+  "volumeGroups": [
+    {
+      "name": "system",
+      "physicalVolumes": [
+        { "generate": ["pvs-disk"] }
+      ]
+    }
+  ]
+}
+</screen>
+    <para>
+      Si los volúmenes físicos generados automáticamente deben cifrarse, entonces la configuración de cifrado se añade a la sección de generación:
+    </para>
+<screen language="agama-json">
+"storage": {
+  "drives": [
+    {
+      "search": "/dev/vda",
+      "alias": "pvs-disk"
+    }
+  ],
+  "volumeGroups": [
+    {
+      "name": "system",
+      "physicalVolumes": [
+        {
+          "generate": {
+            "targetDevices": ["pvs-disk"],
+            "encryption": {
+              "luks2": { "password": "12345" }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
+</screen>
+  </section>
+</topic>

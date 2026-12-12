@@ -1,0 +1,191 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="vm-host-network-multihome"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>多宿主设置</title>
+    <meta name="maintainer" content="shalaka.harne@suse.com" its:translate="no"/>
+    <abstract>
+      <para>本节展示了如何使用内核 ARP 和反向路径过滤设置来配置多宿主系统，以控制网络流量。
+    </para>
+    </abstract>
+  </info> 
+  
+  <section xml:id="sec-vm-host-network-multihome"> 
+    <title>配置多宿主网络</title>
+    <para>内核的多宿主 ARP 过滤由以下 <systemitem>sysctl</systemitem> 设置控制，这些设置通常放置在 <systemitem>/etc/sysctl.d/90-network.conf</systemitem> 配置中：</para>
+    <procedure xml:id="proc-vm-host-network-multihome">
+     <title>多宿主设置</title>
+   <step>
+    <para>在请求中通告本地 IP 的模式：</para>
+        <screen>net.ipv4.conf.all.arp_announce = 2</screen>
+   </step>
+   <step><para>发送 ARP 请求回复的模式：</para>
+        <screen>net.ipv4.conf.all.arp_ignore = 1</screen>
+          <para>或者，在所有相关机器 <literal>vm7</literal>、<literal>vm8</literal>、<literal>vm9</literal> 上设置 <literal>higher</literal> 过滤级别（如果需要，也可设置 <literal>arp_ignore = 2</literal>）。</para>
+          <para>根据路由表的匹配结果对 IP 数据包进行 <literal>rp_filter = 2</literal> 过滤，&suse; 已将其默认设置为 <literal>rp_filter = 2</literal>。如果需要，可以使用 <literal>rp_filter = 1</literal> 将过滤级别 <quote>提高</quote>至更严格的级别，但请注意，这可能导致数据包被丢弃，例如在非对称路由设置中。</para>
+    </step>
+    <step>
+  <para>以下 ping 命令演示了多宿主行为以及与默认行为的区别：</para>
+                          <substeps>
+                                    <step><para>vm7</para>
+            <screen>vm7:~ ping -c 1 192.168.7.108`: reply (regular)</screen>
+            <para>与默认行为相同（#vm7--ping--c-1-1921687108-reply）。</para>
+              <screen>vm7:~ ping -c 1 192.168.7.109`: reply (regular)</screen>
+              <para>与默认行为相同（#vm7--ping--c-1-1921687108-reply）。</para>
+              <screen>vm7:~ # ping -c 1 192.168.8.108`: error (regular)</screen>
+              <para>与默认行为相同（#vm7--ping--c-1-1921688108-error）。</para>
+              <screen>vm7:~ # ping -c 1 192.168.8.109`: error (regular)</screen>
+              <para>与默认行为相同（#vm7--ping--c-1-1921688108-error）。</para>
+              <screen>vm7:~ # ping -c 1 192.168.9.108`: error (regular)</screen>
+              <para>与默认行为相同（#vm7--ping--c-1-1921688108-error）。</para>
+              <screen>vm7:~ # ping -c 1 192.168.9.109`: error (regular)</screen>
+              <para>与默认行为相同（#vm7--ping--c-1-1921688108-error）。</para>
+              <screen>vm7:~ # ping -I eth7 -c 1 192.168.8.108`: error (filtered) </screen>
+              <para>多宿主 ARP 设置会导致系统因子网不匹配而忽略 ARP 请求，因此，通过 <literal>-I</literal> 接口绑定实施的限制不再生效。</para>
+              <para>输出：</para>
+              <screen>PING 192.168.8.108 (192.168.8.108) from 192.168.7.107 eth7: 56(84) bytes of data.
+From 192.168.7.107 icmp_seq=1 Destination Host Unreachable
+
+--- 192.168.8.108 ping statistics ---
+1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms
+
+- capture:
+
+No.     Time           Source                Destination           Protocol Length Info
+     56 461.814511760  52:54:00:00:07:07     Broadcast             ARP      42     Who has 192.168.8.108? Tell 192.168.7.107
+     57 462.819873108  52:54:00:00:07:07     Broadcast             ARP      42     Who has 192.168.8.108? Tell 192.168.7.107
+     58 463.844043402  52:54:00:00:07:07     Broadcast             ARP      42     Who has 192.168.8.108? Tell 192.168.7.107
+</screen>
+  <screen>vm7:~ # ping -I eth7 -c 1 192.168.8.109`: error (filtered)</screen>
+                <para>多宿主 ARP 设置会导致系统因子网不匹配而忽略 ARP 请求，因此，通过 <literal>-I</literal> 接口绑定实施的限制不再生效。</para>
+                <para>输出：</para>
+<screen>PING 192.168.8.109 (192.168.8.109) from 192.168.7.107 eth7: 56(84) bytes of data.
+From 192.168.7.107 icmp_seq=1 Destination Host Unreachable
+
+--- 192.168.8.109 ping statistics ---
+1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms
+
+- capture:
+
+No.     Time           Source                Destination           Protocol Length Info
+     74 623.897407366  52:54:00:00:07:07     Broadcast             ARP      42     Who has 192.168.8.109? Tell 192.168.7.107
+     75 624.903906694  52:54:00:00:07:07     Broadcast             ARP      42     Who has 192.168.8.109? Tell 192.168.7.107
+     76 625.928060996  52:54:00:00:07:07     Broadcast             ARP      42     Who has 192.168.8.109? Tell 192.168.7.107
+
+</screen>
+<screen>vm7:~ ping -I eth7 -c 1 192.168.9.108: error (filtered)</screen>
+<para>多宿主 ARP 设置会导致系统因子网不匹配而忽略 ARP 请求，因此，通过 <literal>-I</literal> 接口绑定实施的限制不再生效。</para>
+<para>输出：</para>
+<screen>PING 192.168.9.108 (192.168.9.108) from 192.168.7.107 eth7: 56(84) bytes of data.
+From 192.168.7.107 icmp_seq=1 Destination Host Unreachable
+
+--- 192.168.9.108 ping statistics ---
+1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms
+
+- capture:
+
+No.     Time           Source                Destination           Protocol Length Info
+     81 726.553781184  52:54:00:00:07:07     Broadcast             ARP      42     Who has 192.168.9.108? Tell 192.168.7.107
+     82 727.562690381  52:54:00:00:07:07     Broadcast             ARP      42     Who has 192.168.9.108? Tell 192.168.7.107
+     83 728.586537241  52:54:00:00:07:07     Broadcast             ARP      42     Who has 192.168.9.108? Tell 192.168.7.107
+</screen>
+<screen>vm7:~ ping -I eth7 -c 1 192.168.9.109: error (filtered)</screen>
+<para>多宿主 ARP 设置会导致系统因子网不匹配而忽略 ARP 请求，因此，通过 <literal>-I</literal> 接口绑定实施的限制不再生效。</para>
+  <para>输出：</para>
+  <screen>PING 192.168.9.109 (192.168.9.109) from 192.168.7.107 eth7: 56(84) bytes of data.
+From 192.168.7.107 icmp_seq=1 Destination Host Unreachable
+
+--- 192.168.9.109 ping statistics ---
+1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms
+
+- capture:
+
+No.     Time           Source                Destination           Protocol Length Info
+     92 817.265392026  52:54:00:00:07:07     Broadcast             ARP      42     Who has 192.168.9.109? Tell 192.168.7.107
+     93 818.284912731  52:54:00:00:07:07     Broadcast             ARP      42     Who has 192.168.9.109? Tell 192.168.7.107
+     94 819.309070330  52:54:00:00:07:07     Broadcast             ARP      42     Who has 192.168.9.109? Tell 192.168.7.107
+</screen></step>
+                <step>
+              <para>vm8</para>
+              <para>在我们的设置中，<literal>vm8</literal> 和 <literal>vm9</literal> 的行为方式相同。有关详细信息，请参见 <literal>vm9</literal>（#vm9-1）。</para>
+                </step>
+                <step><para>vm9</para>
+            <screen>vm9:~ # ping -c 1 192.168.7.107: reply (regular)</screen>
+            <para>与默认行为相同（#vm9--ping--c-1-1921687107-reply-regular）。</para>
+            <screen>vm9:~ # ping -c 1 192.168.7.108: reply (regular)</screen>
+            <para>与默认行为相同（#vm9--ping--c-1-1921687107-reply-regular）。</para>
+            <screen>vm9:~ # ping -c 1 192.168.8.108 : reply (regular)</screen>
+            <para>与默认行为相同（#vm9--ping--c-1-1921688108-reply-regular）。</para>
+            <screen>vm9:~ # ping -c 1 192.168.9.108 : reply (regular)</screen>
+            <para>与默认行为相同（#vm9--ping--c-1-1921689108-reply-regular）。</para>
+            <screen>vm9:~ ping -I enp9s0 -c 1 192.168.8.108 : error (filtered)</screen>
+            <para>多宿主 ARP 设置会导致系统因子网不匹配而忽略 ARP 请求，因此，通过 <literal>-I</literal> 接口绑定实施的限制不再生效。</para>
+            <para>输出：</para>     
+            <screen>PING 192.168.8.108 (192.168.8.108) from 192.168.9.109 enp9s0: 56(84) bytes of data.
+From 192.168.9.109 icmp_seq=1 Destination Host Unreachable
+
+--- 192.168.8.108 ping statistics ---
+1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms
+
+- capture:
+
+No.     Time           Source                Destination           Protocol Length Info
+      1 0.000000000    52:54:00:00:09:09     Broadcast             ARP      42     Who has 192.168.8.108? Tell 192.168.9.109
+      2 1.053440783    52:54:00:00:09:09     Broadcast             ARP      42     Who has 192.168.8.108? Tell 192.168.9.109
+      3 2.077406483    52:54:00:00:09:09     Broadcast             ARP      42     Who has 192.168.8.108? Tell 192.168.9.109
+</screen>
+<screen>vm9:~ ping -I enp8s0 -c 1 192.168.9.108 : error (filtered)</screen>
+<para>多宿主 ARP 设置会导致系统因子网不匹配而忽略 ARP 请求，因此，通过 <literal>-I</literal> 接口绑定实施的限制不再生效。</para>
+<para>输出：</para>
+<screen>PING 192.168.9.108 (192.168.9.108) from 192.168.8.109 enp8s0: 56(84) bytes of data.
+From 192.168.8.109 icmp_seq=1 Destination Host Unreachable
+
+--- 192.168.9.108 ping statistics ---
+1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms
+
+- capture:
+
+No.     Time           Source                Destination           Protocol Length Info
+      1 0.000000000    52:54:00:00:08:09     Broadcast             ARP      42     Who has 192.168.9.108? Tell 192.168.8.109
+      2 1.030989481    52:54:00:00:08:09     Broadcast             ARP      42     Who has 192.168.9.108? Tell 192.168.8.109
+      3 2.054972421    52:54:00:00:08:09     Broadcast             ARP      42     Who has 192.168.9.108? Tell 192.168.8.109
+</screen>
+<screen>vm9:~ ping -I enp7s0 -c 1 192.168.9.108: error (regular)</screen>
+<para>与默认行为相同（#vm9--ping--c-1-1921689108-reply-regular）。</para>
+<screen>vm9:~ ping -I enp7s0 -c 1 192.168.8.108: error (regular)</screen>
+<para>与默认行为相同（#vm9--ping--c-1-1921689108-reply-regular）。</para>
+                                                        </step>
+                                        </substeps>
+                      </step>
+</procedure>
+</section>
+<section xml:id="sec-multihome-policy-routing">
+<title>策略路由</title>
+<para>默认情况下，所有单播路由条目都放置在 <literal>main</literal> 表中（本地/广播路由放置在 <literal>local</literal> 表中），并且查找仅使用目标地址。</para>
+<para>直接路由（无网关）由内核在向接口添加地址时自动创建。例如，在 <systemitem>vm7</systemitem> 上，<command>ip addr add 192.168.7.107/24 dev eth7</command> 会创建以下路由。</para>
+<screen>ip route show table main dev eth7
+  192.168.7.0/24 dev eth7 proto kernel scope link src 192.168.7.107</screen>
+  <screen>ip route show table local dev eth7
+    
+    local 192.168.7.107 proto kernel scope host src 192.168.7.107
+    broadcast 192.168.7.255 proto kernel scope link src 192.168.7.107</screen>
+    <para>使用 <systemitem>/32</systemitem> IP 地址前缀长度 <command>ip addr add 192.168.7.107/32</command> 可使内核不自动添加路由，而改用自行定义的路由。</para>
+<para>在涉及异步路由或在同一子网中使用多个接口的复杂设置中，由于过滤，<systemitem>arp_filter=1</systemitem> 可能无法正常工作，特别是在严格的 <systemitem>rp_filter=1</systemitem> 模式下。</para>
+<para>策略路由允许添加一条匹配源 IP 的规则，然后使用不同的路由表（例如，每个接口一个），该表具有与标准 <literal>main</literal> 表不同的直接路由和网关路由，例如专属的默认网关。</para>
+<para>有关更多信息，请参阅 <link xlink:href="https://lartc.org/lartc.html#AEN267">LARTC HOWTO</link>、<systemitem>man 5 ifrule</systemitem>、<systemitem>man 8 ip-rule</systemitem>、<systemitem>man 5 ifroute</systemitem>、<systemitem>man 8 ip-route</systemitem> 手册页以及 <filename>/etc/iproute2/rt_tables</filename> 文件，该文件用于定义自定义表的名称。</para>
+</section>
+</topic>

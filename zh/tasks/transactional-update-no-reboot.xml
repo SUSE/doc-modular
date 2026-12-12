@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="transactional-update-no-reboot"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>在不重启的情况下使用 &tr-up; 应用多项更改</title>
+    <meta name="maintainer" content="jsindelarova@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        &tr-up; 命令将更改应用于事务系统上的根文件系统。默认行为是在每次更改发生后基于当前根文件系统创建新快照，然后重引导以应用更改。
+      </para>
+    </abstract>
+  </info>
+  <para>
+    要在不重引导的情况下对根文件系统进行多项更改，可以采用多种方法，下面几节中会加以说明：
+  </para>
+  <section xml:id="transactional-update-continue-option">
+    <title>&tr-up; <option>--continue</option> 选项</title>
+    <para>
+      使用带 <option>--continue</option> 选项的 &tr-up; 命令可在不重引导的情况下进行多项更改。每次运行该命令时，都会创建一个不同的快照，该快照会包含先前快照中的所有更改以及您做出的新更改。最终的快照将会包含所有更改。要应用这些更改，请重引导系统，最终快照即会变为新的根文件系统。
+    </para>
+  </section>
+  <section xml:id="transactional-update-apply">
+  <title>&tr-up; <command>apply</command> 命令</title>
+  <para>
+    通过将 <filename>/etc</filename>、<filename>/usr</filename> 和 <filename>/boot</filename> 目录的当前状态挂载到新创建的快照中，该命令使您能够修改系统，而无需在操作完成后重启。例如，要安装软件包 <literal>vim</literal> 而不重启，请运行以下命令：
+    </para>
+    <screen>&prompt.sudo;<command>transactional-update apply pkg in vim</command>
+    </screen>
+    <para>
+    由于 <option>apply</option> 命令不会重启系统，因此在使用它之前请考虑以下事项：
+    </para>
+    <itemizedlist>
+    <listitem>
+    <para>
+    <emphasis role="bold">需要手动重启服务</emphasis>：即使快照包含所提供的更改，&systemd; 服务也不会自动重启。您必须手动重启受影响的服务。此外，迁移服务会停止，并且会跳过系统启动时的标准初始化流程。唯一的例外是 <literal>systemd-tmpfiles</literal>，它们会正常处理，但明确配置为仅在完整系统引导期间运行的除外。
+    </para>
+    </listitem>
+    <listitem>
+    <para>
+    <emphasis role="bold">使用 <command>apply</command> 时，操作并非原子操作</emphasis>：由于 <filename>/usr, /etc</filename>、<filename>/boot/</filename> 等是分别挂载的，进程可能会在短时间内遇到不一致的系统状态。
+    </para>
+    </listitem>
+    <listitem>
+    <para>
+    <emphasis role="bold">仅建议进行简单操作</emphasis>：我们建议仅将 <command>apply</command> 用于简单的操作，例如安装或卸载软件包，或执行已知命令。强烈建议不要执行系统升级或更新。
+    </para>
+    </listitem>
+    </itemizedlist>    
+  </section>
+  <section xml:id="transactional-update-run">
+    <title>&tr-up-run; 命令</title>
+    <para>
+      &tr-up; <command>run</command> 命令通常只会运行一条命令。但您可以使用它在一个事务性会话中运行多条命令，只需在命令外壳（如 <command>bash</command>）中串联这些命令即可，例如：
+    </para>
+<screen>&prompt.sudo;<command>transactional-update run bash -c 'ls &amp;&amp; date; if [ true ]; then echo -n "Hello "; echo '\''world'\''; fi'</command></screen>
+    <note>
+      <para>
+        &tr-up-run; 命令具有与<xref linkend="transactional-update-shell"/>中所述的 &tr-up-shell; 命令相同的限制，只不过输入的命令会记录在 <filename>/var/log/transactional-update.log</filename> 文件中。
+      </para>
+    </note>
+  </section>
+  <section xml:id="transactional-update-shell">
+    <title>&tr-up; 外壳</title>
+    <para>
+      &tr-up-shell; 命令会在 transactional-update 环境中打开一个外壳。在该外壳中，您几乎可以输入任何 Linux 命令来对文件系统进行更改，例如，使用 <command>zypper</command> 命令安装多个软件包，或对只读文件系统中的文件进行更改。您还可以校验先前使用 &tr-up; 命令进行的更改是否正确。
+    </para>
+    <important>
+      <para>
+        事务外壳具有一些限制。例如，您无法使用 &systemd; 命令控制 start 或 stop 服务，也无法修改 <filename>/var</filename> 分区，因为该分区未挂载。此外，在外壳会话期间输入的命令不会记录到 <filename>/transactional-update.log</filename> 文件中。
+      </para>
+    </important>
+    <para>
+      您对文件系统进行的所有更改都是单个快照的组成部分。完成对文件系统的更改并使用 <command>exit</command> 命令退出外壳后，需要重引导主机以应用所做的更改。
+    </para>    
+  </section>
+</topic>

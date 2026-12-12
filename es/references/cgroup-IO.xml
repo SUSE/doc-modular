@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="croups-io-controller"
+ role="reference" xml:lang="es-es"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+   <title>Control de E/S con cgroups</title><!-- can be changed via merge in the assembly -->
+    <!--add author's email address-->
+    <meta name="maintainer" content="shalaka.harne@suse.com" its:translate="no"/>
+    <abstract><!-- can be changed via merge in the assembly -->
+      <para>
+       La siguiente sección describe cómo priorizar, aislar y limitar las operaciones de entrada/salida (E/S) de disco mediante el uso de &systemd; para gestionar el controlador de E/S de bloques del kernel de Linux. Define los requisitos obligatorios del sistema de archivos y del planificador de almacenamiento, demuestra cómo aplicar límites tanto a servicios persistentes como a ámbitos transitorios, y detalla matices de comportamiento críticos (como la E/S directa frente a la almacenada en búfer) que afectan a la distribución de recursos en todo el sistema.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sec-cgroups-prerequisites">
+    <title>Requisitos previos</title>
+    <para>
+      Antes de configurar el control de E/S, asegúrese de que su sistema cumple los siguientes requisitos. Por lo general, estos ajustes no pueden cambiarse durante el tiempo de ejecución.
+    </para>
+
+    <section xml:id="sec-cgroups-filesystems">
+      <title>Sistemas de archivos compatibles</title>
+      <para>
+        Debe utilizar un sistema de archivos que admita la escritura diferida de cgroup para permitir una contabilización precisa de la escritura diferida. Los sistemas de archivos compatibles incluyen:
+      </para>
+      <itemizedlist>
+        <listitem><para>Btrfs (v4.3+)</para></listitem>
+        <listitem><para>Ext4 (v4.3+)</para></listitem>
+        <listitem><para>XFS (v5.3+)</para></listitem>
+      </itemizedlist>
+    </section>
+
+    <section xml:id="sec-cgroups-block-io-scheduler">
+      <title>Planificador de E/S de bloques</title>
+      <para>
+        El control proporcional de E/S requiere un planificador específico. &suse; recomienda el controlador <literal>BFQ</literal>.
+      </para>
+      <para>
+        Para verificar el planificador actual de un dispositivo (por ejemplo, <filename>sda</filename>):
+      </para>
+<screen><command>cat /sys/class/block/sda/queue/scheduler</command>
+mq-deadline kyber bfq [none]</screen>
+      <para>
+        Para cambiar el planificador a <literal>BFQ</literal>:
+      </para>
+<screen><command>echo bfq > /sys/class/block/sda/queue/scheduler</command></screen>
+      <note>
+        <para>
+          Aplique este ajuste al propio dispositivo de disco, no a una partición. La forma óptima de establecer este atributo es mediante una regla udev específica para el dispositivo. &productnameshort; incluye reglas <systemitem class="resource">udev</systemitem> que habilitan automáticamente BFQ para unidades rotacionales. Como alternativa a BFQ, el controlador de E/S basado en io.cost funciona independientemente del planificador de E/S. Sin embargo, este mecanismo de control proporcional requiere un ajuste manual de los parámetros de su modelo basado en costes.
+        </para>
+      </note>
+    </section>
+  </section>
+
+  <section xml:id="sec-cgroups-configure-control-quantities">
+    <title>Configuración de cantidades de control</title>
+    <para>
+      Aplique límites de E/S de forma permanente a los servicios utilizando <command>systemctl</command>:
+    </para>
+<screen><command>sudo systemctl set-property fast.service IOWeight=400</command>
+<command>sudo systemctl set-property slow.service IOWeight=50</command>
+<command>sudo systemctl set-property throttled.service IOReadBandwidthMax="/dev/sda 1M"</command></screen>
+    <para>
+      Como alternativa, utilice <command>systemd-run</command> para aplicar límites a ámbitos transitorios:
+    </para>
+<screen><command>sudo systemd-run --scope -p IOWeight=400 high_prioritized_command</command></screen>
+  </section>
+
+  <section xml:id="sec-cgroups-control-behavior">
+    <title>Comportamiento y expectativas del control de E/S</title>
+    <para>
+        Los siguientes elementos de la lista describen el comportamiento del control de E/S y lo que puede esperar en distintas condiciones.
+      </para>
+    <itemizedlist>
+        <listitem>
+          <para>
+            El control de E/S funciona mejor para operaciones de E/S directas (evitando la caché de páginas). Las situaciones donde la E/S real está desacoplada del llamador (normalmente, la escritura diferida a través de la caché de páginas) pueden manifestarse de diversas formas. Por ejemplo, puede observarse un control de E/S retardado o incluso ningún control de E/S (piense en pequeñas ráfagas o en cargas de trabajo que compiten entre sí pero que nunca <quote>coinciden,</quote> es decir, que no envían E/S al mismo tiempo ni saturan el ancho de banda). Por estas razones, la relación resultante del rendimiento de E/S no sigue estrictamente la relación de los pesos configurados.
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            systemd ajusta la escala de los pesos configurados (para adaptarlos al intervalo más estrecho de pesos de BFQ); por tanto, las proporciones de rendimiento resultantes también difieren.
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            La actividad de escritura diferida depende de la cantidad de páginas sucias, además de los parámetros globales de sysctl (<filename>vm.dirty_background_ratio</filename> y <filename>vm.dirty_ratio</filename>). Los límites de memoria de cada cgroup entran en juego cuando los límites de páginas sucias se distribuyen entre los cgroups, lo que a su vez puede afectar a la intensidad de E/S de los cgroups afectados.
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            No todos los dispositivos de almacenamiento son iguales. El control de E/S ocurre en la capa del planificador de E/S, lo que tiene ramificaciones para configuraciones con dispositivos apilados sobre estos que no realizan una planificación real. Considere los volúmenes lógicos del mapeador de dispositivos que abarcan varios dispositivos físicos, MD RAID o incluso Btrfs RAID. El control de E/S sobre tales configuraciones puede ser un desafío.
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            No existe un ajuste separado para el control proporcional de E/S de lecturas y escrituras.
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            El control proporcional de E/S es solo una de las políticas que pueden interactuar entre sí (pero un diseño de recursos responsable quizás evite eso).
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            El ancho de banda del dispositivo de E/S no es el único recurso compartido en la vía de E/S. Las estructuras globales del sistema de archivos están involucradas, lo cual es relevante cuando el control de E/S pretende garantizar cierto ancho de banda; no lo hace, e incluso puede conducir a una inversión de prioridad (un cgroup priorizado esperando una transacción de un cgroup más lento).
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            Hasta ahora, hemos hablado solo de la E/S explícita de datos del sistema de archivos, pero también se pueden controlar la entrada y la salida de páginas del espacio de intercambio (swap-in y swap-out). Aunque, si surge tal necesidad, indica que la memoria (o sus límites) no se ha aprovisionado adecuadamente.
+          </para>
+        </listitem>
+      </itemizedlist>
+  </section>
+
+  <section xml:id="sec-cgroups-user-sessions">
+    <title>Control de recursos en sesiones de usuario</title>
+    <para>
+      &productnameshort; se suministra con una configuración &systemd; predeterminada que no delega controladores por motivos de rendimiento. Para habilitar el control de recursos dentro de una sesión de usuario, cree un archivo drop-in en <filename>/etc/systemd/system/user@.service.d/60-delegate.conf</filename>:
+    </para>
+<screen>[Service]
+Delegate=pids memory</screen>
+    <para>
+      Tras modificar la configuración, notifique a las instancias:
+    </para>
+<screen><command>sudo systemctl daemon-reload</command>
+<command>systemctl --user daemon-reexec</command></screen>
+<para>
+        Alternativamente, el usuario afectado puede cerrar la sesión y volver a iniciarla en lugar de aplicar la segunda línea para reiniciar su instancia de usuario.
+      </para>
+  </section>
+</topic>

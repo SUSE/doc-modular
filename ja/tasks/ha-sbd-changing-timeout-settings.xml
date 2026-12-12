@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<!-- partially refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_storage_protection.xml -->
+
+<topic xml:id="ha-sbd-changing-timeout-settings"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>&sbd; タイムアウト設定の変更</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        &sbd; は、ノードフェンシングを管理するために複数の異なるタイムアウト設定に依存しています。&crmshell; を使用して &sbd; を構成すると、これらのタイムアウトは自動的に計算および調整されます。自動設定値はほとんどのユースケースで十分ですが、変更が必要な場合は <command>crm sbd configure</command> コマンドを使用できます。
+    </para>
+    </abstract>
+  </info>
+
+  <xi:include href="../snippets/ha-cluster-restart-warning.xml"/>
+  <xi:include href="../snippets/ha-dlm-warning.xml"/>
+
+  <itemizedlist>
+    <title>前提条件</title>
+    <listitem>
+      <para>
+        &sbd; はすでに構成されており、実行中です。
+      </para>
+    </listitem>
+  </itemizedlist>
+  <para>
+    この手順は、クラスタ内の1つのノードに対してのみ実行します。
+  </para>
+<procedure>
+    <step>
+      <para>
+        &rootuser;ユーザまたは<command>sudo</command>特権を持つユーザとしてログインします。
+      </para>
+    </step>
+    <step>
+      <para>
+        リソースが実行されているかどうかを確認します。
+      </para>
+<screen>&prompt.user;<command>sudo crm status</command></screen>
+    </step>
+    <xi:include href="../snippets/ha-dlm-stop.xml"/>
+    <xi:include href="../snippets/ha-maintenance-mode-on.xml"/>
+    <step>
+      <para>
+        現在のタイムアウト設定を確認します。
+      </para>
+<screen>&prompt.user;<command>sudo crm sbd configure show</command></screen>
+    </step>
+    <step>
+      <para>
+        必要に応じて、以下のタイムアウト値の一方または両方を変更します。
+      </para>
+<screen>&prompt.user;<command>sudo crm sbd configure \</command>
+  <command>watchdog-timeout=<replaceable>INTEGER_IN_SECONDS</replaceable> \</command><co xml:id="co-sbd-watchdog-timeout"/>
+  <command>msgwait-timeout=<replaceable>INTEGER_IN_SECONDS</replaceable> \</command><co xml:id="co-sbd-msgwait-timeout"/></screen>
+      <para>
+        一方のタイムアウトを変更すると、もう一方のタイムアウトは <literal>msgwait-timeout</literal> が <literal>watchdog-timeout</literal> の2倍になるように自動的に調整されます。<literal>msgwait-timeout</literal> を <literal>watchdog-timeout</literal> の2倍<emphasis>超</emphasis>にしたい場合にのみ、両方のタイムアウトを手動で変更する必要があります。<literal>msgwait-timeout</literal> を <literal>watchdog-timeout</literal> の2倍<emphasis>未満</emphasis>にしようとすると、コマンドは警告を出して失敗します。
+      </para>
+      <calloutlist>
+        <callout arearefs="co-sbd-watchdog-timeout">
+          <para>
+            <literal>watchdog-timeout</literal> は、ノードをフェンスする前にウォッチドッグが &sbd; からの応答を待機する時間を定義します。ディスクレス &sbd; はこのタイムアウトを <filename>/etc/sysconfig/sbd</filename> から読み取りますが、ディスクベースの &sbd; はデバイスメタデータから読み取ります。デバイスメタデータは <filename>/etc/sysconfig/sbd</filename> の設定よりも優先されます。
+          </para>
+          <para>
+            マルチパス構成のディスクベース &sbd; の場合、このタイムアウトは <filename>/etc/multipath.conf</filename> の <literal>max_polling_interval</literal> よりも長くする必要があります。これは、パス障害を検出して次のパスに切り替えるための十分な時間を確保するためです。
+         </para>
+        </callout>
+        <callout arearefs="co-sbd-msgwait-timeout">
+          <para>
+            <emphasis>ディスクベース &sbd; にのみ使用されます。</emphasis><literal>msgwait-timeout</literal> に達すると、&sbd; は &sbd; デバイス上のノードのスロットに書き込まれたメッセージが正常に配信されたと見なします。タイムアウトは、ノードでセルフフェンスを行う必要があることを検出するのに十分な長さでなければなりません。
+          </para>
+          <para>
+            このタイムアウトを増やすと、スクリプトは <literal>SBD_DELAY_START</literal> 設定も自動的に調整します。これは、ノードが早すぎるタイミングで再起動し、フェンシングアクションが完了したと見なされる前にクラスターに再参加して、スプリットブレインが発生する状況を回避するのに役立ちます。
+          </para>
+        </callout>
+      </calloutlist>
+      <tip role="compact">
+        <para>
+          <literal>allocate-timeout</literal> または <literal>loop-timeout</literal> を変更する必要はありません。
+        </para>
+      </tip>
+      <para>
+        スクリプトはクラスター内の他の関連するタイムアウトを自動的に調整し、クラスターサービスを再起動します。
+      </para>
+    </step>
+    <xi:include href="../snippets/ha-maintenance-mode-off.xml"/>
+    <xi:include href="../snippets/ha-dlm-start.xml"/>
+    <step>
+      <para>
+        <command>crm sbd configure</command> でタイムアウトを変更すると、グローバルフェンシングタイムアウトも自動的に調整されます。自動設定値はほとんどのユースケースで十分ですが、変更が必要な場合は <command>crm configure property</command> コマンドを使用できます：
+      </para>
+<screen>&prompt.user;<command>sudo crm configure property fencing-timeout=<replaceable>INTEGER_IN_SECONDS</replaceable></command><co xml:id="co-fencing-timeout"/>
+&prompt.user;<command>sudo crm configure property fencing-watchdog-timeout=<replaceable>INTEGER_IN_SECONDS</replaceable></command><co xml:id="co-fencing-watchdog-timeout"/></screen>
+      <para>
+        このコマンドは他のタイムアウトを自動的に調整することは<emphasis>ありません</emphasis>。また、&sbd; 設定を再度変更すると、これらの設定が上書きされる可能性があります。
+      </para>
+      <calloutlist>
+        <callout arearefs="co-fencing-timeout">
+          <para>
+            <literal>fencing-timeout</literal> は、フェンシングアクションの完了を待機する時間を定義します。
+          </para>
+       </callout>
+       <callout arearefs="co-fencing-watchdog-timeout">
+          <para>
+            <emphasis>ディスクレス &sbd; にのみ使用されます。</emphasis><literal>fencing-watchdog-timeout</literal> は、ウォッチドッグがノードをフェンスするまで待機する時間を定義します。
+          </para>
+        </callout>
+      </calloutlist>
+    </step>
+    <step>
+      <para>
+        タイムアウト設定が変更されたことを確認します：
+      </para>
+<screen>&prompt.user;<command>sudo crm sbd configure show</command></screen>
+      <para>
+        このコマンドは、設定上の問題も一覧表示し、その修正方法を通知します。
+      </para>
+    </step>
+  </procedure>
+
+  <para>
+    タイムアウトを手動で計算する必要がある場合、ほとんどのユースケースで以下の基本式を使用できます：
+  </para>
+  <variablelist xml:id="ha-sbd-calculating-timeouts">
+    <varlistentry>
+      <term>ディスクベース &sbd;</term>
+      <listitem>
+        <para>
+          <literal>msgwait-timeout >= (watchdog-timeout * 2)</literal>
+        </para>
+        <para>
+          <literal>fencing-timeout >= msgwait-timeout + 20%</literal>
+        </para>
+      </listitem>
+    </varlistentry>
+    <varlistentry>
+      <term>ディスクレス &sbd;</term>
+      <listitem>
+        <para>
+          <literal>fencing-watchdog-timeout >= (watchdog-timeout * 2)</literal>
+        </para>
+        <para>
+          <literal>fencing-timeout >= fencing-watchdog-timeout + 20%</literal>
+        </para>
+      </listitem>
+    </varlistentry>
+  </variablelist>
+  <para>
+    詳細については、<command>crm help TimeoutFormulas</command> コマンドを実行してください。
+  </para>
+</topic>

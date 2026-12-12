@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<?xml-stylesheet href="urn:x-suse:xslt:profiling:docbook51-profile.xsl"
+ type="text/xml"
+ title="Profiling step"?>
+<!DOCTYPE article
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="keylime-run-with-podman" xml:lang="ja-jp"
+ role="task"
+ xmlns="http://docbook.org/ns/docbook" version="5.1"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink">
+  <info>
+    <meta name="maintainer" content="tbazant@suse.com" its:translate="no"/>
+    <title>&podman;を使用して&keylime;ワークロードを実行する</title>
+    <abstract>
+      <para>
+        &keylime;は、リモートノードのヘルスを監視できるリモートアテステーションソリューションです。<emphasis>ベリファイア</emphasis>と<emphasis>レジストラ</emphasis>は、&keylime;エージェントの登録とアテステーションを実行するために、リモートシステム上で動作する&keylime;の不可欠なコンポーネントです。
+      </para>
+    </abstract>
+  </info>
+  <note>
+    <para>
+      この記事で説明しているコンテナは、&keylime;プロジェクトを構成するコントロールプレーンサービスである<emphasis>ベリファイア</emphasis>と<emphasis>レジストラ</emphasis>、および<emphasis>テナント</emphasis>コマンドラインツール（CLI）を提供します。
+    </para>
+  </note>
+  <para>
+    エージェントのインストールと登録を開始する前に、次で説明する手順に従い、リモートホスト上にベリファイアとレジストラを用意します。
+  </para>
+  <procedure>
+    <step>
+      <para>
+        &keylime;ワークロードのイメージを特定します。
+      </para>
+<screen>
+&prompt.root;podman search keylime
+[...]
+registry.opensuse.org/devel/microos/containers/containerfile/opensuse/keylime-control-plane
+</screen>
+    </step>
+    <step>
+      <para>
+        そのイメージをレジストリから取得します。
+      </para>
+<screen>&prompt.root;podman pull\
+  registry.opensuse.org/devel/microos/containers/containerfile/opensuse/keylime-control-plane:latest</screen>
+    </step>
+    <step>
+      <para>
+        検証プロセスで必要なデータベースと証明書を永続的に保持する<literal>keylime-control-plane</literal>ボリュームを作成します。
+      </para>
+<screen>&prompt.root;podman container runlabel install \
+  registry.opensuse.org/devel/microos/containers/containerfile/opensuse/keylime-control-plane:latest</screen>
+    </step>
+    <step>
+      <para>
+        コンテナと関連サービスを開始します。
+      </para>
+<screen>&prompt.root;podman container runlabel run \
+  registry.opensuse.org/devel/microos/containers/containerfile/opensuse/keylime-control-plane:latest</screen>
+      <para>
+        <literal>keylime-control-plane</literal>コンテナが作成されます。このコンテナには、設定済みで実行中のレジストラサービスとベリファイアサービスが用意されています。内部的に、コンテナはデフォルト値を使用して8881、8890、8891の各ポートをホストに公開します。ファイアウォール設定を検証して、これらのポートへのアクセスおよびコンテナ間での通信ができるようにします。これはテナントCLIで必要です。
+      </para>
+    </step>
+  </procedure>
+  <tip>
+    <para>
+      &keylime;サービスを停止する必要がある場合は、次のコマンドを実行します。
+    </para>
+<screen>&prompt.root;<command>podman kill keylime-control-plane-container</command></screen>
+  </tip>
+  <section xml:id="keylime-monitor">
+    <title>&keylime;サービスの監視</title>
+    <para>
+      ホスト上で実行しているコンテナのステータスを取得するには次のコマンドを実行します。
+    </para>
+<screen>&prompt.root;podman ps</screen>
+    <para>
+      &keylime;サービスのログを表示するには、次のコマンドを実行します。
+    </para>
+<screen>&prompt.root;podman logs keylime-control-plane-container</screen>
+  </section>
+  <section xml:id="keylime-executing-tenant">
+    <title>テナントCLIの実行</title>
+    <para>
+      テナントCLIツールはコンテナに含まれています。&keylime;サービスによって公開されているポートがホストのファイアウォールで阻止されていなければ、同じイメージを使用してこのツールを実行できます。次に例を示します。
+    </para>
+<screen>&prompt.root;<command>podman run --rm \
+-v keylime-control-plane-volume:/var/lib/keylime/ \
+keylime-control-plane:latest \
+keylime_tenant -v 10.88.0.1 -r 10.88.0.1 --cert default -c reglist</command></screen>
+  </section>
+  <section xml:id="keylime-extract-certificates">
+    <title>&keylime;証明書の抽出</title>
+    <para>
+      &keylime;コンテナを初めて実行したときに、いくつかのエージェントが必要とする証明書がそのコンテナのサービスによって作成されます。コンテナからその証明書を抽出して、エージェントの<filename>/var/lib/keylime/cv_ca/</filename>ディレクトリにコピーする必要があります。
+    </para>
+<screen>&prompt.root;<command>podman cp \
+keylime-control-plane-container:/var/lib/keylime/cv_ca/cacert.crt
+.</command>
+&prompt.root;scp cacert.crt
+<replaceable>AGENT_HOST:/var/lib/keylime/cv_ca/</replaceable></screen>
+    <tip>
+      <para>
+        エージェントのインストールの詳細については<xref linkend="keylime-install-agent"/>を参照してください。
+      </para>
+    </tip>
+  </section>
+</topic>

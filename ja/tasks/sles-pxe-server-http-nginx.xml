@@ -1,0 +1,308 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-configure-nginx"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>HTTP配信用のnginxの設定</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        このセクションでは、PXEブートコンテンツをHTTP経由で提供するようにnginxを設定して、クライアントがカーネル、initrd、squashfsイメージなどのインストーラファイルを中央の場所からロードできるようにする方法を説明します。大きなファイルの配信では、HTTPはTFTPよりも高いパフォーマンスを発揮し、&productname; &productnumber; &agama;のインストールに必要です。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-configure-nginx-intro">
+    <title>PXEブートHTTP配信におけるnginxの役割</title>
+    <para>
+      nginxはPXEブート環境のHTTPサーバとして機能し、Webベースの配信を通じてインストーラファイルへのアクセスを提供します。HTTPサーバはTFTPブートディレクトリとインストールリポジトリを公開し、PXEクライアントがカーネルイメージ、initrdファイル、&agama;インストーラコンポーネントを低速のTFTPプロトコルではなくHTTP経由でダウンロードできるようにします。
+    </para>
+  </section>
+  <section xml:id="sles-pxe-server-configure-nginx-reqs">
+    <title>PXEブート用にnginxを設定するための要件</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          インストール済みの<package>nginx</package>パッケージ。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <filename>/srv/tftpboot/boot</filename>下に整理されたPXEブートファイル。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <filename>/srv/www/htdocs/install</filename>で利用可能なインストールリポジトリ。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          nginxの設定を変更するための管理者特権。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-configure-nginx-setup">
+    <title>PXEブート用のnginxの設定</title>
+    <para>
+      nginxの設定では、専用のロケーションエイリアスを通じてTFTPブートディレクトリを公開し、ドキュメントルートから直接インストールリポジトリを提供します。
+    </para>
+    <procedure xml:id="proc-configure-nginx">
+      <title>nginx HTTPサーバの設定</title>
+      <step>
+        <para>
+          nginx設定ファイルを編集します。
+        </para>
+<screen>&prompt.sudo;<command>vim /etc/nginx/nginx.conf</command></screen>
+      </step>
+      <step>
+        <para>
+          <literal>http</literal>セクションで、HTTPサーバブロックを設定します。
+        </para>
+<screen>&prompt.sudo;<command>cat > /etc/nginx/nginx.conf &lt;&lt; 'EOF'</command>
+http {
+
+    include             mime.types;
+    default_type        application/octet-stream;
+
+    charset             utf-8;
+    sendfile            on;
+    keepalive_timeout   65;
+
+    server {
+        listen          80  default_server;
+        listen     [::]:80  default_server;
+
+        location / {
+            root   /srv/www/htdocs/;
+            index  index.html index.htm;
+        }
+
+        error_page   500 502 503 504  /50x.html;
+        location = /50x.html {
+            root   /srv/www/htdocs/;
+        }
+
+        # Expose TFTP boot directory for HTTP boot
+        location /boot {
+            alias      /srv/tftpboot/boot;
+            autoindex  on;
+        }
+    }
+}
+
+events {
+    worker_connections  1024;
+}
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          nginx設定構文をテストします。
+        </para>
+<screen>&prompt.sudo;<command>nginx -t</command></screen>
+      </step>
+      <step>
+       <para>
+        nginxが以下のディレクトリからファイルを提供できるようにします：
+       </para>
+<screen>&prompt.sudo;<command>setsebool -P httpd_serve_cobbler_files=1</command></screen>
+      </step>
+      <step>
+        <para>
+          nginxサービスを有効にして開始します。
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable --now nginx.service</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-configure-nginx-verify">
+    <title>nginxのHTTPアクセスの検証</title>
+    <para>
+      HTTPサーバの機能をテストし、PXEブートファイルとインストールコンテンツをクライアントに提供できることを確認します。
+    </para>
+    <procedure xml:id="proc-verify-nginx">
+      <title>nginx HTTPサーバのテスト</title>
+      <step>
+        <para>
+          ブートファイルへのHTTPアクセスをテストします。
+        </para>
+<screen>&prompt.user;<command>curl -I http://localhost/boot/</command></screen>
+      </step>
+      <step>
+        <para>
+          インストールディレクトリへのアクセスをテストします。
+        </para>
+<screen>&prompt.user;<command>curl -I http://localhost/install/</command></screen>
+      </step>
+      <step>
+        <para>
+          特定のインストーラファイルにアクセスできることを確認します。
+        </para>
+        <stepalternatives>
+          <step>
+            <para>
+              について:&x86-64;
+            </para>
+<screen>&prompt.user;<command>curl -I http://localhost/boot/images/SLES-16.0/x86_64/squashfs.img</command></screen>
+          </step>
+          <step os="sles">
+            <para>
+              について:&aarch64;
+            </para>
+<screen>&prompt.user;<command>curl -I http://localhost/boot/images/SLES-16.0/aarch64/squashfs.img</command></screen>
+          </step>
+          <step>
+            <para>
+              について:&ppc64le;
+            </para>
+<screen>&prompt.user;<command>curl -I http://localhost/boot/images/SLES-16.0/ppc64le/squashfs.img</command></screen>
+          </step>
+        </stepalternatives>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-configure-nginx-troubleshooting">
+    <title>PXEブート向けのnginxによるHTTP配信に関する問題のトラブルシューティング</title>
+    <para>
+      このセクションでは、PXEブートHTTP配信用にnginxを設定する際によくある問題について説明します。
+    </para>
+    <section xml:id="sles-pxe-server-nginx-troubleshoot-config">
+      <title>設定構文エラー</title>
+      <para>
+        nginxの設定構文が正しくないため、サービスが正しく開始または再ロードされません。
+      </para>
+      <procedure xml:id="proc-debug-nginx-config">
+        <title>nginx設定問題の解決</title>
+        <step>
+          <para>
+            設定構文をテストします。
+          </para>
+<screen>&prompt.sudo;<command>nginx -t</command></screen>
+        </step>
+        <step>
+          <para>
+            起動に失敗した場合は、nginxサービスのステータスを確認します。
+          </para>
+<screen>&prompt.user;<command>systemctl status nginx.service</command></screen>
+        </step>
+        <step>
+          <para>
+            詳細なエラーログを表示します。
+          </para>
+<screen>&prompt.user;<command>journalctl -u nginx.service -f</command></screen>
+        </step>
+        <step>
+          <para>
+            nginxのエラーログファイルを確認します。
+          </para>
+<screen>&prompt.user;<command>tail -f /var/log/nginx/error.log</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-nginx-troubleshoot-permissions">
+      <title>ファイルアクセスと権限の問題</title>
+      <para>
+        nginxは権限が正しくないか、ディレクトリが見つからないためにファイルの提供に失敗することがあります。
+      </para>
+      <procedure xml:id="proc-debug-nginx-permissions">
+        <title>ファイルアクセスの問題の解決</title>
+        <step>
+          <para>
+            ブートディレクトリが存在し、アクセス可能かどうかを確認します。
+          </para>
+<screen>&prompt.user;<command>ls -la /srv/tftpboot/boot/</command></screen>
+        </step>
+        <step>
+          <para>
+            インストールディレクトリが存在するかどうかを確認します。
+          </para>
+<screen>&prompt.user;<command>ls -la /srv/www/htdocs/install/</command></screen>
+        </step>
+        <step>
+          <para>
+            nginxがディレクトリを読み込めることを確認します。
+          </para>
+<screen>&prompt.user;<command>sudo -u nginx ls /srv/tftpboot/boot/</command></screen>
+        </step>
+        <step>
+          <para>
+            必要であれば、不足しているディレクトリを作成します。
+          </para>
+<screen>&prompt.sudo;<command>mkdir -p /srv/www/htdocs/install</command></screen>
+        </step>
+        <step>
+          <para>
+            適切な権限を設定します。
+          </para>
+<screen>&prompt.sudo;<command>chmod -R 755 /srv/tftpboot/boot /srv/www/htdocs/install</command></screen>
+        </step>
+        <step>
+         <para>
+          nginxが<filename>/srv/tftpboot/boot</filename>からファイルを提供できない場合は、ファイルをこれらのディレクトリに配置または移動した後で、&selnx;ファイルのコンテキストを復元してください：
+         </para>
+<screen>&prompt.sudo;<command>restorecon -Rv /srv/www/htdocs/install</command></screen>
+<screen>&prompt.sudo;<command>restorecon -Rv /srv/tftpboot/boot</command></screen>
+         <note>
+          <title>&selnx;アクセスの検証</title>
+          <para>
+           この手順は、<command>setsebool -P httpd_serve_cobbler_files=1</command>に加えて必要です。<command>ausearch -m avc -ts recent</command>を実行して&selnx;の拒否を確認します。アクセスが正しく設定されていれば、コマンドは何も出力しません。<command>audit2allow</command>を使用して残りの拒否を回避しないでください。代わりに、<command>ls -lZ</command>または<command>matchpathcon</command>でファイルコンテキストを確認し、必要なブール値が有効になっていることを確認してください。
+          </para>
+         </note>
+       </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-nginx-troubleshoot-port">
+      <title>ポートバインディングの競合</title>
+      <para>
+        他のサービスがポート80を使用している場合、nginxの起動に失敗することがあります。
+      </para>
+      <procedure xml:id="proc-debug-nginx-port">
+        <title>ポートの競合の解決</title>
+        <step>
+          <para>
+            ポート80を使用しているサービスを確認します。
+          </para>
+<screen>&prompt.user;<command>ss -tlnp | grep :80</command></screen>
+        </step>
+        <step>
+          <para>
+            必要であれば、競合するサービスを停止します。
+          </para>
+<screen>&prompt.sudo;<command>systemctl stop apache2</command></screen>
+        </step>
+        <step>
+          <para>
+            nginxサービスを開始します。
+          </para>
+<screen>&prompt.sudo;<command>systemctl start nginx.service</command></screen>
+        </step>
+        <step>
+          <para>
+            nginxがポート80でリスンしていることを確認します。
+          </para>
+<screen>&prompt.user;<command>ss -tlnp | grep :80</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+  <section xml:id="sles-pxe-server-configure-nginx-next-steps">
+    <title>次のステップ</title>
+    <para>
+      nginxでブートファイルおよびインストーラコンテンツをHTTP経由で配信する準備が整いました。次に、PXEクライアントを適切なブートローダーおよびHTTPリソースへ誘導するようにDHCPサービスを設定します。
+    </para>
+  </section>
+</topic>

@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="systemd-timer-troubleshoot"
+       role="task" xml:lang="pt-br"
+       xmlns="http://docbook.org/ns/docbook" version="5.2"
+       xmlns:its="http://www.w3.org/2005/11/its"
+       xmlns:xi="http://www.w3.org/2001/XInclude"
+       xmlns:xlink="http://www.w3.org/1999/xlink"
+       xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title> &systemd; temporizadores: solução de problemas e perguntas frequentes</title>
+    <meta name="maintainer" content="fs@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Saiba como depurar e solucionar problemas dos temporizadores do &systemd; que falharam. Encontre respostas a perguntas frequentes sobre os temporizadores do &systemd;.
+      </para>
+    </abstract>
+  </info>
+  <section>
+    <title>Evitando erros</title>
+    <para>
+      Para evitar erros com temporizadores do &systemd;, siga estas melhores práticas:
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          Verifique se o executável especificado no serviço com <literal>ExecStart</literal> funciona corretamente.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Verifique a sintaxe dos arquivos de serviço e de temporizador executando <command>systemd-analyze
+          verify <replaceable>FILE</replaceable></command>.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Verifique os horários de execução das entradas de calendário executando <command>systemd-analyze calendar
+          <replaceable>CALENDER_ENTRY</replaceable></command>.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section>
+    <title>O evento não é acionado</title>
+    <para>
+      Quando você ativa um temporizador que contém erros não críticos, o &systemd; os ignora silenciosamente. Por exemplo:
+    </para>
+    <example>
+      <title>Recorte do arquivo de temporizador do &systemd; com um erro não fatal</title>
+<screen>[Timer]
+OnBootSec=5min
+OnClendar=Mon..Fri 10:00
+Unit=helloworld.service
+</screen>
+      <para>
+        A linha 3 contém um erro de sintaxe (<literal>OnClendar</literal> em vez de <literal>OnCalendar</literal>). Como a seção <literal>[Timer]</literal> contém uma segunda entrada de temporizador (OnBoot), o erro não é crítico e é ignorado silenciosamente. Como consequência, o acionador de segunda a sexta não é executado. A única maneira de detectar o erro é usar o comando <command>systemd-analyze verify</command>:
+      </para>
+<screen>&prompt.root; systemd-analyze verify /etc/systemd/system/helloworld.timer
+/etc/systemd/system/helloworld.timer:7: Unknown key name 'OnClendar' in section 'Timer', ignoring.</screen>
+    </example>
+  </section>
+  <section>
+    <title>Verificando se há erros no diário do sistema</title>
+    <para>
+      Como em todos os serviços do &systemd;, os eventos e as ações acionados por temporizadores são registrados com o diário do sistema. Se um acionador não se comportar como esperado, consulte as mensagens de registro usando o comando <command>journalctl</command>. Para filtrar o diário para obter informações relevantes, use o switch <option>-u</option> para especificar os temporizadores e os arquivos de serviço do &systemd;. Use esta opção para mostrar as entradas de registro referentes ao temporizador <emphasis>e</emphasis> o arquivo de serviço correspondente:
+    </para>
+<screen>sudo journalctl -u  helloworld.timer -u helloworld.service</screen>
+    <para>
+      ou uma opção mais curta (se aplicável):
+    </para>
+<screen>sudo journalctl -u  helloworld.*</screen>
+    <para>
+      <command>journalctl</command> é uma ferramenta que suporta várias opções e filtros. Consulte <command>man 1 journalctl</command> para obter informações completas. As opções a seguir são úteis para solução de problemas de temporizadores:
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          <option>-b</option>: Mostrar apenas entradas para a inicialização atual.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <option>-S today</option>: Mostrar apenas entradas de hoje.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <option>-x</option>: Mostrar os textos de ajuda ao lado da entrada de registro.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <option>-f</option>: Começar com as entradas mais recentes e imprimir continuamente o registro à medida que novas entradas são adicionadas. Útil para verificar acionadores que ocorrem em intervalos curtos. Feche com <keycombo><keycap function="control"/><keycap>C</keycap></keycombo>.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section>
+    <title>Temporizador do &systemd;: recuperando execuções perdidas</title>
+    <para>
+      Se um temporizador do &systemd; estava inativo ou se o sistema estava desativado durante o tempo de execução esperado, os eventos perdidos podem ser acionados imediatamente quando o temporizador é ativado novamente. Para habilitar esse comportamento, adicione a opção de configuração <literal>Persistent=true</literal> à seção <literal>[Timer]</literal>:
+    </para>
+    <screen>[Timer]
+OnCalendar=Mon..Fri 10:00
+Persistent=true
+Unit=helloworld.service</screen>
+  </section>
+  <section>
+    <title>Como migrar do cron para os temporizadores do &systemd;?</title>
+    <para>
+      Todas as tarefas cron podem ser migradas para temporizadores do &systemd;. Estas são as instruções gerais sobre como migrar uma tarefa cron:
+    </para>
+    <procedure>
+      <step>
+        <para>
+          Crie um arquivo de serviço executando o script. Consulte o <xref linkend="systemd-timer-example-service"/> para obter os detalhes.
+        </para>
+      </step>
+      <step>
+        <para>
+          Crie um arquivo de temporizador executando o arquivo de serviço. Consulte o <xref linkend="systemd-timer-example-timer"/> para obter instruções gerais.
+        </para>
+        <substeps>
+          <step>
+            <para>
+              Converta entradas de calendário. O tempo é especificado de forma diferente no cron e no &systemd;. Use os padrões abaixo como modelo de conversão:
+            </para>
+<screen>Cron:               Minute Hour Day Month DayOfWeek
+systemd: OnCalendar=DayOfWeek Year-Month-Day Hour:Minute:Second</screen>
+            <para>
+              Para testar a entrada de calendário convertida, siga as instruções na <xref linkend="systemd-timer-test"/>.
+            </para>
+          </step>
+          <step>
+            <para>
+              Converta apelidos do cron (<literal>@<replaceable>NICK</replaceable></literal>):
+            </para>
+<screen>Cron     : &systemd; timer
+-------- : ----------------------------
+@reboot  : OnBootSec=1s
+@yearly  : OnCalendar=*-01-01 00:00:00
+@annually: OnCalendar=*-01-01 00:00:00
+@monthly : OnCalendar=*-*-01 00:00:00
+@weekly  : OnCalendar=Sun *-*-* 00:00:00
+@daily   : OnCalendar=*-*-* 00:00:00
+@hourly  : OnCalendar=*-*-* *:00:00</screen>
+          </step>
+          <step>
+            <para>
+              Converta atribuições de variáveis. A atribuição de variável do &systemd; deve ir para a seção <literal>[Service]</literal>. Você não pode converter <envar>MAILTO</envar> dessa forma&mdash;consulte a próxima etapa para isso.
+            </para>
+<screen>cron: <replaceable>VARIABLE</replaceable>=<replaceable>VALUE</replaceable>
+systemd: Environment="<replaceable>VARIABLE</replaceable>=<replaceable>VALUE</replaceable>"</screen>
+          </step>
+          <step>
+            <para>
+              Configure notificações por e-mail para substituir o recurso MAILTO do cron seguindo as instruções na <xref linkend="systemd-mailto"/>.
+            </para>
+          </step>
+        </substeps>
+      </step>
+    </procedure>
+    <example>
+      <title>Migração do temporizador do cron para o &systemd;</title>
+      <para>
+        Estas são as entradas crontab que chamam o script <literal>helloworld.sh</literal> 5 minutos após a inicialização e às 10 horas de segunda a sexta:
+      </para>
+<screen>@reboot sleep 300 &amp;&amp; /usr/local/bin/helloworld.sh
+0 10 * * * 1-5 /usr/local/bin/helloworld.sh</screen>
+      <para>
+        O arquivo de serviço do &systemd; (<filename>helloworld.service</filename>) que chama o script tem a seguinte aparência:
+      </para>
+<screen>[Unit]
+Description="Hello World script"
+[Service]
+ExecStart=/usr/local/bin/helloworld.sh</screen>
+      <para>
+        O arquivo de temporizador (<filename>helloworld.timer</filename>) tem a seguinte aparência:
+      </para>
+<screen>[Unit]
+Description="Run helloworld.service 5min after boot and at 10am every Mon-Fri"
+[Timer]
+OnBootSec=5min
+OnCalendar=Mon..Fri *-*-* 10:00:00
+Unit=helloworld.service
+[Install]
+WantedBy=multi-user.target</screen>
+    </example>
+  </section>
+</topic>

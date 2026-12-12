@@ -1,0 +1,563 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+<!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to https://github.com/SUSE/doc-sle/blob/main/xml/vt_guestfs.xml -->
+<topic xml:id="virtual-guestfs"
+ role="reference" xml:lang="de-de"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+ <info>
+  <title>libguestfs</title>
+  <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+  <abstract>
+   <para>
+    &vmguest; bestehen aus Disk-Images und Definitionsdateien. Der manuelle Zugriff auf und die Manipulation dieser Gastkomponenten (außerhalb normaler Hypervisor-Prozesse) ist möglich, aber von Natur aus gefährlich und birgt das Risiko, die Datenintegrität zu gefährden. libguestfs ist eine C-Bibliothek und eine entsprechende Sammlung von Werkzeugen, die für den sicheren Zugriff auf und die Änderung von &vmguest;-Disk-Images&mdash; außerhalb normaler Hypervisor-Prozesse entwickelt wurden, jedoch ohne das Risiko, das normalerweise mit der manuellen Bearbeitung verbunden ist.
+   </para>
+  </abstract>
+ </info>
+ <important>
+  <title>Unterstützte Architektur</title>
+  <para>
+   Die Verwendung von libguestfs-Werkzeugen wird nur auf der &x86-64;-Architektur vollständig unterstützt.
+  </para>
+ </important>
+ <section xml:id="sec-guestfs-intro">
+  <title>&vmguest;-Manipulationsübersicht</title>
+
+  <section xml:id="sec-guestfs-intro-risk">
+   <title>&vmguest;-Manipulationsrisiko</title>
+   <para>
+    Da Disk-Images und Definitionsdateien in einer Linux-Umgebung einfach eine weitere Art von Datei sind, ist es möglich, viele Werkzeuge zu verwenden, um auf diese Dateien zuzugreifen, sie zu bearbeiten und in sie zu schreiben. Bei korrekter Verwendung können solche Werkzeuge ein wichtiger Bestandteil der Gastverwaltung sein. Die korrekte Verwendung dieser Werkzeuge ist jedoch nicht risikofrei. Zu den Risiken, die bei der manuellen Manipulation von Gast-Disk-Images berücksichtigt werden sollten, gehören:
+   </para>
+   <itemizedlist mark="bullet" spacing="normal">
+    <listitem>
+     <para>
+      <emphasis>Datenbeschädigung</emphasis>: Der gleichzeitige Zugriff auf Images durch die Host-Maschine oder einen anderen Knoten in einem Cluster kann dazu führen, dass Änderungen verloren gehen oder Daten beschädigt werden, wenn Virtualisierungsschutzschichten umgangen werden.
+     </para>
+    </listitem>
+    <listitem>
+     <para>
+      <emphasis>Sicherheit</emphasis>: Das Einbinden von Disk-Images als Loop-Geräte erfordert Root-Zugriff. Während ein Image als Loop eingebunden ist, können andere Benutzer und Prozesse möglicherweise auf die Festplatteninhalte zugreifen.
+     </para>
+    </listitem>
+    <listitem>
+     <para>
+      <emphasis>Administratorfehler</emphasis>: Das korrekte Umgehen von Virtualisierungsschichten erfordert ein fortgeschrittenes Verständnis der virtuellen Komponenten und Werkzeuge. Werden die Images nicht isoliert oder wird nach Änderungen nicht ordnungsgemäß aufgeräumt, kann dies zu weiteren Problemen führen, sobald die Kontrolle wieder an die Virtualisierung übergeben wird.
+     </para>
+    </listitem>
+   </itemizedlist>
+  </section>
+
+  <section xml:id="sec-guestfs-intro-design">
+   <title>libguestfs design</title>
+   <para>
+    Die C-Bibliothek libguestfs wurde entwickelt, um Disk-Images von virtuellen Maschinen (&vmguest;) sicher und geschützt zu erstellen, darauf zuzugreifen und sie zu ändern. Sie bietet zudem zusätzliche Sprachbindungen für <link xlink:href="https://libguestfs.org/guestfs-perl.3.html">Perl</link>, <link xlink:href="https://libguestfs.org/guestfs-python.3.html">Python</link> und <link xlink:href="https://libguestfs.org/guestfs-ruby.3.html">Ruby</link>. libguestfs kann auf &vmguest;-Disk-Images zugreifen, ohne Root-Rechte zu benötigen, und verfügt über mehrere Verteidigungsebenen gegen manipulierte Disk-Images.
+   </para>
+   <para>
+    libguestfs bietet viele Werkzeuge, die für den Zugriff auf und die Änderung von &vmguest;-Disk-Images und deren Inhalten entwickelt wurden. Diese Werkzeuge bieten Funktionen wie: Anzeigen und Bearbeiten von Dateien innerhalb von Gästen, skriptgesteuertes Ändern von &vmguest;, Überwachen von Statistiken zum belegten/freien Speicherplatz, Erstellen von Gästen, Durchführen von V2V- oder P2V-Migrationen, Erstellen von Sicherungen, Klonen von &vmguest;, Formatieren von Festplatten und Ändern der Festplattengröße.
+   </para>
+   <warning>
+    <title>Best Practices</title>
+    <para>
+     Sie dürfen libguestfs-Tools nicht auf laufenden virtuellen Maschinen verwenden. Dies kann zu einer Beschädigung des Datenträgers in der &vmguest; führen. libguestfs-Tools versuchen, Sie daran zu hindern, können jedoch nicht alle Fälle erfassen.
+    </para>
+    <para>
+     Die meisten Befehle verfügen jedoch über die Option <option>--ro</option> (schreibgeschützt). Mit dieser Option können Sie einen Befehl auf einer laufenden virtuellen Maschine ausführen. Die Ergebnisse können seltsam oder inkonsistent sein, aber Sie riskieren keine Beschädigung des Datenträgers.
+    </para>
+   </warning>
+  </section>
+ </section>
+ <section xml:id="sec-guestfs-package">
+  <title>Paketinstallation</title>
+
+  <para>
+   libguestfs wird über vier Pakete bereitgestellt:
+  </para>
+
+  <itemizedlist mark="bullet" spacing="normal">
+   <listitem>
+    <para>
+     <systemitem class="resource">libguestfs0</systemitem>: stellt die Haupt-C-Bibliothek bereit
+    </para>
+   </listitem>
+   <listitem>
+    <para>
+     <systemitem class="resource">guestfs-data</systemitem>: enthält die Appliance-Dateien, die beim Starten von Images verwendet werden (gespeichert in <filename>/usr/lib64/guestfs</filename>)
+    </para>
+   </listitem>
+   <listitem>
+    <para>
+     <systemitem class="resource">guestfs-tools</systemitem>: die grundlegenden guestfs-Tools, Manpages und die Konfigurationsdatei <filename>/etc/libguestfs-tools.conf</filename>.
+    </para>
+   </listitem>
+   <listitem>
+    <para>
+     <systemitem class="resource">guestfs-winsupport</systemitem>: bietet Unterstützung für Gäste mit Windows-Dateisystemen in den guestfs-Tools. Dieses Paket muss nur installiert werden, um Windows-Gäste zu verarbeiten, zum Beispiel beim Konvertieren eines Windows-Gastes in KVM.
+    </para>
+   </listitem>
+  </itemizedlist>
+
+  <para>
+   Um guestfs-Tools zu installieren, führen Sie Folgendes aus:
+  </para>
+
+  <screen>&prompt.sudo;<command>zypper in guestfs-tools</command></screen>
+ </section>
+ <section xml:id="sec-guestfs-tools">
+  <title>Guestfs-Tools</title>
+
+  <section xml:id="sec-guestfs-tools-intro">
+   <title>Ändern virtueller Maschinen</title>
+   <para>
+    Die im Paket guestfs-tools enthaltenen Tools werden für den Zugriff auf und das Ändern von Festplatten-Images virtueller Maschinen verwendet. Diese Funktionalität wird über eine vertraute Shell-Schnittstelle mit integrierten Sicherheitsvorkehrungen bereitgestellt, die die Integrität des Images gewährleisten. Guestfs-Tool-Shells machen alle Funktionen der guestfs-API verfügbar und erstellen bei Bedarf eine Appliance unter Verwendung der auf dem Computer installierten Pakete und der in <filename>/usr/lib64/guestfs</filename> gefundenen Dateien.
+   </para>
+  </section>
+
+  <section xml:id="sec-guestfs-tools-supportedfs">
+   <title>Unterstützte Dateisysteme und Festplatten-Images</title>
+   <para>
+    Guestfs-Tools unterstützen mehrere Dateisysteme, darunter:
+   </para>
+   <itemizedlist mark="bullet" spacing="normal">
+    <listitem>
+     <para>Ext2, Ext3, Ext4</para>
+    </listitem>
+    <listitem>
+     <para>XFS</para>
+    </listitem>
+    <listitem>
+     <para>Btrfs</para>
+    </listitem>
+   </itemizedlist>
+   <para>
+    Mehrere Festplatten-Image-Formate werden ebenfalls unterstützt:
+   </para>
+   <itemizedlist mark="bullet" spacing="normal">
+    <listitem>
+     <para>raw</para>
+    </listitem>
+    <listitem>
+     <para>qcow2</para>
+    </listitem>
+   </itemizedlist>
+   <warning>
+    <title>Nicht unterstützte Dateisysteme</title>
+    <para>
+     Guestfs unterstützt möglicherweise auch Windows*-Dateisysteme (VFAT, NTFS), BSD*- und Apple*-Dateisysteme sowie andere Festplatten-Image-Formate (VMDK, VHDX ...). Diese Dateisysteme und Festplatten-Image-Formate werden jedoch auf &productname; nicht unterstützt.
+    </para>
+   </warning>
+  </section>
+
+  <section xml:id="sec-guestfs-tools-virt-rescue">
+   <title><command>virt-rescue</command></title>
+   <para>
+    <command>virt-rescue</command> ähnelt einer Rettungs-CD, jedoch für virtuelle Maschinen und ohne die Notwendigkeit einer CD. <command>virt-rescue</command> bietet Benutzern eine Rettungs-Shell und mehrere einfache Wiederherstellungstools, die verwendet werden können, um Probleme innerhalb einer virtuellen Maschine oder eines Festplattenabbilds zu untersuchen und zu beheben.
+   </para>
+   <screen>&prompt.user;<command>virt-rescue -a sles.qcow2</command>
+Welcome to virt-rescue, the libguestfs rescue shell.
+
+Note: The contents of / are the rescue appliance.
+You need to mount the guest's partitions under /sysroot
+before you can examine them. A helper script for that exists:
+mount-rootfs-and-chroot.sh /dev/sda1
+
+&lt;rescue&gt;
+[   67.194384] EXT4-fs (sda1): mounting ext3 file system
+using the ext4 subsystem
+[   67.199292] EXT4-fs (sda1): mounted filesystem with ordered data
+mode. Opts: (null)
+mount: /dev/sda1 mounted on /sysroot.
+mount: /dev bound on /sysroot/dev.
+mount: /dev/pts bound on /sysroot/dev/pts.
+mount: /proc bound on /sysroot/proc.
+mount: /sys bound on /sysroot/sys.
+Directory: /root
+Thu Jun  5 13:20:51 UTC 2014
+(none):~ #</screen>
+   <para>
+    Sie führen jetzt &vmguest; im Rescue-Modus aus:
+   </para>
+   <screen>(none):~ # <command>cat /etc/fstab</command>
+devpts  /dev/pts          devpts  mode=0620,gid=5 0 0
+proc    /proc             proc    defaults        0 0
+sysfs   /sys              sysfs   noauto          0 0
+debugfs /sys/kernel/debug debugfs noauto          0 0
+usbfs   /proc/bus/usb     usbfs   noauto          0 0
+tmpfs   /run              tmpfs   noauto          0 0
+/dev/disk/by-id/ata-QEMU_HARDDISK_QM00001-part1 / ext3 defaults 1 1</screen>
+  </section>
+
+  <section xml:id="sec-guestfs-tools-virt-resize">
+   <title><command>virt-resize</command></title>
+   <para>
+    <command>virt-resize</command> wird verwendet, um die Größe einer Festplatte einer virtuellen Maschine zu ändern, sie insgesamt zu vergrößern oder zu verkleinern und alle darin enthaltenen Partitionen in der Größe zu ändern oder zu löschen.
+   </para>
+   <section xml:id="pro-guestfs-tools-virt-resize">
+    <title>Erweitern einer Festplatte</title>
+    <para>
+     Bestimmen Sie zunächst bei ausgeschalteter virtueller Maschine die Größe der auf dieser virtuellen Maschine verfügbaren Partitionen:
+    </para>
+    <screen>&prompt.user;<command>virt-filesystems --long --parts --blkdevs -h -a sles.qcow2</command>
+
+Name       Type       MBR  Size  Parent
+/dev/sda1  partition  83   16G   /dev/sda
+/dev/sda   device     -    16G   -</screen>
+    <para>
+     <command>virt-resize</command> kann keine direkten Festplattenänderungen vornehmen&mdash;es muss ausreichend Speicherplatz vorhanden sein, um die in der Größe geänderte Ausgabefestplatte zu speichern. Verwenden Sie den Befehl <command>truncate</command>, um eine Datei mit geeigneter Größe zu erstellen:
+    </para>
+    <screen>&prompt.user;<command>truncate -s 32G outdisk.img</command></screen>
+    <para>
+     Verwenden Sie <command>virt-resize</command>, um das Festplattenabbild in der Größe zu ändern. <command>virt-resize</command> erfordert zwei obligatorische Parameter für die Eingabe- und Ausgabeabbilder:
+    </para>
+    <screen>&prompt.user;<command>virt-resize --expand /dev/sda1 sles.qcow2 outdisk.img</command>
+
+Examining sles.qcow2 ...
+**********
+Summary of changes:
+
+/dev/sda1: This partition will be resized from 16,0G to 32,0G.  The
+    filesystem ext3 on /dev/sda1 will be expanded using the 'resize2fs'
+    method.
+
+**********
+Setting up initial partition table on outdisk.img ...
+Copying /dev/sda1 ...
+Expanding /dev/sda1 using the 'resize2fs' method ...
+
+Resize operation completed with no errors.  Before deleting the old
+disk, carefully check that the resized disk boots and works correctly.</screen>
+    <para>
+     Bestätigen Sie, dass die Größe des Abbilds ordnungsgemäß geändert wurde:
+    </para>
+    <screen>&prompt.user;<command>virt-filesystems --long --parts --blkdevs -h -a outdisk.img</command>
+
+Name       Type       MBR  Size  Parent
+/dev/sda1  partition  83   32G   /dev/sda
+/dev/sda   device     -    32G   -</screen>
+    <para>
+     Starten Sie &vmguest; mit dem neuen Festplattenabbild und bestätigen Sie den korrekten Betrieb, bevor Sie das alte Abbild löschen.
+    </para>
+   </section>
+  </section>
+
+  <section xml:id="sec-guestfs-tools-others">
+   <title>Weitere virt-*-Tools</title>
+   <para>
+    Es gibt guestfs-Tools zur Vereinfachung administrativer Aufgaben&mdash;wie das Anzeigen und Bearbeiten von Dateien oder das Abrufen von Informationen über die virtuelle Maschine.
+   </para>
+
+   <section xml:id="sec-guestfs-tools-others-filesystem">
+    <title><command>virt-filesystems</command></title>
+    <para>
+     Dieses Tool gibt Informationen zu Dateisystemen, Partitionen und logischen Volumes in einem Festplattenabbild oder einer virtuellen Maschine aus.
+    </para>
+    <screen>&prompt.user;<command>virt-filesystems -l -a sles.qcow2</command>
+
+Name       Type        VFS   Label  Size         Parent
+/dev/sda1  filesystem  ext3  -      17178820608  -</screen>
+   </section>
+
+   <section xml:id="sec-guestfs-tools-others-ls">
+    <title><command>virt-ls</command></title>
+    <para>
+     <command>virt-ls</command> listet Dateinamen, Dateigrößen, Prüfsummen, erweiterte Attribute und mehr von einer virtuellen Maschine oder einem Festplattenabbild auf. Es können mehrere Verzeichnisnamen angegeben werden, wobei in diesem Fall die Ausgabe von jedem verkettet wird. Um Verzeichnisse eines libvirt-Gasts aufzulisten, verwenden Sie die Option <option>-d</option>, um den Namen des Gasts anzugeben. Verwenden Sie für ein Festplattenabbild die Option <option>-a</option>.
+    </para>
+    <screen>&prompt.user;<command>virt-ls -h -lR -a sles.qcow2 /var/log/</command>
+
+d 0755        776 /var/log
+- 0640          0 /var/log/NetworkManager
+- 0644        23K /var/log/Xorg.0.log
+- 0644        23K /var/log/Xorg.0.log.old
+d 0700        482 /var/log/YaST2
+- 0644        512 /var/log/YaST2/_dev_vda
+- 0644         59 /var/log/YaST2/arch.info
+- 0644        473 /var/log/YaST2/curl_log
+- 0644       1.5K /var/log/YaST2/disk_vda.info
+- 0644       1.4K /var/log/YaST2/disk_vda.info-1
+[...]</screen>
+   </section>
+
+   <section xml:id="sec-guestfs-tools-others-cat">
+    <title><command>virt-cat</command></title>
+    <para>
+     <command>virt-cat</command> ist ein Kommandozeilenwerkzeug zur Anzeige des Inhalts einer Datei, die in der benannten virtuellen Maschine (oder dem Festplattenabbild) vorhanden ist. Es können mehrere Dateinamen angegeben werden, wobei diese in diesem Fall zusammengefügt werden. Jeder Dateiname muss mit seinem absoluten Pfad angegeben werden, beginnend am Stammverzeichnis mit <literal>/</literal>.
+    </para>
+    <screen>&prompt.user;<command>virt-cat -a sles.qcow2 /etc/fstab</command>
+
+devpts /dev/pts devpts mode=0620,gid=5 0 0
+proc   /proc    proc   defaults        0 0</screen>
+   </section>
+
+   <section xml:id="sec-guestfs-tools-others-df">
+    <title><command>virt-df</command></title>
+    <para>
+     <command>virt-df</command> ist ein Kommandozeilenwerkzeug zur Anzeige des freien Speicherplatzes auf Dateisystemen virtueller Maschinen. Im Gegensatz zu anderen Werkzeugen zeigt es nicht nur die Größe des einer virtuellen Maschine zugewiesenen Festplattenspeichers an, sondern kann auch in Festplattenabbilder hineinsehen, um anzuzeigen, wie viel Speicherplatz verwendet wird.
+    </para>
+    <screen>&prompt.user;<command>virt-df -a sles.qcow2</command>
+
+Filesystem                           1K-blocks       Used  Available  Use%
+sles.qcow2:/dev/sda1                  16381864     520564   15022492  4%</screen>
+   </section>
+
+   <section xml:id="sec-guestfs-tools-others-edit">
+    <title><command>virt-edit</command></title>
+    <para>
+     <command>virt-edit</command> ist ein Kommandozeilenwerkzeug, das Dateien bearbeiten kann, die sich in der benannten virtuellen Maschine (oder dem Festplattenabbild) befinden.
+    </para>
+   </section>
+
+   <section xml:id="sec-guestfs-tools-others-tar">
+    <title><command>virt-tar-in/out</command></title>
+    <para>
+     <command>virt-tar-in</command> entpackt eine unkomprimierte Tarball-Datei in ein Festplattenabbild einer virtuellen Maschine oder eine benannte libvirt-Domäne. <command>virt-tar-out</command> packt ein Verzeichnis eines Festplattenabbilds einer virtuellen Maschine in eine Tarball-Datei.
+    </para>
+    <screen>&prompt.user;<command>virt-tar-out -a sles.qcow2 /home homes.tar</command></screen>
+   </section>
+
+   <section xml:id="sec-guestfs-tools-others-copy">
+    <title><command>virt-copy-in/out</command></title>
+    <para>
+     <command>virt-copy-in</command> kopiert Dateien und Verzeichnisse von der lokalen Festplatte in ein Festplattenabbild einer virtuellen Maschine oder eine benannte libvirt-Domäne. <command>virt-copy-out</command> kopiert Dateien und Verzeichnisse aus einem Festplattenabbild einer virtuellen Maschine oder einer benannten libvirt-Domäne heraus.
+    </para>
+    <screen>&prompt.user;<command>virt-copy-in -a sles.qcow2 data.tar /tmp/</command></screen>
+    <screen>&prompt.user;<command>virt-ls -a sles.qcow2 /tmp/</command>
+
+.ICE-unix
+.X11-unix
+data.tar</screen>
+   </section>
+
+   <section xml:id="sec-guestfs-tools-others-log">
+    <title><command>virt-log</command></title>
+    <para>
+     <command>virt-log</command> zeigt die Protokolldateien der benannten libvirt-Domäne, der virtuellen Maschine oder des Festplattenabbilds an. Wenn das Paket <package>guestfs-winsupport</package> installiert ist, kann es auch das Ereignisprotokoll eines Festplattenabbilds einer virtuellen Windows-Maschine anzeigen.
+    </para>
+    <screen>&prompt.user;<command>virt-log -a windows8.qcow2</command>
+
+&lt;?xml version="1.0" encoding="utf-8" standalone="yes" ?&gt;
+&lt;Events&gt;
+&lt;Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"&gt;&lt;System&gt;&lt;Provider Name="EventLog"&gt;&lt;/Provider&gt;
+&lt;EventID Qualifiers="32768"&gt;6011&lt;/EventID&gt;
+&lt;Level&gt;4&lt;/Level&gt;
+&lt;Task&gt;0&lt;/Task&gt;
+&lt;Keywords&gt;0x0080000000000000&lt;/Keywords&gt;
+&lt;TimeCreated SystemTime="2014-09-12 05:47:21"&gt;&lt;/TimeCreated&gt;
+&lt;EventRecordID&gt;1&lt;/EventRecordID&gt;
+&lt;Channel&gt;System&lt;/Channel&gt;
+&lt;Computer&gt;windows-uj49s6b&lt;/Computer&gt;
+&lt;Security UserID=""&gt;&lt;/Security&gt;
+&lt;/System&gt;
+&lt;EventData&gt;&lt;Data&gt;&lt;string&gt;WINDOWS-UJ49S6B&lt;/string&gt;
+&lt;string&gt;WIN-KG190623QG4&lt;/string&gt;
+&lt;/Data&gt;
+&lt;Binary&gt;&lt;/Binary&gt;
+&lt;/EventData&gt;
+&lt;/Event&gt;
+
+...
+</screen>
+   </section>
+  </section>
+
+  <section xml:id="sec-guestfs-guestfish">
+   <title><command>guestfish</command></title>
+   <para>
+    <command>guestfish</command> ist eine Shell und ein Kommandozeilenwerkzeug zum Untersuchen und Ändern von Dateisystemen virtueller Maschinen. Es verwendet libguestfs und stellt die gesamte Funktionalität der guestfs-API bereit.
+   </para>
+   <para>
+    Anwendungsbeispiele:
+   </para>
+   <screen>&prompt.user;<command>guestfish -a disk.img &lt;&lt;EOF
+run
+list-filesystems
+EOF</command></screen>
+   <screen>&prompt.user;<command>guestfish</command>
+
+Welcome to guestfish, the guest filesystem shell for
+editing virtual machine filesystems and disk images.
+
+Type: 'help' for help on commands
+      'man' to read the manual
+      'quit' to quit the shell
+
+&gt;&lt;fs&gt; add sles.qcow2
+&gt;&lt;fs&gt; run
+&gt;&lt;fs&gt; list-filesystems
+/dev/sda1: ext3
+&gt;&lt;fs&gt; mount /dev/sda1 /
+ cat /etc/fstab
+devpts  /dev/pts          devpts  mode=0620,gid=5 0 0
+proc    /proc             proc    defaults        0 0
+sysfs   /sys              sysfs   noauto          0 0
+debugfs /sys/kernel/debug debugfs noauto          0 0
+usbfs   /proc/bus/usb     usbfs   noauto          0 0
+tmpfs   /run              tmpfs   noauto          0 0
+/dev/disk/by-id/ata-QEMU_HARDDISK_QM00001-part1 / ext3 defaults 1 1</screen>
+  </section>
+
+  <section xml:id="sec-guestfs-p2v">
+   <title>Konvertierung einer physischen Maschine in einen &kvm;-Gast</title>
+   <para>
+    Libguestfs stellt Werkzeuge bereit, die bei der Konvertierung physischer Maschinen in &kvm;-Gäste helfen. Dieser Abschnitt behandelt einen Spezialfall: die Konvertierung einer Bare-Metal-Maschine in einen &kvm;-Gast.
+   </para>
+   <para>
+    Die Konvertierung einer physischen Maschine erfordert das Sammeln von Informationen über diese und deren Übertragung an einen Konvertierungsserver. Dies wird erreicht, indem ein Live-System, das mit <command>virt-p2v</command>- und &kiwi;-Werkzeugen vorbereitet wurde, auf der Maschine ausgeführt wird.
+   </para>
+   <section xml:id="pro-guestfs-p2v-kiwi">
+    <title>Verwendung von virt-p2v</title>
+    <para>
+     Installieren Sie die benötigten Pakete mit dem Befehl:
+    </para>
+    <screen>&prompt.sudo;<command>zypper in virt-p2v kiwi-desc-isoboot</command></screen>
+    <note>
+     <title>ISO-Image versus PXE-Boot-Image</title>
+     <para>
+      Diese Schritte dokumentieren, wie Sie ein ISO-Image erstellen, um eine bootfähige DVD zu erstellen. Alternativ können Sie ein PXE-Boot-Image erstellen; weitere Informationen zum Erstellen von PXE-Images mit &kiwi; finden Sie unter <command>man virt-p2v-make-kiwi</command>.
+     </para>
+    </note>
+    <para>
+     Erstellen Sie eine &kiwi;-Konfiguration:
+    </para>
+    <screen>&prompt.user;<command>virt-p2v-make-kiwi -o <replaceable>/tmp/p2v.kiwi</replaceable></command></screen>
+    <para>
+     Die <option>-o</option> definiert, wo die &kiwi;-Konfiguration erstellt werden soll.
+    </para>
+    <para>
+     Bearbeiten Sie bei Bedarf die Datei <filename>config.xml</filename> in der generierten Konfiguration. Passen Sie beispielsweise in <filename>config.xml</filename> das Tastaturlayout des Live-Systems an.
+    </para>
+    <para>
+     Erstellen Sie das ISO-Image mit <command>kiwi</command>:
+    </para>
+    <screen>&prompt.user;<command>kiwi --build <replaceable>/tmp/p2v.kiwi</replaceable> \
+     -d <replaceable>/tmp/build</replaceable> \
+     --ignore-repos \
+     --add-repo <replaceable>http://URL_TO_REPOSITORIES</replaceable> \
+     --type iso</command></screen>
+    <remark>ssarkar: restructured these three floating paragraphs into a variablelist matching the options shown in the command above, based on context. <option>--ignore-repos</option> and <option>--type</option> are still undocumented here—can you confirm their purpose and add a description?</remark>
+    <variablelist>
+     <varlistentry>
+      <term><option>--build</option></term>
+      <listitem>
+       <para>
+        Das Verzeichnis, in dem die &kiwi;-Konfiguration generiert wurde.
+       </para>
+      </listitem>
+     </varlistentry>
+     <varlistentry>
+      <term><option>-d</option></term>
+      <listitem>
+       <para>
+        Das Verzeichnis, in dem &kiwi; das generierte ISO-Image und andere Build-Zwischenergebnisse ablegt.
+       </para>
+      </listitem>
+     </varlistentry>
+     <varlistentry>
+      <term><option>--add-repo</option></term>
+      <listitem>
+       <para>
+        Die URL eines Paket-Repositorys, wie mit <command>zypper lr -d</command> gefunden. Verwenden Sie einen <option>--add-repo</option>-Parameter pro Repository.
+       </para>
+      </listitem>
+     </varlistentry>
+    </variablelist>
+    <para>
+     Brennen Sie das ISO-Image auf eine DVD oder schreiben Sie es auf einen USB-Stick. Starten Sie mit einem solchen Medium die zu konvertierende Maschine.
+    </para>
+    <para>
+     Geben Sie nach dem Start des Systems die Verbindungsdetails des <emphasis>Konvertierungsservers</emphasis> ein. Dieser Server ist eine Maschine, auf der das <systemitem class="resource">virt-v2v</systemitem>-Paket installiert ist.
+    </para>
+    <para>
+     Wenn die Netzwerkeinrichtung komplexer ist als ein DHCP-Client, klicken Sie auf die Schaltfläche <guimenu>Netzwerk konfigurieren</guimenu>, um das &yast;-Dialogfeld für die Netzwerkkonfiguration zu öffnen.
+    </para>
+    <para>
+     Klicken Sie auf die Schaltfläche <guimenu>Verbindung testen</guimenu>, um zur nächsten Seite des Assistenten zu gelangen.
+    </para>
+    <para>
+     Wählen Sie die zu konvertierenden Festplatten und Netzwerkschnittstellen aus und definieren Sie die VM-Daten wie die Anzahl der zugewiesenen CPUs, den Arbeitsspeicher und den Namen der virtuellen Maschine.
+    </para>
+    <note>
+     <title>Standardformat für Festplatten-Images</title>
+     <para>
+      Wenn kein Format festgelegt ist, wird das Festplatten-Image standardmäßig im Format <literal>raw</literal> erstellt. Dies kann geändert werden, indem das gewünschte Format im Feld <guimenu>Ausgabeformat</guimenu> eingegeben wird.
+     </para>
+    </note>
+    <para>
+     Es gibt zwei Möglichkeiten, die virtuelle Maschine zu generieren: entweder unter Verwendung der <literal>local</literal>- oder der <literal>libvirt</literal>-Ausgabe. Die erste platziert das Festplatten-Image und die Konfiguration der virtuellen Maschine in dem Pfad, der im Feld <guimenu>Ausgabespeicher</guimenu> definiert ist. Diese können dann verwendet werden, um einen neuen, von libvirt verwalteten Gast unter Verwendung von <command>virsh</command> zu definieren. Die zweite Methode erstellt einen neuen, von libvirt verwalteten Gast, wobei das Festplatten-Image in dem Pool platziert wird, der im Feld <guimenu>Ausgabespeicher</guimenu> definiert ist.
+    </para>
+    <para>
+     Klicken Sie auf <guimenu>Konvertierung starten</guimenu>, um sie zu starten.
+    </para>
+   </section>
+  </section>
+ </section>
+ <section xml:id="sec-guestfs-trouble">
+  <title>Fehlersuche</title>
+
+  <section xml:id="sec-guestfs-trouble-btrfs">
+   <title>Btrfs-bezogene Probleme</title>
+   <para>
+    Bei der Verwendung der guestfs-Tools auf einem Image mit einer Btrfs-Root-Partition (Standard bei &productname;) wird möglicherweise die folgende Fehlermeldung angezeigt:
+   </para>
+   <screen>&prompt.user;<command>virt-ls -a /path/to/sles12sp2.qcow2 /</command>
+
+virt-ls: multi-boot operating systems are not supported
+
+If using guestfish '-i' option, remove this option and instead
+use the commands 'run' followed by 'list-filesystems'.
+You can then mount file systems you want by hand using the
+'mount' or 'mount-ro' command.
+
+If using guestmount '-i', remove this option and choose the
+filesystem(s) you want to see by manually adding '-m' option(s).
+Use 'virt-filesystems' to see what file systems are available.
+
+If using other virt tools, multi-boot operating systems won't work
+with these tools.  Use the guestfish equivalent commands
+(see the virt tool manual page).
+</screen>
+   <para>
+    Dies wird häufig durch das Vorhandensein von Snapshots in den Gästen verursacht. In diesem Fall weiß guestfs nicht, welcher Snapshot zum Neustart verwendet werden soll. Um die Verwendung eines Snapshots zu erzwingen, verwenden Sie den Parameter <option>-m</option> wie folgt:
+   </para>
+   <screen>&prompt.user;<command>virt-ls -m /dev/sda2:/:subvol=@/.snapshots/2/snapshot -a /path/to/sles12sp2.qcow2 /</command></screen>
+  </section>
+
+  <section xml:id="sec-guestfs-trouble-env">
+   <title>Umgebung</title>
+   <para>
+    Bei der Fehlersuche innerhalb einer libguestfs-Appliance kann die Umgebungsvariable <envar>LIBGUESTFS_DEBUG=1</envar> verwendet werden, um Debug-Meldungen zu aktivieren. Um jeden Befehl/API-Aufruf in einem Format auszugeben, das guestfish-Befehlen ähnelt, verwenden Sie die Umgebungsvariable <envar>LIBGUESTFS_TRACE=1</envar>.
+   </para>
+  </section>
+
+  <section xml:id="sec-guestfs-trouble-tools">
+   <title><command>libguestfs-test-tool</command></title>
+   <para>
+    <command>libguestfs-test-tool</command> ist ein Testprogramm, das prüft, ob die grundlegende libguestfs-Funktionalität funktioniert. Es gibt eine große Menge an Diagnosemeldungen und Details der guestfs-Umgebung aus, erstellt dann ein Test-Image und versucht, es zu starten. Wenn es erfolgreich bis zum Ende durchläuft, sollte gegen Ende die folgende Meldung erscheinen:
+   </para>
+   <screen>===== TEST FINISHED OK =====</screen>
+  </section>
+ </section>
+ <section xml:id="sec-guestfs-external-doc">
+  <title>Weitere Informationen</title>
+
+  <itemizedlist mark="bullet" spacing="normal">
+   <listitem>
+    <para>
+     <link xlink:href="https://libguestfs.org">libguestfs.org</link>
+    </para>
+   </listitem>
+   <listitem>
+    <para>
+     <link xlink:href="https://libguestfs.org/guestfs-faq.1.html">libguestfs FAQ</link>
+    </para>
+   </listitem>
+  </itemizedlist>
+ </section>
+</topic>

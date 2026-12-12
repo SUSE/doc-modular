@@ -1,0 +1,299 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="sles-pxe-server-prepare-network"
+ role="task" xml:lang="es-es"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Preparación de la red para los servicios de arranque PXE</title>
+    <!-- can be changed via merge
+      in the assembly -->
+    <!-- add author's e-mail -->
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <!-- can be changed via merge in the assembly -->
+      <para>
+        Este módulo describe los requisitos de la infraestructura de red para desplegar servicios de arranque PXE en &productname; &productnumber;.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-network-configuration-introduction">
+    <title>Requisitos de red PXE</title>
+    <para>
+      Un servidor PXE consta de tres servidores: un servidor DHCP que proporciona la dirección y la ubicación del archivo de arranque (cargador de inicio) y un servidor TFTP y/o HTTP para recuperar los archivos. Además, puede haber un servidor DNS, un servidor NTP y un router con soporte para IPv6. Normalmente, estos están separados del servidor PXE en una red de producción. Un servidor PXE que ejecuta &productname; &productnumber; también puede necesitar una configuración específica de la interfaz de red y ciertas reglas persistentes añadidas al firewall. Esta sección muestra una red de ejemplo con intervalos de IP adecuados y las reglas de firewall necesarias.
+    </para>
+  </section>
+  <section xml:id="sles-pxe-server-network-configuration">
+    <title>Configuración de un entorno de red PXE de ejemplo</title>
+    <para>
+      En este artículo, se presupone lo siguiente:
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          El servidor PXE se ejecuta en la interfaz de red <literal>eno1</literal> con la siguiente configuración de red:
+        </para>
+        <table frame="all">
+          <title>Configuración de red PXE de ejemplo</title>
+          <tgroup cols="4">
+            <colspec colname="c1"/>
+            <colspec colname="c2"/>
+            <colspec colname="c3"/>
+            <colspec colname="c4"/>
+            <thead>
+              <row>
+                <entry/>
+                <entry>IPv4</entry>
+                <entry>IPv6</entry>
+                <entry>Nombre DNS</entry>
+              </row>
+            </thead>
+            <tbody>
+              <row>
+                <entry>Red PXE</entry>
+                <entry>192.168.1.0/24</entry>
+                <entry>2001:db8:0:1::/64</entry>
+                <entry>example.net</entry>
+              </row>
+              <row>
+                <entry>Servidor PXE</entry>
+                <entry>192.168.1.200</entry>
+                <entry>2001:db8:0:1::200</entry>
+                <entry>pxe.example.net</entry>
+              </row>
+              <row>
+                <entry>Gateway PXE</entry>
+                <entry>192.168.1.1</entry>
+                <entry>2001:db8:0:1::1</entry>
+                <entry></entry>
+              </row>
+              <row>
+                <entry>Servidores DNS</entry>
+                <entry>192.168.1.200</entry>
+                <entry>2001:db8:0:1::200</entry>
+                <entry></entry>
+              </row>
+              <row>
+                <entry>Servidor NTP</entry>
+                <entry>192.168.1.1</entry>
+                <entry>2001:db8:0:1::1</entry>
+                <entry></entry>
+              </row>
+            </tbody>
+          </tgroup>
+        </table>
+      </listitem>
+      <listitem>
+        <para>
+          De forma predeterminada, los servidores de router, NTP y DNS son externos y se ejecutan en otro equipo. Este artículo proporciona algunas sugerencias, pero no cubre su configuración completa.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-firewall-selinux">
+    <title>Configuración de las interfaces de red y el acceso al firewall para los servicios PXE</title>
+    <para>
+      Configure la interfaz de red y el firewall para permitir los servicios de red requeridos por el servidor PXE. Los permisos de <systemitem>SELinux</systemitem> para servicios PXE específicos, como TFTP y HTTP, se tratan en sus respectivas secciones más adelante en este artículo.
+    </para>
+    <procedure>
+      <step>
+        <para>
+          Compruebe y asigne la interfaz de red PXE a la zona protegida por firewall apropiada.
+        </para>
+        <substeps>
+          <step>
+            <para>
+              Compruebe las zonas activas actualmente y sus interfaces asignadas:
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --get-active-zones</command></screen>
+          </step>
+          <step>
+            <para>
+              Si no se asigna <literal>eno1</literal> a la zona <literal>public</literal>, asígnela:
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --zone=public --change-interface=eno1</command></screen>
+          </step>
+          <step>
+            <para>
+              Haga que la asignación de interfaz sea persistente entre rearranques:
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --permanent --zone=public --add-interface=eno1</command></screen>
+          </step>
+        </substeps>
+      </step>
+      <step>
+        <para>
+          Configure el firewall para el acceso al servicio DNS.
+        </para>
+        <substeps>
+          <step>
+            <para>
+              Permita el servicio DNS para la sesión actual:
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --zone=public --add-service=dns</command></screen>
+          </step>
+          <step>
+            <para>
+              Haga que los cambios sean persistentes:
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --permanent --zone=public --add-service=dns</command></screen>
+          </step>
+        </substeps>
+      </step>
+      <step>
+        <para>
+          Configure el firewall para el acceso al servicio NTP.
+        </para>
+        <substeps>
+          <step>
+            <para>
+              Permita el servicio NTP para la sesión actual:
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --zone=public --add-service=ntp</command></screen>
+          </step>
+          <step>
+            <para>
+              Haga que los cambios sean persistentes:
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --permanent --zone=public --add-service=ntp</command></screen>
+          </step>
+        </substeps>
+      </step>
+      <step>
+        <para>
+          Configure el firewall para el acceso al servicio DHCP (IPv4).
+        </para>
+        <substeps>
+          <step>
+            <para>
+              Permita el servicio DHCP para la sesión actual:
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --zone=public --add-service=dhcp</command></screen>
+          </step>
+          <step>
+            <para>
+              Haga que los cambios sean persistentes:
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --permanent --zone=public --add-service=dhcp</command></screen>
+          </step>
+        </substeps>
+      </step>
+      <step>
+        <para>
+          Configure el firewall para el acceso al servicio DHCPv6.
+        </para>
+        <substeps>
+          <step>
+            <para>
+              Permita el servicio DHCPv6 para la sesión actual:
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --zone=public --add-service=dhcpv6</command></screen>
+          </step>
+          <step>
+            <para>
+              Haga que los cambios sean persistentes:
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --permanent --zone=public --add-service=dhcpv6</command></screen>
+          </step>
+        </substeps>
+      </step>
+      <step>
+        <para>
+          Configure el firewall para el acceso al servicio TFTP.
+        </para>
+        <substeps>
+          <step>
+            <para>
+              Permita el servicio TFTP para la sesión actual:
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --zone=public --add-service=tftp</command></screen>
+          </step>
+          <step>
+            <para>
+              Haga que los cambios sean persistentes:
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --permanent --zone=public --add-service=tftp</command></screen>
+          </step>
+        </substeps>
+      </step>
+      <step>
+        <para>
+          Configure el firewall para el acceso al servicio HTTP.
+        </para>
+        <substeps>
+          <step>
+            <para>
+              Permita el servicio HTTP para la sesión actual:
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --zone=public --add-service=http</command></screen>
+          </step>
+          <step>
+            <para>
+              Haga que los cambios sean persistentes:
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --permanent --zone=public --add-service=http</command></screen>
+          </step>
+        </substeps>
+      </step>
+      <step>
+        <para>
+          Configure el firewall para el acceso al servicio HTTPS.
+        </para>
+        <substeps>
+          <step>
+            <para>
+              Permita el servicio HTTPS para la sesión actual:
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --zone=public --add-service=https</command></screen>
+          </step>
+          <step>
+            <para>
+              Haga que los cambios sean persistentes:
+            </para>
+<screen>&prompt.sudo;<command>firewall-cmd --permanent --zone=public --add-service=https</command></screen>
+          </step>
+        </substeps>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-firewall-selinux-summary">
+    <title>Verificación de la preparación de la red PXE</title>
+    <para>
+      Este procedimiento garantizó que la interfaz de red y el firewall del servidor PXE estuvieran correctamente configurados para un funcionamiento seguro y correcto.
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          Se verifica y se asigna la interfaz que proporciona PXE (<filename>eno1</filename> en este ejemplo) a la zona <literal>public</literal> protegida por el firewall.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Se abrieron los servicios de firewall necesarios para el funcionamiento de PXE, incluidos <literal>dns</literal>, <literal>ntp</literal>, <literal>dhcp</literal>, <literal>dhcpv6</literal>, <literal>tftp</literal>, <literal>http</literal> y <literal>https</literal>.
+        </para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      Una vez completados estos pasos, el servidor PXE está configurado de forma segura y listo para proveer equipos cliente a través de la red utilizando IPv4 o IPv6.
+    </para>
+  </section>
+  <!-- section xml:id="task-example-troubleshooting">
+    <title>Troubleshooting</title>
+    <para>
+    Add some troubleshooting information, if applicable.
+    </para>
+    </section -->
+</topic>

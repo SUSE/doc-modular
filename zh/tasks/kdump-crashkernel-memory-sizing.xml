@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/tuning_kexec.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="kdump-crashkernel-memory-sizing"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>确定崩溃内核内存大小并预留内存</title>
+    <meta name="maintainer" content="ssarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        在 &kdump; 能够捕获崩溃转储之前，必须为捕获内核预留一块专用内存区域。使用 <command>kdumptool calibrate</command> 来确定合适的大小，如果自动计算的值不足，请手动设置。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="kdump-crashkernel-memory-sizing-auto">
+    <title>使用自动计算的大小</title>
+    <para>
+      默认情况下，<filename>/etc/sysconfig/kdump</filename> 中的 <literal>KDUMP_CRASHKERNEL</literal> 设置为 <literal>auto</literal>。使用此设置，<literal>kdumptool commandline</literal> 会自动从 <command>kdumptool calibrate</command> 推导出崩溃内核内存大小。您无需手动计算或设置任何内容即可开始使用。直接运行校准工具以查看它将使用的值：
+    </para>
+    <example>
+      <title>确定建议的崩溃内核内存大小</title>
+      <screen>&prompt.sudo; kdumptool calibrate</screen>
+      <para os="sles;sles4sap">&x86-64; 系统输出示例：</para>
+      <screen os="sles;sles4sap">Total: 4095
+Low: 72
+High: 384
+MinLow: 72
+MaxLow: 666
+MinHigh: 0
+MaxHigh: 2048
+NonCMA: 300
+CMA: 640</screen>
+    </example>
+    <para>
+      所有值均以 MB 为单位。<phrase os="sles;sles4sap">在 &x86-64; 上，<literal>Low</literal> 是 DMA32 区域（4&nbsp;GiB 以下的内存）中的建议预留大小，<literal>High</literal> 是剩余可用内存中的建议预留大小。在 <phrase os="sles">&aarch64;，&power; 和 &zseries;</phrase><phrase os="sles4sap">&power;</phrase> 上，整个预留空间报告为 <literal>Low</literal>，<literal>High</literal> 为 0。</phrase><phrase os="sles4nvidia">在 &aarch64; 上，整个预留空间报告为 <literal>Low</literal>，<literal>High</literal> 为 0。</phrase> <literal>MinLow</literal>/<literal>MaxLow</literal> 和 <literal>MinHigh</literal>/<literal>MaxHigh</literal> 给出了这些建议值附近的有效范围。当启用 <literal>KDUMP_USE_CMA</literal> 时，<literal>NonCMA</literal> 和 <literal>CMA</literal> 是预留空间两部分的建议大小。请参见<xref linkend="kdump-sysconfig-options"/>。
+    </para>
+    <note>
+      <title>校准值取决于系统</title>
+      <para>
+        <command>kdumptool calibrate</command> 返回的确切数值取决于运行它的机器的 RAM 容量和硬件配置。请务必在目标系统上直接运行它，而不是重复使用其他机器上的值。
+      </para>
+    </note>
+  </section>
+  <section xml:id="kdump-crashkernel-memory-sizing-formats">
+    <title>崩溃内核内存格式</title>
+    <para>
+      当您手动设置 <literal>KDUMP_CRASHKERNEL</literal> 时，该值可以是 <literal>auto</literal>，也可以是以下格式中的一个或多个 <literal>crashkernel=</literal> 选项：
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term>固定大小</term>
+        <listitem>
+          <para>
+            <literal>crashkernel=<replaceable>SIZE</replaceable>[@<replaceable>OFFSET</replaceable>]</literal> 预留固定数量的内存；例如 <literal>crashkernel=256M</literal>。可选的偏移量是预留区域开始的物理地址。合适的大小是 <command>kdumptool calibrate</command> 给出的 <literal>Low</literal> 和 <literal>High</literal> 值之和。在 <phrase os="sles">&aarch64;、&power; 和 &zseries;</phrase><phrase os="sles4sap">&power;</phrase><phrase os="sles4nvidia">&aarch64;</phrase> 上，<literal>auto</literal> 生成此格式。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>低端和高端内存拆分</term>
+        <listitem>
+          <para>
+            <literal>crashkernel=<replaceable>SIZE_LOW</replaceable>M,low
+            crashkernel=<replaceable>SIZE_HIGH</replaceable>M,high</literal> 在 4&nbsp;GiB 界限以下预留一个区域，并在其余内存中预留另一个区域；例如，<literal>crashkernel=72M,low crashkernel=384M,high</literal>。<phrase os="sles">内核仅在 &x86-64; 和 &aarch64; 上接受此格式。</phrase><phrase os="sles4sap">内核仅在 &x86-64; 上接受此格式。</phrase><phrase os="sles;sles4sap">在 &x86-64; 上，当 <command>kdumptool calibrate</command> 报告 <literal>Low</literal> 值大于 0 时，<literal>auto</literal> 会生成此格式。否则，它仅设置 <literal>,high</literal> 值。</phrase>
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>预留大小取决于已安装的 RAM 容量</term>
+        <listitem>
+          <para>
+            <literal>crashkernel=<replaceable>RANGE1</replaceable>:<replaceable>SIZE1</replaceable>[,<replaceable>RANGE2</replaceable>:<replaceable>SIZE2</replaceable>,...][@<replaceable>OFFSET</replaceable>]</literal> 预留的空间大小取决于已安装 RAM 的容量。每个范围的形式为 <replaceable>START</replaceable>-[<replaceable>END</replaceable>]，其中包含起始值，但不包含结束值。例如，<literal>crashkernel=512M-2G:64M,2G-:128M</literal> 预留的内存如下：
+          </para>
+          <itemizedlist>
+            <listitem>
+              <para>
+                在 RAM 小于 512&nbsp;MiB 的系统上不预留内存
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                在 RAM 为 512&nbsp;MiB 到小于 2&nbsp;GiB 的系统上保留 64&nbsp;MiB
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                在 RAM 为 2&nbsp;GiB 或更多的系统上保留 128&nbsp;MiB
+              </para>
+            </listitem>
+          </itemizedlist>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+  <section xml:id="kdump-crashkernel-memory-sizing-manual">
+    <title>设置手动值</title>
+    <para>
+      如果自动计算的预留空间不足，例如 &kdump; 在捕获转储时仍然内存不足，请手动覆盖自动计算出的预留值。采用 <command>kdumptool calibrate</command> 建议的值，如果系统连接了多个 LUN 内核路径（通往存储设备的路径），则在其基础上增加大约 LUN 数量的一半：
+    </para>
+    <screen><replaceable>SIZE</replaceable> = <replaceable>RECOMMENDATION</replaceable> + (<replaceable>LUNS</replaceable> / 2)</screen>
+    <para>
+      其中 <replaceable>LUNS</replaceable> 是您预期系统拥有的最大 LUN 内核路径数（不包括被忽略的多路径设备）。要统计当前可见的 LUN 数量：
+    </para>
+    <screen>&prompt.user; grep -c Lun /proc/scsi/scsi</screen>
+    <para os="sles;sles4sap">
+      在 &x86-64; 上，使用 <literal>High</literal> 值作为 <replaceable>RECOMMENDATION</replaceable>。在 <filename>/etc/sysconfig/kdump</filename> 中设置计算结果，并将未经修改的 <literal>Low</literal> 值设置为 <replaceable>LOW</replaceable>：
+    </para>
+    <screen os="sles;sles4sap">KDUMP_CRASHKERNEL="crashkernel=<replaceable>SIZE</replaceable>M,high crashkernel=<replaceable>LOW</replaceable>M,low"</screen>
+    <para os="sles;sles4sap">
+      当预留空间设置在 4&nbsp;GiB 以上时，<literal>Low</literal> 至少为 72&nbsp;MiB。其中，64&nbsp;MiB 用于软件 I/O TLB（<literal>swiotlb</literal>）反弹缓冲区，8&nbsp;MiB 用于溢出缓冲区和其他 DMA 缓冲区。
+    </para>
+    <para>
+      在 <phrase os="sles">&aarch64;、&power; 和 &zseries;</phrase><phrase os="sles4sap">&power;</phrase><phrase os="sles4nvidia">&aarch64;</phrase> 上，仅 <literal>Low</literal> 值适用。将其用作 <replaceable>RECOMMENDATION</replaceable> 并将结果设置在 <filename>/etc/sysconfig/kdump</filename> 中：
+    </para>
+    <screen>KDUMP_CRASHKERNEL="crashkernel=<replaceable>SIZE</replaceable>M"</screen>
+    <remark>ssarkar: the LUN-based adjustment is carried forward from the SLE 15 tuning guide.
+    kdumptool calibrate does not count LUNs and man 7 kdump does not mention them, so nothing
+    in the current tools backs the formula. Asked the kdump SME on PR #802 whether it is still
+    valid. That the whole reservation is reported as Low on every architecture other than
+    x86-64 is confirmed from the kdumptool calibrate source and the kdumptool script; not run on
+    AArch64, POWER or IBM Z.</remark>
+  </section>
+  <section xml:id="kdump-crashkernel-memory-sizing-cio-ignore" os="sles" arch="zseries">
+    <title>通过排除 &zseries; 上的未使用设备来减少所需的内存</title>
+    <para>
+      根据可用设备的数量，计算出的崩溃内核内存可能不足。您可以不增加该值，而是限制捕获内核可检测到的设备数量。内核不会检测 <literal>cio_ignore</literal> 阻止列表上的设备，也不会为它们分配内存，因此捕获内核所需的内存更少。
+    </para>
+    <procedure>
+      <step>
+        <para>
+          创建一个包含所有当前处于离线状态的设备的阻止列表，并将其作为内核参数打印出来：
+        </para>
+        <screen>&prompt.sudo; cio_ignore -u -k</screen>
+        <para>
+          该命令会打印一个 <literal>cio_ignore=</literal> 参数，用于阻止除当前在线设备之外的所有设备。新的阻止列表会立即生效，并替换任何现有的阻止列表。不会清除未使用的设备，因此它们仍会显示在通道子系统中。之后添加的通道设备（通过 z/VM 下的 CP ATTACH 或 LPAR 中的动态 I/O 配置更改添加）将被视为已阻止。要保留原始设置，请先运行 <command>cio_ignore -l</command>，并在运行 <command>cio_ignore -u -k</command> 后恢复到该状态。
+        </para>
+      </step>
+      <step>
+        <para>
+          将打印的参数添加到 <filename>/etc/sysconfig/kdump</filename> 中的 <literal>KDUMP_COMMANDLINE_APPEND</literal>：
+        </para>
+        <screen>KDUMP_COMMANDLINE_APPEND="<replaceable>CIO_IGNORE_PARAMETER</replaceable>"</screen>
+      </step>
+      <step>
+        <para>
+          重启 &kdump; 以应用该设置：
+        </para>
+        <screen>&prompt.sudo; systemctl restart kdump</screen>
+      </step>
+    </procedure>
+    <remark>ssarkar: carried forward from the SLE 15 tuning guide. The cio_ignore options and
+    their effect match cio_ignore(8) from s390-tools, which lists cio_ignore -u -k as an
+    example, and kdump's load.sh passes KDUMP_COMMANDLINE_APPEND to the capture kernel. Not run
+    on IBM Z, and the kdump SME did not verify it (PR #802). Needs a reviewer for IBM Z.</remark>
+  </section>
+  <section xml:id="kdump-crashkernel-memory-sizing-apply">
+    <title>应用更改后的预留空间</title>
+    <para>
+      更改 <literal>KDUMP_CRASHKERNEL</literal> 后，需要完整重启系统，因为崩溃内核内存预留是在引导时应用的。有关系统如何读取新值的信息，请参阅 <xref linkend="kdump-enable-and-configure"/>。
+    </para>
+  </section>
+</topic>

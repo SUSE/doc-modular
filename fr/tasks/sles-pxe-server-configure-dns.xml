@@ -1,0 +1,281 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-configure-dns"
+ role="task" xml:lang="fr-fr"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Configuration d'un serveur DNS à l'aide de dnsmasq</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Cette section explique comment configurer les services DNS à l'aide de dnsmasq afin d'assurer la résolution du nom d'hôte pour les clients PXE qui accèdent aux ressources d'installation de &productname; &productnumber;. La configuration DNS permet aux clients d'utiliser des noms d'hôtes au lieu d'adresses IP dans les URL de démarrage et les configurations DHCP.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-configure-dns-intro">
+    <title>Le rôle du DNS dans les environnements de démarrage PXE</title>
+    <para>
+      Les services DNS permettent aux clients PXE de résoudre les noms d'hôtes dans les URL de démarrage et les sources d'installation. Bien que la configuration complète d'un serveur DNS dépasse le cadre de ce document, cette section présente une configuration DNS de base utilisant dnsmasq qui permet aux clients de résoudre le nom d'hôte du serveur PXE (pxe.example.net) en son adresse IP.
+    </para>
+    <para>
+      Sans configuration DNS, les URL de démarrage doivent utiliser directement des adresses IP, telles que <literal>http://192.168.1.200/</literal> ou <literal>http://[2001:db8:0:1::200]/</literal>. Certaines implémentations de microprogrammes BIOS/UEFI ne prennent pas en charge les noms d'hôtes dans les URL TFTP DHCP et requièrent des adresses IP telles que <literal>tftp://[2001:db8:0:1::200]/</literal>.
+    </para>
+  </section>
+  <section xml:id="sles-pxe-server-configure-dns-requirements">
+    <title>Exigences pour la configuration des services DNS de dnsmasq</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          Le paquet <package>dnsmasq</package> est installé.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Adresses IP statiques configurées pour le serveur PXE.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Privilèges administratifs pour configurer les services DNS.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-configure-dns-setup">
+    <title>Configuration de dnsmasq pour la résolution du nom d'hôte par les clients PXE</title>
+    <para>
+      La configuration DNS dnsmasq assure la résolution des noms d'hôtes locaux et utilise des serveurs de noms en amont pour les requêtes externes.
+    </para>
+    <procedure xml:id="proc-configure-dnsmasq-dns">
+      <title>Configuration d'un serveur DNS dnsmasq</title>
+      <step>
+        <para>
+          Créez le fichier de configuration DNS pour dnsmasq :
+        </para>
+<screen>&prompt.sudo;<command>cat > /etc/dnsmasq.d/dns.conf &lt;&lt; 'EOF'</command>
+# DNS configuration file for dnsmasq
+
+# Log DNS queries
+log-queries
+
+# DNS cache behavior
+cache-size=10000
+local-ttl=60
+neg-ttl=10
+
+# Never forward A or AAAA queries for plain names to upstream name servers
+domain-needed
+
+# Add local domain to simple names in /etc/hosts and DHCP
+expand-hosts
+
+# Specifies DNS domain and networks including local forward and reverse declarations
+domain=example.net,192.168.1.0/24,local
+domain=example.net,2001:db8:0:1::/64,local
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          Ajoutez des entrées de noms d'hôtes au fichier des hôtes (hosts) du système :
+        </para>
+<screen>&prompt.sudo;<command>cat >> /etc/hosts &lt;&lt; 'EOF'</command>
+192.168.1.200 pxe.example.net
+2001:db8:0:1::200 pxe.example.net
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          Testez la configuration dnsmasq :
+        </para>
+<screen>&prompt.sudo;<command>dnsmasq --test</command></screen>
+      </step>
+      <step>
+        <para>
+          Activez et démarrez le service dnsmasq :
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable --now dnsmasq</command></screen>
+      </step>
+    </procedure>
+    <note>
+      <title>Comportement du transfert DNS</title>
+      <para>
+        Par défaut, dnsmasq utilise les serveurs de noms de <filename>/etc/resolv.conf</filename> comme redirecteurs et fournit des enregistrements à partir de <filename>/etc/hosts</filename>. Cela permet au serveur PXE de résoudre les noms d'hôtes externes tout en fournissant une résolution locale pour les services liés à PXE.
+      </para>
+    </note>
+  </section>
+  <section xml:id="sles-pxe-server-configure-dns-verify">
+    <title>Vérification de la configuration DNS</title>
+    <para>
+      Testez la fonctionnalité du serveur DNS pour vous assurer que la résolution du nom d'hôte fonctionne pour les clients PXE.
+    </para>
+    <procedure xml:id="proc-verify-dns">
+      <title>Test de la fonctionnalité du serveur DNS</title>
+      <step>
+        <para>
+          Testez la résolution du nom d'hôte IPv4 :
+        </para>
+<screen>&prompt.user;<command>nslookup pxe.example.net localhost</command></screen>
+      </step>
+      <step>
+        <para>
+          Testez la résolution du nom d'hôte IPv6 :
+        </para>
+<screen>&prompt.user;<command>nslookup pxe.example.net localhost | grep 2001:db8</command></screen>
+      </step>
+      <step>
+        <para>
+          Testez la recherche DNS inversée pour IPv4 :
+        </para>
+<screen>&prompt.user;<command>nslookup 192.168.1.200 localhost</command></screen>
+      </step>
+      <step>
+        <para>
+          Vérifiez que le transfert DNS externe fonctionne toujours :
+        </para>
+<screen>&prompt.user;<command>nslookup google.com localhost</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-configure-dns-troubleshooting">
+    <title>Dépannage des problèmes DNS de dnsmasq</title>
+    <para>
+      Cette section décrit les problèmes courants lors de la configuration de dnsmasq pour les services DNS dans les environnements PXE.
+    </para>
+    <section xml:id="sles-pxe-server-dns-troubleshoot-config">
+      <title>Problèmes de configuration et de fonctionnement du service dnsmasq</title>
+      <para>
+        dnsmasq peut ne pas démarrer en raison d'erreurs de configuration ou de conflits de ports.
+      </para>
+      <procedure xml:id="proc-debug-dns-config">
+        <title>Résolution des problèmes de configuration DNS</title>
+        <step>
+          <para>
+            Testez la syntaxe de la configuration dnsmasq :
+          </para>
+<screen>&prompt.sudo;<command>dnsmasq --test</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez le statut du service dnsmasq :
+          </para>
+<screen>&prompt.user;<command>systemctl status dnsmasq</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez ce qui utilise le port DNS 53 :
+          </para>
+<screen>&prompt.user;<command>ss -ulnp | grep :53</command></screen>
+        </step>
+        <step>
+          <para>
+            Consultez les journaux dnsmasq pour vérifier s'il y a des erreurs :
+          </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq -f</command></screen>
+        </step>
+        <step>
+          <para>
+            Arrêtez les services DNS en conflit le cas échéant :
+          </para>
+<screen>&prompt.sudo;<command>systemctl stop systemd-resolved</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-dns-troubleshoot-resolution">
+      <title>Échecs de la résolution du nom d'hôte par les clients PXE</title>
+      <para>
+        Les requêtes DNS peuvent échouer en raison d'une configuration incorrecte ou d'entrées de noms d'hôtes manquantes.
+      </para>
+      <procedure xml:id="proc-debug-dns-resolution">
+        <title>Diagnostic des problèmes de résolution DNS</title>
+        <step>
+          <para>
+            Vérifiez si les entrées de noms d'hôte existent dans le fichier hosts :
+          </para>
+<screen>&prompt.user;<command>grep pxe.example.net /etc/hosts</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez la configuration du domaine dans dnsmasq :
+          </para>
+<screen>&prompt.user;<command>grep domain= /etc/dnsmasq.d/dns.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Testez une requête DNS avec sortie verbeuse :
+          </para>
+<screen>&prompt.user;<command>dig @localhost pxe.example.net</command></screen>
+        </step>
+        <step>
+          <para>
+            Surveillez les journaux de requêtes dnsmasq :
+          </para>
+<screen>&prompt.user;<command>journalctl -u dnsmasq | grep "query"</command></screen>
+        </step>
+        <step>
+          <para>
+            Redémarrez dnsmasq pour recharger la configuration :
+          </para>
+<screen>&prompt.sudo;<command>systemctl restart dnsmasq</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-dns-troubleshoot-forwarding">
+      <title>Problèmes de transfert DNS de dnsmasq</title>
+      <para>
+        Les requêtes DNS externes peuvent échouer si la configuration du serveur de noms en amont est incorrecte.
+      </para>
+      <procedure xml:id="proc-debug-dns-forwarding">
+        <title>Dépannage des problèmes de transfert DNS</title>
+        <step>
+          <para>
+            Vérifiez la configuration du serveur de noms en amont :
+          </para>
+<screen>&prompt.user;<command>cat /etc/resolv.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Testez une requête directe auprès du serveur de noms en amont :
+          </para>
+<screen>&prompt.user;<command>nslookup google.com 8.8.8.8</command></screen>
+        </step>
+        <step>
+          <para>
+            Vérifiez la configuration du transfert dnsmasq :
+          </para>
+<screen>&prompt.user;<command>grep -E "server=|no-resolv" /etc/dnsmasq.d/dns.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Ajoutez un serveur de noms spécifique en amont le cas échéant :
+          </para>
+<screen>&prompt.sudo;<command>echo "server=8.8.8.8" >> /etc/dnsmasq.d/dns.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            Redémarrez le service dnsmasq :
+          </para>
+<screen>&prompt.sudo;<command>systemctl restart dnsmasq</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+  <section xml:id="sles-pxe-server-configure-dns-next-steps">
+    <title>Étapes suivantes</title>
+    <para>
+      Le DNS est maintenant configuré et les clients PXE peuvent résoudre les noms d'hôte dans les URL de démarrage et les sources d'installation. Ensuite, configurez les services DHCP qui font référence à ce serveur DNS pour la configuration des clients.
+    </para>
+  </section>
+</topic>

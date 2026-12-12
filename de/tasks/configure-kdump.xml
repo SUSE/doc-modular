@@ -1,0 +1,333 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/adm_sudo.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="configure-kdump"
+ role="task" xml:lang="de-de"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <title>Installation und Konfiguration von &kdump;</title>
+    <abstract><para>Dieser Abschnitt beschreibt, wie &kdump; installiert und konfiguriert wird.</para></abstract>
+    </info>
+ <para os="sles">Um &kdump; auf dem unveränderlichen System zu installieren, führen Sie den folgenden Befehl aus und starten Sie neu:</para>
+<screen os="sles">&prompt.sudo; <command>transactional-update pkg install kdump</command></screen>
+<para>Um &kdump;<phrase os="sles"> auf dem veränderlichen System</phrase> zu installieren, führen Sie den folgenden Befehl aus:</para>
+<screen os="sles;sles4sap">&prompt.sudo; <command>zypper install kdump</command></screen>
+<para>Dieser Befehl lädt die folgenden Pakete herunter:</para>
+<itemizedlist>
+<listitem><para><command>kdump</command></para></listitem>
+<listitem><para><command>kexec-tools</command></para></listitem>
+<listitem><para><command>makedumpfile</command></para></listitem>
+ </itemizedlist>
+ <para>Um die vmcore-Datei remote zu speichern, können Sie eines der folgenden empfohlenen Pakete installieren:</para>
+<itemizedlist>
+    <listitem><para>Installieren Sie das Paket <package>cifs-utils</package>, um Daten auf Samba-Freigaben zu speichern. </para></listitem>
+    <listitem><para>Installieren Sie das Paket <package>lftp</package>, um auf FTP-/SFTP-Servern zu speichern. </para></listitem>
+    <listitem><para>Installieren Sie das Paket <package>nfs-client</package>, um auf NFS-Servern zu speichern.</para></listitem>
+    <listitem><para>Installieren Sie das Paket <package>openssh-clients</package>, um die Speicherung über SSH zu ermöglichen.</para></listitem>
+    </itemizedlist>
+    <important><title>Umgang mit Konfigurationskonflikten zwischen &kdump; und GRUB</title>
+    <para>Der Dienst <literal>kdump-commandline</literal> verwaltet automatisch die Speicherreservierung für den Crash-Kernel. Er überschreibt alle manuellen <literal>crashkernel=</literal>-Einträge in <literal>GRUB_CMDLINE_LINUX_DEFAULT</literal> innerhalb von <filename>/etc/default/grub</filename>, sofern die Automatisierung nicht explizit deaktiviert ist. Um dieses Verhalten zu verhindern, setzen Sie die Variable <literal>KDUMP_UPDATE_BOOTLOADER</literal> auf <literal>false</literal>.</para>
+ <para><emphasis role="bold">Wie verhindern Sie, dass &kdump; GRUB-Konfigurationen überschreibt?</emphasis></para>
+<para>Um zu verhindern, dass Ihre manuellen <literal>crashkernel=</literal>-Einstellungen gelöscht werden, aktualisieren Sie Ihre Konfiguration mit diesen Regeln:</para>
+<itemizedlist>
+<listitem><para>Setzen Sie <literal>KDUMP_UPDATE_BOOTLOADER="false"</literal>, um automatische Updates zu deaktivieren.</para></listitem>
+<listitem><para>Halten Sie alle <literal>crashkernel=</literal>-Parameter aus der Zeile <literal>GRUB_CMDLINE_LINUX</literal> fern.</para></listitem>
+<listitem><para>Manuelle Konfigurationen gehören ausschließlich in <literal>GRUB_CMDLINE_LINUX_DEFAULT</literal>.</para></listitem>
+</itemizedlist>
+<para><emphasis role="bold">Warum sollten Sie Crash-Kernel-Einstellungen nicht zu <literal>GRUB_CMDLINE_LINUX</literal> hinzufügen?</emphasis></para>
+<para>Das Hinzufügen von <literal>crashkernel=</literal> zu <literal>GRUB_CMDLINE_LINUX</literal> verursacht Systemkonflikte.</para>
+<itemizedlist>
+  <listitem>
+      <para>
+          Einstellungen in <literal>GRUB_CMDLINE_LINUX</literal> gelten global für alle Boot-Ziele.
+      </para>
+  </listitem>
+  <listitem>
+      <para>
+          Dies schließt das Rettungssystem ein, das &kdump; nicht ausführt.
+      </para>
+  </listitem>
+  <listitem>
+      <para>
+          Der <literal>kdump-commandline</literal>-Dienst ändert diese spezifische Zeile niemals.
+      </para>
+  </listitem>
+  <listitem>
+      <para>
+          Das Belassen von Werten an dieser Stelle erzeugt direkte Konflikte mit automatisierten Diensteinstellungen.
+      </para>
+  </listitem>
+</itemizedlist>
+</important>
+ <section xml:id="kdump-non-transact">
+  <title>Konfigurieren von &kdump; für veränderliche Systeme</title>
+   <para>Um &kdump; zu verwenden, muss eine bestimmte Menge an Systemspeicher (RAM) – oft als Crash-Kernel-Speicher bezeichnet – beim Booten dauerhaft für den Capture-Kernel und das Initramfs reserviert werden. Die zu reservierende Speichermenge wird über den Befehlszeilenparameter <literal>crashkernel= kernel</literal> angegeben. &kdump; enthält <literal>kdumptool calibrate</literal> und <literal>kdumptool commandline</literal>, um genau zu berechnen, wie viel Speicher reserviert werden muss.</para>
+      <para>Wenn der <command> systemctl enable --now kdump</command>-Befehl den Haupt-<literal>kdump.service</literal> auslöst, ruft er automatisch einen Hilfsdienst namens <literal>kdump-commandline.service</literal> auf, bevor er versucht, den Kernel zu laden. Dieser Hilfsdienst überprüft, ob die aktuelle Kernel-Befehlszeile die erwarteten <literal>crashkernel= </literal>-Optionen enthält. Folgende Optionen sind möglich:</para>
+   <itemizedlist>
+    <listitem><para>Eine feste Speicherzuweisung (z. B. <literal>256M</literal>) reserviert eine fest vorgegebene Menge RAM.</para></listitem>
+    <listitem><para>Bereichsbasierte Zuweisung (z. B. <literal>2G-8G:192M</literal>) skaliert den reservierten Speicher dynamisch basierend auf dem im System installierten Gesamtspeicher.</para></listitem>
+    <listitem><para>Automatische Zuweisung (<literal>auto</literal>), bei der der Kernel den benötigten Speicher basierend auf der Systemarchitektur automatisch berechnet.</para></listitem>
+    <listitem><para>High/Low-Split (z. B. <literal>512M,high crashkernel=128M,low</literal>) weist Speicher über verschiedene adressierbare Zonen hinweg zu, um Hardwaretreiber auf großen Unternehmenssystemen speziell zu unterstützen.</para></listitem>
+  </itemizedlist>
+  <para>Wenn die Optionen fehlen, ändert der Hilfsdienst automatisch die Bootloader-Konfiguration, damit sie die beim nächsten Bootvorgang anzuwendenden Crash-Kernel-Optionen enthält.</para>
+<para>Bevor der Ladevorgang beginnt, führt <literal>kdump.service</literal> Folgendes aus: </para>
+<itemizedlist>
+<listitem><para>Startet den <literal>kdump-commandline.service</literal> </para></listitem>
+<listitem><para>Aktualisiert den Bootloader</para></listitem>
+<listitem><para>Erstellt das Capture-Initramfs </para></listitem>
+</itemizedlist>
+<para>Um zu überprüfen, ob der Dienst Ihre Kernel-Boot-Optionen erfolgreich überprüft und aktualisiert hat, untersuchen Sie die Systemprotokolle:</para>
+<screen>&prompt.sudo; journalctl -u kdump-commandline.service</screen>
+<para>Erwartete Ausgabe:</para>
+<screen>  Started Check and update kdump options on the kernel command line.
+  Kdump expects these crashkernel= values on the kernel command line:
+  crashkernel=72M,low crashkernel=443M,high
+  (based on the output of 'kdumptool calibrate')
+  No crashkernel= found in /proc/cmdline. Kdump can't be started.
+  Updated the command line options in the bootloader.
+  Changes will take effect on next boot.</screen>
+<para>Der Bootloader wurde aktualisiert. Starten Sie die Maschine neu, um die Änderungen anzuwenden und &kdump; zu starten.</para>
+<para><emphasis role="bold">Andere Konfigurationen:</emphasis></para>
+<para>Die Datei <filename>/etc/sysconfig/kdump</filename> ist die primäre Konfigurationsdatei für die Verwaltung des &kdump;-Dienstes. Sie enthält wesentliche Optionen wie:</para>
+  <itemizedlist>
+<listitem><para> <literal>KDUMP_CRASHKERNEL</literal> zur Angabe der Größe des reservierten Crash-Kernel-Speichers</para></listitem>
+<listitem><para> <literal>KDUMP_VERBOSE</literal> zur Erhöhung der Debugging-Protokollebenen</para></listitem>
+<listitem><para> <literal>KDUMP_SAVEDIR</literal> zur Angabe des Speicherorts für Core-Dumps (vmcore) </para></listitem>
+</itemizedlist>
+<example><title>Inhalt einer <filename>/etc/sysconfig/kdump</filename>-Datei </title>
+<screen>cat /etc/sysconfig/kdump
+  ## Path:        System/Kernel/Kdump
+  ## Description: Crash Dump Configuration
+
+  ## Type:        string
+  ## Default:     "auto"
+  ## ServiceRestart:      kdump
+  #
+  # KDUMP_CRASHKERNEL is used by "kdumptool commandline" to determine
+  # the value of the kernel "crashkernel=" command-line options.
+  #
+  # Possible values are "auto" or one or more "crashkernel=..." values.
+  #
+  # KDUMP_CRASHKERNEL="auto" makes "kdumptool commandline" use the default
+  # values as proposed by "kdumptool calibrate".
+  #
+  # If the default values are not adequate you may provide a manual setting,
+  # e.g., KDUMP_CRASHKERNEL="crashkernel=72M,low crashkernel=300M,high"
+  #
+  # See also: kdump(5).
+  #
+  KDUMP_CRASHKERNEL="auto"
+
+
+  ## Type:        boolean
+  ## Default:     "true"
+  ## ServiceRestart:      kdump
+  #
+  # When KDUMP_UPDATE_BOOTLOADER is set to "true" "kdumptool commandline -c -U"
+  # called from the kdump-commandline.service  will check if the expected kernel
+  # command-line options are present and update the bootloader using *pbl*(8) if
+  # not.
+  #
+  # Also the kdump options are removed from the command line when kdump is
+  # uninstalled.
+  #
+  # When set to false "kdumptool commandline -c -U" will only check the options
+  # and report possible warnings but bootloader will not be updated.
+  #
+  KDUMP_UPDATE_BOOTLOADER="true"
+
+  ## Type:        string
+  ## Default:     ""
+  ## ServiceRestart:      kdump
+  #
+  # Kernel Version string for the -kdump kernel. Use an empty string to
+  # auto-detect a suitable kernel.
+  #
+  # See also: kdump(5).
+  #
+  KDUMP_KERNELVER=""
+
+  ## Type:        integer
+  ## Default:     32
+  ## ServiceRestart:      kdump
+  #
+  # Number of CPUs to be used in the kdump environment. You may want to
+  # increase the number if computing power is the bottleneck in your setup.
+  #
+  # If the value is zero, use all available CPUs.
+  #
+  # Decreasing the number of CPUs lowers the memory required by kdump.
+  # Increasing it raises memory usage and may cause failures if crashkernel
+  # memory is insufficient.
+  #
+  # See also: kdump(5).
+  #
+  KDUMP_CPUS=32
+
+  ## Type:        string
+  ## Default:     ""
+  ## ServiceRestart:      kdump
+  #
+  # The kdump commandline is the command line that needs to be passed off to
+  # the kdump kernel. If a command line is not specified, the default will be
+  # taken from /proc/cmdline and adjusted.
+  #
+  # WARNING: There are a few options that always should be passed to the kdump
+  # kernel. See kdump(5) for details. Don't use that variable, consider using
+  # KDUMP_COMMANDLINE_APPEND instead.
+  #
+  KDUMP_COMMANDLINE=""
+
+  ## Type:        string
+  ## Default:     ""
+  ## ServiceRestart:     kdump
+  #
+  # Set this variable if you only want to _append_ values to the default
+  # command line string. The string also gets appended if KDUMP_COMMANDLINE
+  # is set.
+  #
+  # For network based dumps, you may have to add a "net_delay" parameter
+  # here. Consult the man page for details.
+[...]
+</screen>
+</example>
+<para>Weitere Informationen finden Sie in <literal>man kdump(5)</literal> und <literal>man kdump(7)</literal>.</para>
+<para>Alle an dieser Konfigurationsdatei vorgenommenen Änderungen erfordern einen manuellen Neustart des &kdump;-Dienstes, damit sie wirksam werden. Wenn jedoch Änderungen speziell an der Größe der Speicherzuweisung für <literal>KDUMP_CRASHKERNEL</literal> vorgenommen werden, ist ein vollständiger Systemneustart erforderlich, da diese Einstellungen die zentralen Bootparameter des Systems ändern.</para>
+</section>
+ <section xml:id="kdump-transact" os="sles">
+  <title>Konfigurieren von &kdump; für unveränderliche Systeme </title>
+  <para>Auf einem unveränderlichen Dateisystem kann das Standard-<literal>kdump-commandline.service</literal> die Bootloader-Konfiguration nicht direkt ändern. Verwenden Sie stattdessen den Befehl <literal>transactional-update setup-kdump</literal>, um &kdump; in diesen speziellen Umgebungen zu konfigurieren. Die Ausführung dieses Befehls übernimmt den gesamten Konfigurationsprozess, indem &kdump; automatisch installiert, <literal>KDUMP_UPDATE_BOOTLOADER</literal> deaktiviert und die erforderlichen Kalibrierungs- und Kommandozeilenwerkzeuge ausgeführt werden, um den Bootloader innerhalb eines neuen System-Snapshots zu aktualisieren. Ein Neustart ist erforderlich, um in den neuen Snapshot zu booten und die aktualisierte &kdump;-Konfiguration zu aktivieren.
+  </para>
+ <para>Wenn die vom Kalibrierungstool automatisch berechnete Speicherzuweisung für Ihre Systemanforderungen nicht ausreicht, können Sie die Einstellungen manuell überschreiben. Um benutzerdefinierte Speichergrößen direkt auf einem unveränderlichen System anzugeben, können Sie den Parameter <literal>crashkernel</literal> an den Befehl anhängen, indem Sie Folgendes ausführen:</para>
+  <screen>&prompt.sudo; transactional-update setup-kdump [--crashkernel=low,high]</screen>
+  <para><emphasis role="bold">Andere Konfigurationen:</emphasis></para>
+  <para>Das Ändern der Konfigurationsdatei <filename>/etc/sysconfig/kdump </filename> auf einem unveränderlichen System erfordert die Ausführung des Befehls <command>transactional-update</command> und einen Neustart, damit die Änderungen wirksam werden. Wenn Ihre Änderungen jedoch die Größe der Speicherreservierung für den Crash-Kernel verändern, müssen Sie einen zusätzlichen Schritt ausführen, um sicherzustellen, dass die Änderungen sicher in die schreibgeschützte Umgebung geschrieben werden; Sie müssen den Befehl <command>transactional-update run kdumptool commandline -u</command> ausführen. Dadurch werden die neuen Speichereinstellungen direkt in die Bootloader-Konfiguration übernommen, damit sie beim nächsten Systemstart wirksam werden.</para>
+    <para>Die Datei <filename>/etc/sysconfig/kdump</filename> ist die primäre Konfigurationsdatei für die Verwaltung des &kdump;-Dienstes. Sie enthält wesentliche Optionen wie:</para>
+      <itemizedlist>
+    <listitem><para> <literal>KDUMP_CRASHKERNEL</literal> zur Angabe der Größe des reservierten Crash-Kernel-Speichers</para></listitem>
+    <listitem><para> <literal>KDUMP_VERBOSE</literal> zur Erhöhung der Protokollierungsstufe für das Debuggen</para></listitem>
+    <listitem><para> <literal>KDUMP_SAVEDIR</literal> zur Angabe des Speicherorts für Core-Dumps (vmcore) </para></listitem>
+    </itemizedlist>
+    <example><title>Inhalt einer <filename>/etc/sysconfig/kdump</filename>-Datei </title>
+    <screen>cat /etc/sysconfig/kdump
+      ## Path:        System/Kernel/Kdump
+      ## Description: Crash Dump Configuration
+
+      ## Type:        string
+      ## Default:     "auto"
+      ## ServiceRestart:      kdump
+      #
+      # KDUMP_CRASHKERNEL is used by "kdumptool commandline" to determine
+      # the value of the kernel "crashkernel=" command-line options.
+      #
+      # Possible values are "auto" or one or more "crashkernel=..." values.
+      #
+      # KDUMP_CRASHKERNEL="auto" makes "kdumptool commandline" use the default
+      # values as proposed by "kdumptool calibrate".
+      #
+      # If the default values are not adequate you may provide a manual setting,
+      # e.g., KDUMP_CRASHKERNEL="crashkernel=72M,low crashkernel=300M,high"
+      #
+      # See also: kdump(5).
+      #
+      KDUMP_CRASHKERNEL="auto"
+
+
+      ## Type:        boolean
+      ## Default:     "true"
+      ## ServiceRestart:      kdump
+      #
+      # When KDUMP_UPDATE_BOOTLOADER is set to "true" "kdumptool commandline -c -U"
+      # called from the kdump-commandline.service  will check if the expected kernel
+      # command-line options are present and update the bootloader using *pbl*(8) if
+      # not.
+      #
+      # Also the kdump options are removed from the command line when kdump is
+      # uninstalled.
+      #
+      # When set to false "kdumptool commandline -c -U" will only check the options
+      # and report possible warnings but bootloader will not be updated.
+      #
+      KDUMP_UPDATE_BOOTLOADER="true"
+
+      ## Type:        string
+      ## Default:     ""
+      ## ServiceRestart:      kdump
+      #
+      # Kernel Version string for the -kdump kernel. Use an empty string to
+      # auto-detect a suitable kernel.
+      #
+      # See also: kdump(5).
+      #
+      KDUMP_KERNELVER=""
+
+      ## Type:        integer
+      ## Default:     32
+      ## ServiceRestart:      kdump
+      #
+      # Number of CPUs to be used in the kdump environment. You may want to
+      # increase the number if computing power is the bottleneck in your setup.
+      #
+      # If the value is zero, use all available CPUs.
+      #
+      # Decreasing the number of CPUs lowers the memory required by kdump.
+      # Increasing it raises memory usage and may cause failures if crashkernel
+      # memory is insufficient.
+      #
+      # See also: kdump(5).
+      #
+      KDUMP_CPUS=32
+
+      ## Type:        string
+      ## Default:     ""
+      ## ServiceRestart:      kdump
+      #
+      # The kdump commandline is the command line that needs to be passed off to
+      # the kdump kernel. If a command line is not specified, the default will be
+      # taken from /proc/cmdline and adjusted.
+      #
+      # WARNING: There are a few options that always should be passed to the kdump
+      # kernel. See kdump(5) for details. Don't use that variable, consider using
+      # KDUMP_COMMANDLINE_APPEND instead.
+      #
+      KDUMP_COMMANDLINE=""
+
+      ## Type:        string
+      ## Default:     ""
+      ## ServiceRestart:     kdump
+      #
+      # Set this variable if you only want to _append_ values to the default
+      # command line string. The string also gets appended if KDUMP_COMMANDLINE
+      # is set.
+      #
+      # For network based dumps, you may have to add a "net_delay" parameter
+      # here. Consult the man page for details.
+    [...]
+    </screen>
+    </example>
+  </section>
+<section xml:id="testing-kdump">
+  <title>&kdump; testen</title>
+  <para>Es ist ratsam, &kdump; nach der Konfiguration durch Simulieren eines Kernel-Absturzes zu testen. Andernfalls stellen Sie möglicherweise erst bei einem tatsächlichen Kernel-Absturz fest, dass es nicht funktioniert, sodass Sie keine Möglichkeit haben, den Absturz zu debuggen. Stellen Sie sicher, dass keine kritischen Arbeitslasten ausgeführt werden und keine ungespeicherten Daten auf dem System vorhanden sind. Stellen Sie zusätzlich sicher, dass Dateisysteme synchronisiert und ausgehängt werden:</para>
+<para>Erzwingen Sie eine sofortige Notfall-Synchronisierung aller zwischengespeicherten Speicherdaten auf Ihre Festplatten, um Datenverlust zu verhindern:</para>
+<screen>echo s &gt; /proc/sysrq-trigger</screen>
+<para>Erzwingen Sie ein sofortiges erneutes Einhängen aller Dateisysteme im schreibgeschützten Modus, um Datenbeschädigung zu verhindern:</para>
+<screen>echo u &gt; /proc/sysrq-trigger </screen>
+<para>Anschließend können Sie einen Kernel-Absturz simulieren:</para>
+<screen>echo c &gt; /proc/sysrq-trigger</screen>
+<para>Überprüfen Sie, ob unter Ihrem <literal>KDUMP_SAVEDIR</literal> (standardmäßig <filename>/var/crash</filename>) ein neues Verzeichnis erstellt wurde. Dieses enthält dmesg und vmcore des abgestürzten Kernels.
+  </para>
+  </section>
+</topic>

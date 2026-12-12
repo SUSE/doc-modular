@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+<!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+%entities;
+]>
+<!-- refers to https://github.com/SUSE/doc-sle/blob/main/xml/systemd.xml [sec-boot-systemd-timer-units] -->
+<topic xml:id="vm-host-ip-sysctl-settings"
+       role="concept" xml:lang="es-es"
+       xmlns="http://docbook.org/ns/docbook" version="5.2"
+       xmlns:its="http://www.w3.org/2005/11/its"
+       xmlns:xi="http://www.w3.org/2001/XInclude"
+       xmlns:xlink="http://www.w3.org/1999/xlink"
+       xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Configuración de IP <command>sysctl</command> para el host multihome</title>
+    <meta name="maintainer" content="shalaka.harne@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Los parámetros de red a nivel de sistema en Linux se almacenan en <filename>/proc/sys/net/</filename> y pueden gestionarse utilizando el comando <command>sysctl</command> o modificando los archivos de configuración.</para>
+    </abstract>
+  </info>
+  <section xml:id="vm-host-ipsysctl">
+    <title>Las variables del comando <command>sysctl</command></title>
+  <para>Las variables <command>sysctl</command> ofrecidas por el kernel de Linux están documentadas <link xlink:href="https://www.kernel.org/doc/Documentation/networking/ip-sysctl.txt">aquí</link>.</para>
+<para>Las siguientes variables <literal>net.ipv4.conf.all.arp_*</literal> afectan al comportamiento de <literal>arp</literal> en un host multihome.</para> 
+<para><literal>arp_announce = 0</literal></para>
+<itemizedlist>
+<listitem>
+  <para> Definir diferentes niveles de restricción para anunciar la dirección IP de origen local de los paquetes IP en las solicitudes ARP enviadas por la interfaz:</para>
+    <orderedlist>
+      <listitem><para><literal>0</literal> (predeterminado) Utilizar cualquier dirección local, configurada en cualquier interfaz.</para></listitem>
+      <listitem><para><literal>1</literal> Intentar evitar direcciones locales que no estén en la subred del destino para esta interfaz. Este modo es útil cuando los hosts de destino alcanzables a través de esta interfaz requieren que la dirección IP de origen en las solicitudes ARP sea parte de su red lógica configurada en la interfaz receptora. Al generar la solicitud, se comprueban todas las subredes que incluyen la IP de destino. Si existe dicha subred, se conserva la dirección de origen. De lo contrario, la dirección de origen se selecciona de acuerdo con las reglas para el nivel 2.</para></listitem>
+      <listitem><para><literal>2</literal> Utilizar siempre la mejor dirección local para este destino. En este modo, se ignora la dirección de origen en el paquete IP y se selecciona la dirección local preferida de la interfaz de salida que incluye la dirección IP de destino. Si no se encuentra ninguna dirección adecuada, se utiliza la primera dirección local en la interfaz de salida u otras interfaces, con la esperanza de recibir una respuesta.</para></listitem>
+    </orderedlist>
+      <para>Se utiliza el valor máximo de <literal>conf/{all,interface}/arp_announce</literal>.</para>
+      <para>Aumentar el nivel de restricción ofrece una mayor probabilidad de recibir una respuesta del destino resuelto, mientras que disminuir el nivel anuncia información del remitente más válida.</para>
+</listitem>
+<listitem><para><literal>aarp_ignore = 0</literal></para>
+<para>Definir diferentes modos para responder a las solicitudes ARP recibidas que resuelven direcciones IP de destino locales:</para>
+    <orderedlist>
+      <listitem><para><literal>0</literal> (predeterminado) Responder a las solicitudes de cualquier dirección IP de destino local, configurada en cualquier interfaz.</para></listitem>
+      <listitem><para><literal>1</literal> Responder solo si la dirección IP de destino está configurada en la interfaz entrante.</para></listitem>
+      <listitem><para><literal>2</literal> Responder solo si la dirección IP de destino está configurada en la interfaz entrante y tanto esta como la dirección IP del remitente están en la misma subred en esta interfaz.</para></listitem>
+      <listitem><para><literal>3</literal>No responder a las solicitudes de direcciones locales configuradas con ámbito host; solo se responde a las resoluciones de direcciones globales y de enlace.</para></listitem>
+      <listitem><para><literal>4–7</literal> Reservado.</para></listitem>
+      <listitem><para><literal>8</literal>No responder a las solicitudes de ninguna dirección local.</para></listitem>
+    </orderedlist>
+        <para>El valor máximo de <literal>conf/{all,interface}/arp_ignore</literal> se utiliza cuando se reciben solicitudes ARP en la {interface}.</para>
+      </listitem>
+      <listitem><para><literal>arp_filter = 0</literal></para>
+<para>Controla el comportamiento de respuesta ARP para interfaces en la misma subred:</para>
+    <orderedlist>
+      <listitem><para><literal>0</literal> (predeterminado) El núcleo de Linux puede responder a las solicitudes ARP con direcciones de otras interfaces. Esto aumenta la posibilidad de una comunicación exitosa. Las direcciones IP son propiedad del host completo en Linux, no de interfaces particulares. En configuraciones más complejas, como el balance de la carga, este comportamiento puede causar problemas.</para></listitem>
+      <listitem><para><literal>1</literal> Cada interfaz responde solo si el núcleo de Linux enrutara el paquete a través de ella. Requiere enrutamiento basado en el origen y garantiza que las respuestas ARP sean específicas de la interfaz.</para></listitem>
+    </orderedlist>
+    
+        <para><literal>arp_filter</literal> para la interfaz se habilitará si al menos uno de <literal>conf/{all,interface}/arp_filter</literal> está establecido en TRUE; de lo contrario, se deshabilitará.</para>
+      </listitem>
+</itemizedlist>
+<para>Además, los ajustes de <literal>net.ipv4.conf.all.rp_filter</literal> permiten filtrar paquetes L3/IPv4 mediante consultas de la vía inversa en la tabla de enrutamiento:</para>
+<itemizedlist>
+  <listitem><para><literal>rp_filter = 0</literal></para>
+   <para>Modos para la validación de origen:</para>
+    <orderedlist>
+      <listitem><para><literal>0</literal> Sin validación de origen.</para></listitem>
+      <listitem><para><literal>1</literal> Modo estricto (RFC3704). Cada paquete entrante se comprueba con la FIB. Si la interfaz no es la mejor vía inversa, la comprobación del paquete falla y el paquete se descarta.</para></listitem>
+      <listitem><para><literal>2</literal> Modo laxo (RFC3704). La dirección de origen de cada paquete entrante se comprueba con la FIB y, si no es alcanzable a través de ninguna interfaz, la comprobación del paquete falla.</para></listitem>
+    </orderedlist>
+    <para>La práctica recomendada actual en el RFC3704 es habilitar el modo estricto para evitar la suplantación de IP en ataques DDoS. Si se utiliza enrutamiento asimétrico u otro enrutamiento complicado, se recomienda el modo laxo.</para>
+    <para>El valor máximo de <literal>conf/{all,interface}/rp_filter</literal> se utiliza al realizar la validación de origen en la interfaz.</para>
+    <para>El valor por defecto es <literal>0</literal>. Hay que tener en cuenta que algunas distribuciones lo habilitan en los guiones de inicio.</para>
+  </listitem>
+</itemizedlist>
+<para>En sistemas &suse;, <literal>net.ipv4.conf.all.rp_filter = 2</literal> (vía inversa laxa de RFC3704) está habilitado por defecto en lugar del valor predeterminado del núcleo de Linux, que es deshabilitarlo (<literal>rp_filter = 0</literal>). A diferencia del modo estricto <literal>rp_filter = 1</literal>, <literal>rp_filter = 2</literal> permite el enrutamiento asimétrico, utilizando la misma subred en múltiples interfaces (considera los valores predeterminados de <literal>arp_announce=0</literal>, <literal>arp_ignore=0</literal> y <literal>arp_filter=0</literal>).</para>
+<para>El <literal>net.ipv4.conf.all.log_martians</literal> habilita el registro de paquetes filtrados/descartados por <literal>rp_filter</literal>:</para>
+<screen>
+log_martians = 0
+</screen>
+<para>Esto registra los paquetes con direcciones imposibles en el registro del núcleo de Linux. El ajuste <literal>log_martians</literal> para una interfaz se habilitará si al menos uno de <literal>conf/{all,interface}/log_martians</literal> está establecido en <literal>TRUE</literal>. De lo contrario, se deshabilitará.</para>
+</section>
+</topic>

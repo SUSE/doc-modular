@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_rear.xml -->
+
+<topic xml:id="rear-configuring"
+ role="task" xml:lang="pt-br"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Configurando &rear;</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Para configurar &rear;, edite o arquivo <filename>/etc/rear/local.conf</filename> para definir seus requisitos específicos, como a forma de fazer backup de arquivos e como criar e armazenar o sistema de recuperação de desastres. Esta configuração é suficiente para a maioria dos sistemas. Para recriar um sistema não padrão, talvez você também precise ajustar a estrutura &rear; editando os scripts Bash em <filename>/usr/share/rear/</filename>.
+      </para>
+    </abstract>
+  </info>
+
+  <warning>
+    <title>Limitações do Btrfs</title>
+    <para>
+      Não é possível fazer backup dos subvolumes de instantâneo do Btrfs e restaurá-los ao estado original usando software de backup baseado em arquivos.
+    </para>
+    <para>
+      Subvolumes de instantâneo em sistemas de arquivos Btrfs quase não precisam de espaço em disco devido à funcionalidade de cópia em gravação do Btrfs. No entanto, o software de backup baseado em arquivos faz backup dos instantâneos como arquivos completos, portanto, eles são incluídos no backup duas vezes com seu tamanho de arquivo original. Portanto, os instantâneos incluídos no backup não podem ser restaurados ao seu estado original.
+    </para>
+  </warning>
+
+  <itemizedlist>
+    <title>Pré-requisitos</title>
+    <listitem>
+      <para>
+        &rear; está instalado no sistema do qual você deseja fazer backup.
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        Se o seu sistema inicializar com um carregador de boot UEFI, certifique-se de que o pacote <package>xorriso</package> esteja instalado.
+      </para>
+    </listitem>
+  </itemizedlist>
+  <para>
+    Execute este procedimento no sistema do qual você deseja fazer backup:
+  </para>
+  <procedure>
+    <step>
+      <para>
+        Faça login como usuário &rootuser;.
+      </para>
+    </step>
+    <step>
+      <para>
+        Copie do diretório <filename>/usr/share/rear/conf/examples/</filename> o exemplo &suselinux; mais adequado e cole-o em <filename>/etc/rear/local.conf</filename>. Use este exemplo como ponto de partida e ajuste-o para o seu sistema específico.
+      </para>
+      <important role="compact">
+        <para>
+          Atualmente, o arquivo de exemplo mais recente é <filename>SLE12-SP2-btrfs-example.conf</filename>.
+        </para>
+      </important>
+      <para>
+        Todas as variáveis &rear; e seus valores padrão são explicados em <filename>/usr/share/rear/conf/default.conf</filename>. Exemplos de variáveis importantes são mostrados nas próximas etapas:
+      </para>
+    </step>
+    <step>
+      <para>
+        Configure seu método de backup de arquivos com <literal>BACKUP</literal> e onde armazenar o backup com <literal>BACKUP_URL</literal>. Use os seguintes recursos para saber mais sobre como configurar seu método de backup:
+      </para>
+      <itemizedlist>
+        <listitem>
+          <para>
+            Para obter uma lista de métodos <literal>BACKUP</literal> suportados, consulte <command>man rear</command>, seção <citetitle>DESCRIPTION</citetitle>.
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            Para obter mais informações sobre <literal>BACKUP_URL</literal>, consulte <command>man rear</command>, seção <citetitle>BACKUP SOFTWARE INTEGRATION</citetitle>.
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            Para obter mais informações sobre as opções adicionais para cada método de backup, consulte o arquivo <filename>/usr/share/rear/conf/default.conf</filename>.
+          </para>
+        </listitem>
+      </itemizedlist>
+      <para>
+        Os exemplos a seguir mostram algumas opções possíveis:
+      </para>
+      <example xml:id="ex-rear-nfs-server-backup">
+        <title>Usando um servidor NFS para armazenar o backup de arquivos</title>
+        <para>
+          Certifique-se de que o diretório de backup no servidor NFS tenha as opções de montagem corretas. Por exemplo, você pode precisar de <literal>no_root_squash</literal> porque o comando <command>rear mkbackup</command> é executado como &rootuser;. Para obter mais informações, consulte <command>man exports</command>.
+        </para>
+        <para>
+          Configure &rear; para enviar o backup de arquivos para o servidor NFS:
+        </para>
+<screen>BACKUP=NETFS
+BACKUP_URL=nfs://<replaceable>HOST.EXAMPLE.COM/PATH/TO/REAR/BACKUP</replaceable></screen>
+      </example>
+      <example xml:id="ex-rear-config-sles-btrfs">
+        <title>Fazendo backup de subvolumes Btrfs com <command>tar</command></title>
+        <para>
+          O Btrfs está configurado com subvolumes, mas <command>tar</command> cria backups com a opção <option>--one-file-system</option>, que exclui subvolumes. Portanto, os pontos de montagem para os subvolumes devem ser incluídos explicitamente na configuração &rear;. Por exemplo:
+        </para>
+<screen>BACKUP=NETFS
+BACKUP_URL=nfs://<replaceable>HOST.EXAMPLE.COM/PATH/TO/REAR/BACKUP</replaceable>
+BACKUP_PROG_INCLUDE=( /boot/grub2/i386-pc /boot/grub2/x86_64-efi /home /opt /root /srv /usr/local /var )</screen>
+        <tip>
+          <title>Pontos de montagem para <literal>BACKUP_PROG_INCLUDE</literal></title>
+          <para>
+            Você pode encontrar os pontos de montagem para os subvolumes em seu sistema específico executando o seguinte comando:
+          </para>
+<screen>&prompt.root;<command>findmnt -n -r -o TARGET -t btrfs | grep -v '^/$' | egrep -v 'snapshots|crash'</command></screen>
+        </tip>
+      </example>
+    </step>
+    <step>
+      <para>
+        Configure o método de inicialização para o sistema de recuperação com <literal>OUTPUT</literal> e, se necessário, onde armazenar o sistema de recuperação com <literal>OUTPUT_URL</literal>. Se você não especificar um <literal>OUTPUT_URL</literal>, o &rear; armazenará o sistema de recuperação no local definido pelo <literal>BACKUP_URL</literal>. Use os seguintes recursos para saber mais sobre como configurar seu método de inicialização:
+      </para>
+      <itemizedlist>
+        <listitem>
+          <para>
+            Para obter mais informações sobre <literal>OUTPUT</literal> e <literal>OUTPUT_URL</literal>, consulte <command>man rear</command>, seção <citetitle>RESCUE IMAGE CONFIGURATION</citetitle>.
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            Para obter mais informações sobre as opções adicionais para cada método de inicialização, consulte o arquivo <filename>/usr/share/rear/conf/default.conf</filename>.
+          </para>
+        </listitem>
+      </itemizedlist>
+      <para>
+        Os exemplos a seguir mostram algumas opções possíveis:
+      </para>
+      <example>
+        <title>Incluindo o backup de arquivos em uma imagem ISO</title>
+        <para>
+          Para salvar tanto o sistema de recuperação quanto o backup de arquivos na mesma imagem ISO, você deve usar <literal>BACKUP_URL</literal> e <literal>OUTPUT_URL</literal>:
+        </para>
+<screen>OUTPUT=ISO
+BACKUP_URL=iso:///backup/
+OUTPUT_URL=nfs://<replaceable>HOST.EXAMPLE.COM/PATH/TO/REAR/BACKUP</replaceable></screen>
+      </example>
+      <example>
+        <title>Criando uma imagem ISO inicializável por UEFI</title>
+        <para>
+          Se o seu sistema inicializa com um carregador de boot UEFI, você deve configurar &rear; para usar <package>xorriso</package> para criar uma imagem ISO inicializável por UEFI:
+        </para>
+<screen>OUTPUT=ISO
+ISO_MKISOFS_BIN="/usr/bin/xorrisofs"</screen>
+        <para>
+          Se o seu sistema inicializa com &uefisecboot;, você também deve adicionar a seguinte linha:
+        </para>
+<screen>SECURE_BOOT_BOOTLOADER="/boot/efi/EFI/sles/shim.efi"</screen>
+      </example>
+      <example>
+        <title>Salvando o sistema de recuperação em um dispositivo USB</title>
+        <para>
+          Para usar um dispositivo USB como saída, execute o seguinte comando para formatar o dispositivo e rotulá-lo como <filename>REAR-000</filename>:
+        </para>
+<screen>&prompt.root;<command>rear format <replaceable>/PATH/TO/DEVICE</replaceable></command></screen>
+        <para>
+          Configure o &rear; para salvar o sistema de recuperação em um dispositivo USB inicializável:
+        </para>
+<screen>OUTPUT=USB
+BACKUP_URL=usb:///dev/disk/by-label/REAR-000</screen>
+      </example>
+    </step>
+    <step><!-- trichardson 2026-10-19: this step won't be needed in ReaR 3.0 -->
+      <para>
+        No &suselinux; 16, o <filename>/etc/snapper/config-templates</filename> foi movido para <filename>/usr/share/snapper/config-templates</filename>. Altere a linha <literal>COPY_AS_IS</literal> para usar o novo caminho de arquivo:
+      </para>
+<screen>COPY_AS_IS+=( /usr/lib/snapper/installation-helper /usr/share/snapper/config-templates )</screen>
+    </step>
+    <step>
+      <para>
+        Se você tiver sistemas de arquivos em dispositivos de múltiplos caminhos, o &rear; os ignora por padrão porque presume que eles estão em armazenamento remoto, e não no sistema local. Adicione a seguinte linha para fazer com que o &rear; inclua esses sistemas de arquivos:
+      </para>
+<screen>AUTOEXCLUDE_MULTIPATH=n</screen>
+    </step>
+    <step performance="optional">
+      <para>
+        Se necessário, ajuste os scripts Bash do &rear; para os requisitos do seu sistema.
+      </para>
+    </step>
+    <step>
+      <para>
+        Revise a configuração do &rear;:
+      </para>
+<screen>&prompt.root;<command>rear dump</command></screen>
+      <para>
+        Este comando imprime sua configuração do &rear;, obtida das configurações padrão no <filename>/usr/share/rear/conf/default.conf</filename> e de suas configurações específicas no <filename>/etc/rear/local.conf</filename>.
+      </para>
+    </step>
+  </procedure>
+</topic>

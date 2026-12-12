@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="cgroups-setting-tasksmax"
+ role="task" xml:lang="de-de"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Verhindern von Forkbomben mit <literal>TasksMax</literal></title><!-- can be changed via merge
+in the assembly -->
+    <!-- add author's e-mail -->
+    <meta name="maintainer" content="shalaka.harne@suse.com" its:translate="no"/>
+    <abstract><!-- can be changed via merge in the assembly -->
+      <para>
+    &systemd; stellt den Parameter <literal>TasksMax</literal> bereit, um die Anzahl der Aufgaben (Prozesse und Threads) innerhalb einer Unit oder eines Abschnitts zu begrenzen. Dies dient als wichtige Schutzmaßnahme gegen <quote>Forkbomben</quote> und außer Kontrolle geratene Prozesse, die andernfalls den Pool der Prozess-IDs (PIDs) des Systems erschöpfen könnten.
+      </para>
+    </abstract>    
+  </info>
+   <para>
+    Während &systemd; in der Upstream-Version standardmäßig auf 15 % des globalen Kernel-Limits begrenzt ist (einsehbar über <command>sysctl kernel.pid_max</command>), überschreibt &productnameshort; dieses Verhalten, um maximale Kompatibilität für Hochleistungsworkloads zu gewährleisten.
+  </para>
+ <section xml:id="sec-tasksmax-identifying-defaults">
+    <title>Identifizieren der Standard-<literal>TasksMax</literal>-Werte</title>
+    <para>
+      In &productnameshort; ist der Standardwert für <literal>TasksMax</literal> sowohl für System-Units als auch für Benutzerabschnitte auf <literal>infinity</literal> gesetzt. Dies bedeutet, dass standardmäßig keine Einschränkung erzwungen wird. Diese Überschreibungen befinden sich in den folgenden Konfigurationsdateien des Herstellers:
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          System-Units: <filename>/usr/lib/systemd/system.conf.d/25-defaults-SLE.conf</filename>
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Benutzerabschnitte: <filename>/usr/lib/systemd/system/user-.slice.d/25-defaults-SLE.conf</filename>
+        </para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      Um das effektive <literal>DefaultTasksMax</literal> auf Ihrem System zu überprüfen, führen Sie Folgendes aus:
+    </para>
+<screen><command>systemctl show --property DefaultTasksMax</command></screen>
+    <important>
+      <para>
+        Während <literal>infinity</literal> Dienstunterbrechungen durch das Erreichen von Aufgabenlimits verhindert, bleibt das System anfällig für Ressourcenerschöpfung. Wir empfehlen, explizite Limits für Dienste festzulegen, die anfällig für Exploits sein könnten.
+      </para>
+    </important>
+    <para>
+      Weitere Informationen finden Sie auch unter <link xlink:href="https://support.scc.suse.com/s/kb/Configuring-and-tuning-process-and-threads-limits?language=en_US">Konfigurieren und Optimieren von Prozess- und Thread-Limits</link>
+    </para>
+  </section>
+
+  <section xml:id="sec-tasksmax-overriding">
+    <title>Überschreiben des <literal>DefaultTasksMax</literal>-Werts</title>
+    <para>
+      Um ein globales Standardlimit für alle System-Units festzulegen, erstellen Sie eine Drop-in-Datei unter <filename>/etc/systemd/system.conf.d/90-system-tasksmax.conf</filename>. Um beispielsweise jede Unit auf 256 Aufgaben zu begrenzen:
+    </para>
+<screen>[Manager]
+DefaultTasksMax=256</screen>
+    <para>
+      Wenden Sie die Konfiguration an und überprüfen Sie die Änderung:
+    </para>
+<screen><command>sudo systemctl daemon-reload</command>
+<command>systemctl show --property DefaultTasksMax</command></screen>
+
+    <section xml:id="tasksmax-per-service-limits">
+      <title>Festlegen von Limits pro Dienst</title>
+      <para>
+        Spezifische Anwendungen, wie z. B. große Datenbanken, erfordern oft mehr Aufgaben als der globale Standard. Sie können das Limit für einen bestimmten Dienst (zum Beispiel MariaDB) mithilfe von <command>systemctl set-property</command> überschreiben:
+      </para>
+<screen><command>sudo systemctl set-property mariadb.service TasksMax=8192</command></screen>
+      <para>
+        Dieser Befehl erstellt eine persistente Drop-in-Datei unter <filename>/etc/systemd/system/mariadb.service.d/50-TasksMax.conf</filename>. Überprüfen Sie das neue Limit in der Zeile <literal>Tasks:</literal> des Dienststatus:
+      </para>
+<screen>Tasks: 30 (limit: 8192)</screen>
+    </section>
+  </section>
+
+  <section xml:id="tasksmax-user-sessions">
+    <title>Konfigurieren von Aufgabenlimits für Benutzersitzungen</title>
+    <para>
+      Benutzersitzungen erfordern oft höhere Limits als Systemdienste. Um einen benutzerdefinierten Standardwert für alle Benutzer festzulegen, erstellen Sie <filename>/etc/systemd/system/user-.slice.d/40-user-taskmax.conf</filename>:
+    </para>
+<screen>[Slice]
+TasksMax=16284</screen>
+    <tip>
+      <para>
+        Wenn ein <literal>TasksMax</literal>-Limit zu restriktiv ist, melden die Systemprotokolle Fehler wie <literal>Failed to fork (Resource temporarily 
+        unavailable)</literal>. Erhöhen Sie das Limit schrittweise, bis sich die Arbeitslast stabilisiert.
+      </para>
+    </tip>
+  </section>
+</topic>

@@ -1,0 +1,535 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-dhcp-isc"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>使用 ISC DHCP 配置 DHCP 服务器</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        本节介绍如何配置 ISC DHCP 服务器，以提供网络配置和 PXE 引导信息。ISC DHCP 在 &productname; 15（例如 SP7）上仍得到全面支持。在 &productname; &productnumber; 上，<package>dhcp-server</package> 软件包不受支持，且仅可通过 PackageHub/Backports-16.0 储存库获取，而非标准模块储存库。ISC DHCP 使用类别和子类匹配来支持多客户端体系结构的 PXE 引导和 HTTP 引导场景。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-dhcp-isc-intro">
+    <title>ISC DHCP 对 PXE 和 HTTP 引导环境的支持</title>
+    <para>
+      ISC DHCP 是传统的 DHCP 服务器，通过类别和子类系统为 PXE 客户端提供网络配置和引导文件信息。尽管 ISC 已于 2022 年宣布该服务器已终止服务，但它在现有部署中仍被广泛使用，且能通过供应商类别识别功能支持 PXE 和 HTTP 引导场景。
+    </para>
+    <important>
+      <title>ISC DHCP 终止服务状态</title>
+      <para>
+        ISC 已于 2022 年宣布 ISC DHCP 已终止服务。对于新部署，建议改用 &kea; 或 dnsmasq。本文提供此配置仅为适配现有 ISC DHCP 安装环境。
+      </para>
+    </important>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-isc-reqs">
+    <title>配置 ISC DHCP 服务的先决条件</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          已安装 ISC DHCP 软件包：<package>dhcp-server</package>。在 &productname; &productnumber; 上，此软件包需要 PackageHub/Backports-16.0 储存库，因为它不属于标准模块储存库。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          已在 <filename>/srv/tftpboot</filename> 下正确整理 PXE 引导文件。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          已为 DHCP 服务配置网络接口。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          具备配置 DHCP 服务的管理员权限。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-isc-dhcpv4">
+    <title>配置 ISC DHCPv4 服务器</title>
+    <para>
+      ISC DHCPv4 配置使用类别和子类声明来匹配 PXE 和 HTTP 客户端类型，并针对不同体系结构提供适当的引导文件。
+    </para>
+    <procedure xml:id="proc-configure-isc-dhcpv4">
+      <title>设置 ISC DHCPv4 服务器</title>
+      <step>
+        <para>
+          配置 ISC DHCPv4 服务器：
+        </para>
+<screen>&prompt.sudo;<command>cat > /etc/dhcpd.conf &lt;&lt; 'EOF'</command>
+# /etc/dhcpd.conf
+#
+# Sample configuration file for ISC dhcpd
+#
+# *** PLEASE CONFIGURE IT FIRST ***
+#
+# Don't forget to set the DHCPD_INTERFACE in the
+# /etc/sysconfig/dhcpd file.
+#
+
+# if you want to use dynamical DNS updates, you should first read
+# read /usr/share/doc/packages/dhcp-server/DDNS-howto.txt
+#
+ddns-updates off;
+
+# Use this to enable / disable dynamic dns updates globally.
+ddns-update-style none;
+
+# default lease time
+default-lease-time              3600;
+max-lease-time                  7200;
+
+##
+## PXE / HTTP boot option declarations
+##
+class "pxeclients" {
+        # PXEClient:Arch:00000:UNDI:002001
+        match substring (option vendor-class-identifier, 0, 20);
+}
+class "httpclients" {
+        # HTTPClient:Arch:00016:UNDI:003001
+        match substring (option vendor-class-identifier, 0, 21);
+}
+
+##
+## PXE / HTTP boot subclass request matches
+##
+subclass "pxeclients"   "PXEClient:Arch:00000" {
+        next-server     192.168.1.200;
+        filename        "/boot/grub2/i386-pc/core.0";
+}
+subclass "pxeclients"   "PXEClient:Arch:00007" {
+        next-server     192.168.1.200;
+        filename        "/boot/grub2/x86_64-efi/bootx64.efi";
+}
+subclass "pxeclients"   "PXEClient:Arch:0000e" {
+        next-server     192.168.1.200;
+        filename        "/boot/grub2/powerpc-ieee1275/core.elf";
+}<phrase os="sles">
+subclass "pxeclients"   "PXEClient:Arch:00011" {
+        next-server     192.168.1.200;
+        filename        "/boot/grub2/arm64-efi/bootaa64.efi";
+}</phrase>
+
+subclass "httpclients"  "HTTPClient:Arch:00016" {
+        option vendor-class-identifier "HTTPClient";
+        filename        "http://192.168.1.200/boot/grub2/x86_64-efi/bootx64.efi";
+}<phrase os="sles">
+subclass "httpclients"  "HTTPClient:Arch:00019" {
+        option vendor-class-identifier "HTTPClient";
+        filename        "http://192.168.1.200/boot/grub2/arm64-efi/bootaa64.efi";
+}</phrase>
+
+##
+## Subnet declaration for the pxe network
+##
+subnet 192.168.1.0 netmask 255.255.255.0 {
+        authoritative;
+
+        range  dynamic-bootp            192.168.1.100 192.168.1.199;
+
+        option subnet-mask              255.255.255.0;
+
+        option routers                  192.168.1.1;
+        option ntp-servers              192.168.1.1;
+        option domain-name-servers      192.168.1.200;
+        option domain-name              "example.net";
+        option domain-search            "example.net";
+}
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          在 sysconfig 中配置 DHCP 接口：
+        </para>
+<screen>&prompt.sudo;<command>echo 'DHCPD_INTERFACE="eno1"' > /etc/sysconfig/dhcpd</command></screen>
+      </step>
+      <step>
+        <para>
+          测试 DHCPv4 配置：
+        </para>
+<screen>&prompt.sudo;<command>dhcpd -t -cf /etc/dhcpd.conf</command></screen>
+      </step>
+      <step>
+        <para>
+          启用并启动 ISC DHCPv4 服务：
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable --now dhcpd</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-isc-dhcpv6">
+    <title>配置 ISC DHCPv6 服务器</title>
+    <para>
+      ISC DHCPv6 配置通过供应商类别匹配和正确处理 DHCPv6 选项，提供 IPv6 地址分配和引导文件信息。
+    </para>
+    <procedure xml:id="proc-configure-isc-dhcpv6">
+      <title>设置 ISC DHCPv6 服务器</title>
+      <step>
+        <para>
+          配置 ISC DHCPv6 服务器：
+        </para>
+<screen>&prompt.sudo;<command>cat > /etc/dhcpd6.conf &lt;&lt; 'EOF'</command>
+# /etc/dhcpd6.conf
+#
+# Sample DHCPv6 configuration file for ISC dhcpd
+#
+# *** PLEASE CONFIGURE IT FIRST ***
+#
+# Don't forget to set the DHCPD6_INTERFACE in the
+# /etc/sysconfig/dhcpd file.
+#
+
+# if you want to use dynamical DNS updates, you should first
+# read /usr/share/doc/packages/dhcp-server/DDNS-howto.txt
+ddns-updates off;
+
+# Use this to enable / disable dynamic dns updates globally.
+ddns-update-style none;
+
+# IPv6 address valid lifetime
+#  (at the end the address is no longer usable by the client)
+#  (set to 30 days, the usual IPv6 default)
+default-lease-time 7200;
+
+# IPv6 address preferred lifetime
+#  (at the end the address is deprecated, i.e., the client should use
+#   other addresses for new connections)
+#  (set to 7 days, the	usual IPv6 default)
+preferred-lifetime 3600;
+
+##
+## PXE / HTTP boot option declarations
+##
+
+# The dhcp6 option 16 is in fact an:
+#   { uint32 enterprise-number, array of { uint16 len, string tag} vendor-class-data }
+# this declaration is using the whole option data as string for substring match:
+option dhcp6.vendor-class-as-string code 16 = string;
+
+# this declaration is using the enterprise-number with 1st tag length and string:
+option dhcp6.vendor-class-en-len-tag code 16 = {integer 32, integer 16, string};
+
+class "pxeclients" {
+        # PXEClient:Arch:00000:UNDI:002001
+        # note: +6 to skip the enterprise-number+len until the PXEClient string
+        match substring (option dhcp6.vendor-class-as-string, 6, 20);
+}
+class "httpclients" {
+        # HTTPClient:Arch:00016:UNDI:003001
+        # note: +6 to skip the enterprise-number+len until the HTTPClient string
+        match substring (option dhcp6.vendor-class-as-string, 6, 21);
+}
+
+##
+## PXE / HTTP boot subclass request matches
+##
+subclass "pxeclients"   "PXEClient:Arch:00000" {
+        option dhcp6.bootfile-url "tftp://[2001:db8:0:1::200]/boot/grub2/i386-pc/core.0";
+}
+subclass "pxeclients"   "PXEClient:Arch:00007" {
+        option dhcp6.bootfile-url "tftp://[2001:db8:0:1::200]/boot/grub2/x86_64-efi/bootx64.efi";
+}
+subclass "pxeclients"   "PXEClient:Arch:0000e" {
+        option dhcp6.bootfile-url "tftp://[2001:db8:0:1::200]/boot/grub2/powerpc-ieee1275/core.elf";
+}<phrase os="sles">
+subclass "pxeclients"   "PXEClient:Arch:00011" {
+        option dhcp6.bootfile-url "tftp://[2001:db8:0:1::200]/boot/grub2/arm64-efi/bootaa64.efi";
+}</phrase>
+
+subclass "httpclients"  "HTTPClient:Arch:00016" {
+        option dhcp6.vendor-class-en-len-tag 343 10 "HTTPClient";
+        option dhcp6.bootfile-url "http://[2001:db8:0:1::200]/boot/grub2/x86_64-efi/bootx64.efi";
+}<phrase os="sles">
+subclass "httpclients"  "HTTPClient:Arch:00019" {
+        option dhcp6.vendor-class-en-len-tag 343 10 "HTTPClient";
+        option dhcp6.bootfile-url "http://[2001:db8:0:1::200]/boot/grub2/arm64-efi/bootaa64.efi";
+}</phrase>
+
+##
+## Subnet declaration for the pxe network
+##
+subnet6 2001:db8:0:1::/64 {
+       authoritative;
+
+       range6  2001:db8:0:1:d:: 2001:db8:0:1:d::ffff;
+
+       option dhcp6.sntp-servers       2001:db8:0:1::1;
+       option dhcp6.name-servers       2001:db8:0:1::200;
+       option dhcp6.domain-search      "example.net";
+}
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          在 sysconfig 中配置 DHCPv6 接口：
+        </para>
+<screen>&prompt.sudo;<command>echo 'DHCPD6_INTERFACE="eno1"' >> /etc/sysconfig/dhcpd</command></screen>
+      </step>
+      <step>
+        <para>
+          测试 DHCPv6 配置：
+        </para>
+<screen>&prompt.sudo;<command>dhcpd -6 -t -cf /etc/dhcpd6.conf</command></screen>
+      </step>
+      <step>
+        <para>
+          启用并启动 ISC DHCPv6 服务：
+        </para>
+<screen>&prompt.sudo;<command>systemctl enable --now dhcpd6</command></screen>
+      </step>
+    </procedure>
+    <note>
+      <title>引导文件路径需要可选的“安全引导”步骤</title>
+      <para os="sles">
+        上述（在 DHCPv4 和 DHCPv6 配置中）使用的 <filename>bootx64.efi</filename> 和 <filename>bootaa64.efi</filename> 引导文件路径是 <xref linkend="sles-pxe-server-netboot-directories-uefi-secure-boot-core-efi-fallback"/> 中可选“安全引导”步骤提供的已签名文件。如果您未执行该步骤，请将其替换为 <filename>core.efi</filename>（仍位于相应的 <filename>x86_64-efi</filename>/<filename>arm64-efi</filename> 目录下），只要客户端上禁用了 &uefisecboot;，此方法即可生效。
+      </para>
+      <para os="sles4sap">
+        上述（在 DHCPv4 和 DHCPv6 配置中）使用的 <filename>bootx64.efi</filename> 引导文件路径是 <xref linkend="sles-pxe-server-netboot-directories-uefi-secure-boot-core-efi-fallback"/> 中可选“安全引导”步骤提供的已签名文件。如果您未执行该步骤，请将其替换为 <filename>core.efi</filename>（仍位于 <filename>x86_64-efi</filename> 目录下），只要客户端上禁用了 &uefisecboot;，此方法即可生效。
+      </para>
+    </note>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-isc-verify">
+    <title>验证 ISC DHCP 配置</title>
+    <para>
+      测试 ISC DHCP 服务器功能，确保能向 PXE 客户端提供正确的网络配置和引导文件。
+    </para>
+    <procedure xml:id="proc-verify-dhcp-isc">
+      <title>测试 ISC DHCP 服务器</title>
+      <step>
+        <para>
+          检查 ISC DHCPv4 服务状态：
+        </para>
+<screen>&prompt.user;<command>systemctl status dhcpd</command></screen>
+      </step>
+      <step>
+        <para>
+          检查 ISC DHCPv6 服务状态：
+        </para>
+<screen>&prompt.user;<command>systemctl status dhcpd6</command></screen>
+      </step>
+      <step>
+        <para>
+          验证 DHCP 端口绑定：
+        </para>
+<screen>&prompt.user;<command>ss -ulnp | grep -E ":67|:547"</command></screen>
+      </step>
+      <step>
+        <para>
+          监控 DHCP 日志：
+        </para>
+<screen>&prompt.user;<command>journalctl -u dhcpd -f</command></screen>
+      </step>
+      <step>
+        <para>
+          查看有效的 DHCP 租约：
+        </para>
+<screen>&prompt.user;<command>cat /var/lib/dhcp/dhcpd.leases</command></screen>
+      </step>
+      <step>
+        <para>
+          监控 DHCPv6 活动：
+        </para>
+<screen>&prompt.user;<command>journalctl -u dhcpd6 -f</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-isc-troubleshooting">
+    <title>ISC DHCP 配置查错</title>
+    <para>
+      本节介绍为 PXE 引导环境配置 ISC DHCP 服务器时常见的问题。
+    </para>
+    <section xml:id="sles-pxe-server-dhcp-isc-troubleshoot-config">
+      <title>ISC DHCP 配置和服务问题</title>
+      <para>
+        ISC DHCP 服务会可能因配置语法错误或接口绑定问题而无法启动。
+      </para>
+      <procedure xml:id="proc-debug-isc-config">
+        <title>解决 ISC DHCP 配置问题</title>
+        <step>
+          <para>
+            测试 DHCPv4 配置语法：
+          </para>
+<screen>&prompt.sudo;<command>dhcpd -t -cf /etc/dhcpd.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            测试 DHCPv6 配置语法：
+          </para>
+<screen>&prompt.sudo;<command>dhcpd -6 -t -cf /etc/dhcpd6.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            检查接口配置：
+          </para>
+<screen>&prompt.user;<command>cat /etc/sysconfig/dhcpd</command></screen>
+        </step>
+        <step>
+          <para>
+            验证网络接口状态：
+          </para>
+<screen>&prompt.user;<command>ip addr show eno1</command></screen>
+        </step>
+        <step>
+          <para>
+            检查是否存在端口冲突：
+          </para>
+<screen>&prompt.user;<command>ss -ulnp | grep :67</command></screen>
+        </step>
+        <step>
+          <para>
+            查看详细服务日志：
+          </para>
+<screen>&prompt.user;<command>journalctl -u dhcpd -xe</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-dhcp-isc-troubleshoot-leases">
+      <title>DHCP 租约分配问题</title>
+      <para>
+        客户端可能会因子网配置或授权问题而无法获取 IP 地址。
+      </para>
+      <procedure xml:id="proc-debug-isc-leases">
+        <title>诊断 ISC DHCP 租约问题</title>
+        <step>
+          <para>
+            检查子网和地址范围配置：
+          </para>
+<screen>&prompt.user;<command>grep -A 10 "subnet\|range" /etc/dhcpd.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            验证权威服务器设置：
+          </para>
+<screen>&prompt.user;<command>grep authoritative /etc/dhcpd.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            实时监控租约分配：
+          </para>
+<screen>&prompt.user;<command>tail -f /var/log/messages | grep dhcpd</command></screen>
+        </step>
+        <step>
+          <para>
+            检查租约数据库是否存在错误：
+          </para>
+<screen>&prompt.user;<command>tail -20 /var/lib/dhcp/dhcpd.leases</command></screen>
+        </step>
+        <step>
+          <para>
+            手动测试 DHCP 响应：
+          </para>
+<screen>&prompt.user;<command>dhcping -s 192.168.1.200 -h aa:bb:cc:dd:ee:ff</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-dhcp-isc-troubleshoot-classes">
+      <title>ISC DHCP 类别和子类匹配问题</title>
+      <para>
+        PXE 客户端能获取 IP 地址，但因类别匹配配置问题而无法获取正确的引导文件。
+      </para>
+      <procedure xml:id="proc-debug-isc-classes">
+        <title>ISC DHCP 类别匹配查错</title>
+        <step>
+          <para>
+            检查类别定义：
+          </para>
+<screen>&prompt.user;<command>grep -A 3 "class.*clients" /etc/dhcpd.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            验证子类条目：
+          </para>
+<screen>&prompt.user;<command>grep -A 5 "subclass" /etc/dhcpd.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            监控供应商类别识别：
+          </para>
+<screen>&prompt.user;<command>tail -f /var/log/messages | grep -E "PXEClient|HTTPClient"</command></screen>
+        </step>
+        <step>
+          <para>
+            测试引导文件可访问性：
+          </para>
+<screen>&prompt.user;<command>tftp 192.168.1.200 -c get /boot/grub2/x86_64-efi/bootx64.efi</command></screen>
+        </step>
+        <step>
+          <para>
+            启用详细日志记录：
+          </para>
+<screen>&prompt.sudo;<command>sed -i '1i\log-facility local7;' /etc/dhcpd.conf</command></screen>
+<screen>&prompt.sudo;<command>systemctl restart dhcpd</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-dhcp-isc-troubleshoot-ipv6">
+      <title>ISC DHCPv6 供应商类别选项问题</title>
+      <para>
+        IPv6 DHCP 客户端的供应商类别选项处理过程较为复杂，需要特定配置才能支持 PXE 引导。
+      </para>
+      <procedure xml:id="proc-debug-isc-ipv6">
+        <title>解决 ISC DHCPv6 问题</title>
+        <step>
+          <para>
+            检查 DHCPv6 选项定义：
+          </para>
+<screen>&prompt.user;<command>grep -A 3 "option dhcp6" /etc/dhcpd6.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            验证供应商类别字符串解析：
+          </para>
+<screen>&prompt.user;<command>grep "substring.*6.*20\|21" /etc/dhcpd6.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            监控 DHCPv6 供应商类别匹配：
+          </para>
+<screen>&prompt.user;<command>journalctl -u dhcpd6 | grep -i vendor</command></screen>
+        </step>
+        <step>
+          <para>
+            检查 IPv6 bootfile-url 格式：
+          </para>
+<screen>&prompt.user;<command>grep "bootfile-url" /etc/dhcpd6.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            验证路由器通告的依赖服务：
+          </para>
+<screen>&prompt.user;<command>systemctl status radvd</command></screen>
+        </step>
+        <step>
+          <para>
+            测试 IPv6 连接：
+          </para>
+<screen>&prompt.user;<command>ping6 2001:db8:0:1::200</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+  <section xml:id="sles-pxe-server-dhcp-isc-next-steps">
+    <title>后续步骤</title>
+    <para>
+      ISC DHCP 现在通过传统的类别和子类系统为 PXE 客户端提供网络配置和引导文件信息。尽管 ISC DHCP 已终止服务，但此配置仍可让现有部署继续运行，并在多种客户端架构上支持 PXE 引导和 HTTP 引导。
+    </para>
+  </section>
+</topic>

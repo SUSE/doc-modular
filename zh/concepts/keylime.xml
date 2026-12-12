@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="keylime-remote-attestation"
+ role="concept" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>使用 &keylime; 进行远程证明</title>
+    <meta name="maintainer" content="tbazant@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        随着保护设备免遭未经授权的更改的需求日益增长，<emphasis>远程证明（RA）</emphasis>这一安全机制的应用范围也不断扩大。借助 RA，主机（客户端）可以对其引导链状态以及远程主机（验证者）上运行的软件进行身份验证。RA 通常会与公钥加密（使用 TPM2）结合使用，这样发送的信息便只能被请求证明的服务读取，同时又可验证数据的有效性。
+      </para>
+
+      <para>
+        &productnameshort; 上的远程证明由 <emphasis>&keylime;</emphasis> 实现。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="keylime-terminology">
+    <title>术语</title>
+    <para>
+      远程认证技术使用了以下术语：
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term>认证密钥 (AK)</term>
+        <listitem>
+          <para>
+            一种数据签名密钥，可证明数据来自真实的 TPM 且未被篡改。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>用于测量的核心信任根</term>
+        <listitem>
+          <para>
+            计算自己的哈希以及引导过程中下一步的哈希，是测量链的发起端。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>背书密钥 (EK)</term>
+        <listitem>
+          <para>
+            在生产 TPM 时永久嵌入其中的加密密钥。TPM 中存储的该密钥的公共部分和证书用于识别真实 TPM。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>身份管理体系结构 (IMA)</term>
+        <listitem>
+          <para>
+            提供相应方法来检测恶意更改文件行为的内核完整性子系统。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>测量引导</term>
+        <listitem>
+          <para>
+            引导序列中的每个组件在委派下一个组件执行之前用于计算下一个组件哈希的方法。该哈希会扩展 TPM 的一个或多个 PCR。系统会创建相应事件，以记录有关进行测量的位置以及测量的内容等信息。这类事件会随扩展的 PCR 值一起收集在事件日志中，并且可能会与代表健康状况良好的系统的预期值进行比较。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>平台配置寄存器 (PCR)</term>
+        <listitem>
+          <para>
+            TPM 中用于存储引导层哈希等数据的内存位置。只能通过不可逆的操作 <literal>extend</literal> 来更新 PCR。在 TPM 上可以使用 <command>quote</command> 命令来获得当前 PCR 值的签名列表，在认证过程中，第三方可以对此引用进行验证。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>安全引导</term>
+        <listitem>
+          <para>
+            引导过程中的每一步都会在启动下一步前检查加密签名，以确定该步骤是否可执行。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>可信平台模块 (TPM)</term>
+        <listitem>
+          <para>
+            系统中作为硬件存在或在固件中实施以充当信任根的一个独立安全加密处理器。TPM 提供了 PCR 来存储各个引导层的哈希。典型的 TPM 会提供多项功能，例如随机数字生成器、计数器或本地时钟。此外，它还存储了 24 个 PCR，并按每个支持的加密哈希函数（SHA1、SHA256、SHA384 或 SHA512）的内存库分组。
+          </para>
+          <note>
+            <para>
+              默认情况下，TPM 处于禁用状态。因此不会进行测量引导。要启用远程证明，请在 EFI/BIOS 菜单中启用 TPM。
+            </para>
+          </note>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>安全有效负载</term>
+        <listitem>
+          <para>
+            一种用于向健康状况良好的代理传递加密数据的机制。有效负载用于提供密钥、口令、证书、配置或进而可被代理使用的脚本。
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+  <section xml:id="keylime-what-is">
+    <title>什么是 &keylime;？</title>
+    <para>
+      &keylime; 是一款远程证明解决方案，可用于将 TPM 作为测量的信任根来监视远程节点的健康状况。利用 &keylime;，您可以执行多种任务，例如：
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          验证测量引导期间扩展的 PCR。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          创建分析并建立事件日志的断言。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          建立远程系统中任意 PCR 的值的断言。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          监控打开的文件或所执行文件的有效性。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          通过<emphasis>安全有效负载</emphasis>向经过验证的节点传递加密数据。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          执行在计算机未通过所认证的测量结果时触发的自定义脚本。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="keylime-architecture">
+    <title>体系结构</title>
+    <para>
+      &keylime; 由代理、验证器、注册器和命令行工具（tenant）组成。代理位于需要接受认证的系统上。验证器和注册器位于执行代理注册和认证的远程系统上。请注意，&productnameshort; 上仅可使用代理角色。有关每个组件的详细信息，请参见以下几节。
+    </para>
+    <section xml:id="keylime-agent">
+      <title>&keylime; 代理</title>
+      <para>
+        代理是在需要接受认证的系统上运行的服务。代理会向验证器发送事件日志、IMA 哈希以及关于测量引导的信息，并使用本地 TPM 作为数据有效性的认证者。
+      </para>
+      <para>
+        新代理启动时需要先在注册者中注册自己。为此，代理需要使用 TLS 证书来建立连接。TLS 证书由注册者生成，但用户需要手动将其安装到代理中。注册之后，代理会将其认证密钥和背书密钥的公共部分发送给注册器。注册者会在称为“身份凭证激活”的过程中向代理返回一个质询，该质询会验证代理的 TPM。当代理在注册者中注册后即可登记进行认证。
+      </para>
+    </section>
+    <section xml:id="keylime-registrar">
+      <title>&keylime; 注册器</title>
+      <para>
+        注册者用于注册应接受认证的代理。注册器会收集代理的认证密钥，背书密钥的公共部分以及背书密钥证书，并会验证代理认证密钥是否属于背书密钥。
+      </para>
+    </section>
+    <section xml:id="sec-keylime-verifier">
+      <title>&keylime; 验证器</title>
+      <para>
+        验证器会对代理执行实际的认证，并会持续从代理提取所需认证数据（包括 PCR 值、IMA 日志和 UEFI 事件日志等）。
+      </para>
+    </section>
+  </section>
+</topic>

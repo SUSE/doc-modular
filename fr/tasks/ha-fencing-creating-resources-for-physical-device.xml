@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_fencing.xml -->
+
+<topic xml:id="ha-fencing-creating-resources-for-physical-device"
+ role="task" xml:lang="fr-fr"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Création de ressources d'isolation pour un périphérique physique</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <xi:include href="../snippets/ha-fence-agent.xml"/>
+    </abstract>
+  </info>
+
+  <para>
+    Lorsqu'un nœud doit être isolé, l'action d'isolation est généralement effectuée par un autre nœud du cluster. Par conséquent, dans cette procédure, vous allez créer plusieurs ressources d'isolation, chacune ciblant un nœud spécifique. Chaque ressource d'isolation peut s'exécuter sur n'importe quel nœud du cluster, à l'exception du nœud qu'elle cible.
+  </para>
+  <itemizedlist>
+    <title>Conditions préalables</title>
+    <listitem>
+      <para>
+        Un cluster &ha; existant est déjà en cours d'exécution.
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        Tous les nœuds du cluster peuvent accéder à un périphérique d'isolation physique.
+      </para>
+    </listitem>
+  </itemizedlist>
+  <para>
+    Effectuez cette procédure sur un seul nœud du cluster :
+  </para>
+  <procedure>
+    <step>
+      <para>
+        Connectez-vous soit en tant qu'utilisateur &rootuser;, soit en tant qu'utilisateur disposant de privilèges <command>sudo</command>.
+      </para>
+    </step>
+    <step>
+      <para>
+        Affichez la liste des agents d'isolation disponibles :
+      </para>
+  <screen>&prompt.user;<command>sudo crm ra list stonith</command></screen>
+    </step>
+    <step>
+      <para>
+        Affichez la liste des paramètres requis et facultatifs pour votre périphérique, et notez les paramètres dont vous avez besoin pour votre configuration spécifique :
+      </para>
+<screen>&prompt.user;<command>sudo crm ra info fence_<replaceable>AGENT</replaceable></command></screen>
+    </step>
+    <step>
+      <para>
+        Démarrez le mode interactif de &crmsh; :
+      </para>
+<screen>&prompt.user;<command>sudo crm configure</command></screen>
+      <para>
+        Ce mode vous permet d'effectuer plusieurs modifications de configuration avant de valider toutes les modifications en une seule fois.
+      </para>
+    </step>
+    <step>
+      <para>
+        Créez une ressource d'isolation pour chaque nœud du cluster. Spécifiez votre type de périphérique, les paramètres pour ce type de périphérique et une opération de surveillance :
+      </para>
+<screen>&prompt.crm.conf;<command>primitive <replaceable>RESOURCE-NAME</replaceable> fence_<replaceable>AGENT</replaceable> \
+  params <replaceable>KEY=VALUE</replaceable> <replaceable>KEY=VALUE</replaceable> <replaceable>KEY=VALUE</replaceable> [...] \
+  op monitor interval=<replaceable>INTEGER</replaceable> timeout=<replaceable>INTEGER</replaceable></command></screen>
+      <example xml:id="ha-fencing-creating-resources-for-physical-device-primitives">
+        <title>Ressources d'isolation pour deux nœuds avec un périphérique RSA &ibm;</title>
+        <para>
+          Cet exemple montre une configuration de ressource de base pour un périphérique de gestion de panne de courant RSA &ibm; sur deux nœuds, <systemitem>&node1;</systemitem> et <systemitem>&node2;</systemitem> :
+      </para>
+<screen>&prompt.crm.conf;<command>primitive fence-rsa-&node1; fence_rsa \
+  params pcmk_host_list=&node1; \</command><co xml:id="co-ha-fence-node"/>
+  <command>ip=&subnetI;.101 username=root password=secret \</command><co xml:id="co-ha-fence-login"/>
+  <command>op monitor interval=30m timeout=120s</command><co xml:id="co-ha-fence-monitorr"/>
+&prompt.crm.conf;<command>primitive fence-rsa-&node2; fence_rsa \
+  params pcmk_host_list=&node2; \
+  ip=&subnetI;.102 username=root password=secret \
+  op monitor interval=30m timeout=120s</command></screen>
+        <calloutlist>
+          <callout arearefs="co-ha-fence-node">
+            <para>
+              Utilisez <literal>pcmk_host_list</literal> pour spécifier le nœud que cette ressource doit cibler. Dans cet exemple, la ressource <literal>fence-rsa-&node1;</literal> isole le nœud <systemitem>&node1;</systemitem>.
+            </para>
+         </callout>
+         <callout arearefs="co-ha-fence-login">
+            <para>
+              Fournissez les détails de connexion pour le périphérique d'isolation. Les paramètres requis dépendent du périphérique spécifique.
+            </para>
+            <para>
+              Si vous utilisez le paramètre <literal>password</literal>, le mot de passe est masqué dans la sortie de <command>crm configure show</command>, mais il est stocké en texte clair dans le CIB et dans l'historique des commandes. Sinon, vous pouvez utiliser un paramètre différent, tel que <literal>identity_file</literal>.
+            </para>
+          </callout>
+          <callout arearefs="co-ha-fence-monitorr">
+            <para>
+              Incluez une opération de surveillance pour vérifier l'état du périphérique. Idéalement, les périphériques d'isolation ne sont pas nécessaires très souvent et sont peu susceptibles de tomber en panne pendant une opération d'isolation. Par conséquent, un intervalle de surveillance de 30 minutes ou plus devrait être suffisant pour la plupart des périphériques.
+            </para>
+          </callout>
+        </calloutlist>
+      </example>
+    </step>
+    <step>
+      <para>
+        Ajoutez des contraintes de localisation afin que chaque ressource d'isolation <emphasis>ne puisse pas</emphasis> s'exécuter sur le nœud qu'elle cible :
+      </para>
+<screen>&prompt.crm.conf;<command>location <replaceable>CONSTRAINT-NAME</replaceable> <replaceable>RESOURCE-NAME</replaceable> -inf: <replaceable>NODE-NAME</replaceable></command></screen>
+      <example xml:id="ha-fencing-creating-resources-for-physical-device-constraints">
+        <title>Contraintes de localisation pour les ressources RSA &ibm; sur deux nœuds</title>
+        <para>
+          Cet exemple montre des contraintes de localisation pour deux nœuds, <systemitem>&node1;</systemitem> et <systemitem>&node2;</systemitem> :
+        </para>
+<screen>&prompt.crm.conf;<command>location loc-rsa-&node1; fence-rsa-&node1; -inf: &node1;</command>
+&prompt.crm.conf;<command>location loc-rsa-&node2; fence-rsa-&node2; -inf: &node2;</command></screen>
+        <para>
+          La ressource <literal>fence-rsa-&node1;</literal> ne doit <emphasis>pas</emphasis> s'exécuter sur <systemitem>&node1;</systemitem>, et la ressource <literal>fence-rsa-&node2;</literal> ne doit <emphasis>pas</emphasis> s'exécuter sur <systemitem>&node2;</systemitem>. Dans un cluster à deux nœuds, cela signifie que <literal>fence-rsa-&node1;</literal> s'exécute toujours sur <systemitem>&node2;</systemitem>. Dans un cluster avec plus de nœuds, cela signifie que <literal>fence-rsa-&node1;</literal> peut s'exécuter sur <emphasis>n'importe quel</emphasis> nœud à l'exception de <systemitem>&node1;</systemitem>.
+        </para>
+      </example>
+    </step>
+    <step>
+      <para>
+        Activez l'isolation des nœuds pour l'ensemble du cluster :
+      </para>
+<screen>&prompt.crm.conf;<command>property fencing-enabled=true</command></screen>
+    </step>
+    <step>
+      <para>
+        Ajoutez un délai d'expiration de l'isolation pour définir combien de temps attendre que l'action d'isolation se termine :
+      </para>
+<screen>&prompt.crm.conf;<command>property fencing-timeout=60</command></screen>
+      <para>
+        La valeur par défaut est de <literal>60</literal> secondes, mais vous devrez peut-être la modifier pour votre configuration et votre infrastructure spécifiques.
+      </para>
+    </step>
+    <step>
+      <para>
+        Examinez la configuration mise à jour du cluster :
+      </para>
+<screen>&prompt.crm.conf;<command>show</command></screen>
+    </step>
+    <step>
+      <para>
+        Validez les modifications :
+      </para>
+<screen>&prompt.crm.conf;<command>commit</command></screen>
+    </step>
+    <step>
+      <para>
+        Quittez le mode interactif :
+      </para>
+<screen>&prompt.crm.conf;<command>quit</command></screen>
+    </step>
+    <step>
+      <para>
+        Vérifiez l'état du cluster pour vous assurer que les ressources d'isolation peuvent démarrer :
+      </para>
+<screen>&prompt.user;<command>sudo crm status</command></screen>
+    </step>
+  </procedure>
+  <para>
+    Si les ressources d'isolation ont l'état <literal>Stopped</literal>, les nœuds n'ont peut-être pas réussi à se connecter au périphérique d'isolation. Vous pouvez vérifier la connexion avec l'outil de ligne de commande de votre agent d'isolation spécifique. Pour plus d'informations, exécutez la commande <command>man fence_<replaceable>AGENT</replaceable></command>.
+  </para>
+  <example xml:id="ha-fencing-creating-resources-for-physical-device-troubleshooting">
+    <title>Test de la connexion d'un nœud à un périphérique RSA &ibm;</title>
+    <para>
+      Cette commande utilise les détails de l'exemple de la procédure précédente pour vérifier l'état du nœud <systemitem>&node2;</systemitem>. Adaptez cette commande à votre configuration et à votre périphérique spécifiques.
+    </para>
+<screen><prompt xmlns="http://docbook.org/ns/docbook">&node1;> </prompt><command>sudo fence_rsa -a &subnetI;.102 -l root -p secret -n &node2; -o status</command></screen>
+    <para>
+      Si la connexion réussit, la sortie affiche <literal>Status: ON</literal>. Si la connexion échoue, la sortie affiche un message d'erreur expliquant le problème.
+    </para>
+  </example>
+</topic>

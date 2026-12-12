@@ -1,0 +1,292 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-unversioned/blob/main/openscap/xml/article_openscap.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<topic xml:id="openscap-system-remediating"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>脆弱性の修復</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        <command>oscap</command>、&ssg;シェルスクリプト、またはAnsible playbookを使用して、&suselinux;システムをセキュリティプロファイルに準拠させるための修正を適用します。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="openscap-system-remediating-intro">
+    <title>概要</title>
+    <para>
+      システムをスキャンした後、特定されたポリシー違反を自動または手動で修復できます。&ssg;は、<command>oscap</command>が直接適用できる、またはユーザーが確認して個別に実行できる、シェルスクリプトとAnsible playbookという2つの形式の修正スクリプトを提供します。
+    </para>
+    <important>
+      <title>自動修復が常に利用可能とは限りません</title>
+      <para>
+        実行中のシステムに安全に適用するには影響が大きすぎる修正については、自動修復は提供されません。そのようなルールへの違反は、手動で修復する必要があります。
+      </para>
+    </important>
+    <para>
+      全体的な修復プロセスは次のとおりです。
+    </para>
+    <procedure>
+      <step>
+        <para>
+          <command>oscap</command>はシステムをスキャンし、不合格となった各ルールを修復候補としてマークします。
+        </para>
+      </step>
+      <step>
+        <para>
+          不合格となった各ルールについて、<command>oscap</command>はXCCDFファイル内の対応する<tag class="element">xccdf:fix</tag>要素を特定し、環境を準備して、修正スクリプトを実行します。
+        </para>
+      </step>
+      <step>
+        <para>
+          修正の実行後、<command>oscap</command>はルールを再評価し、修正が成功したかどうかを確認します。
+        </para>
+      </step>
+      <step>
+        <para>
+          すべての修復結果は、出力XCCDFファイルに保存されます。
+        </para>
+      </step>
+    </procedure>
+    <note>
+      <para>
+        修復は複数回実行する必要があります。ルールはアルファベット順に適用されます。一部のルールは他のルールに依存しており、変更を有効にするために、修復処理の合間にシステムを再起動する必要がある場合があります。
+      </para>
+    </note>
+  </section>
+  <section xml:id="openscap-system-remediating-fly">
+    <title>オンザフライでの修復</title>
+    <para>
+      最も単純なアプローチは、<option>--remediate</option>オプションを使用して、スキャンと修復を単一のコマンドで実行することです。システムが最初にスキャンされ、その後<command>oscap</command>が不合格となった各ルールを直ちに修正しようとします。
+    </para>
+    <warning>
+      <title><option>--skip-rule</option>オプションの使用方法</title>
+      <para>
+        変数<literal>var_accounts_authorized_local_users_regex</literal>を明示的に設定していない限り、常に<option>--skip-rule</option>を使用してルール<literal>xccdf_org.ssgproject.content_rule_accounts_authorized_local_users</literal>をスキップしてください。そうしないと、再起動後に<command>sudo</command>が正常に動作しなくなる可能性があります。
+      </para>
+    </warning>
+<screen>&prompt.sudo;<command>oscap xccdf eval --remediate \
+  --profile xccdf_org.ssgproject.content_profile_hipaa \
+  --results /tmp/results.xml \
+  --report /tmp/report.html \
+  --skip-rule xccdf_org.ssgproject.content_rule_accounts_authorized_local_users \
+  /usr/share/xml/scap/ssg/content/ssg-sle16-ds.xml</command></screen>
+    <para>
+      実行した変更を有効にするため、システムを再起動します。
+    </para>
+<screen>&prompt.sudo;<command>reboot</command></screen>
+    <para>
+      生成された<filename>/tmp/results.xml</filename>ファイルでは、最初の<tag class="element">TestResult</tag>要素に修復前のスキャン結果が含まれています。2番目の<tag class="element">TestResult</tag>要素には修復後の結果が含まれており、ルール結果が<literal>fixed</literal>の場合は修正が成功したことを示し、<literal>error</literal>の場合は修正が成功しなかったことを示します。
+    </para>
+  </section>
+  <section xml:id="openscap-system-remediating-post-scan">
+    <title>スキャン後の修復</title>
+    <para>
+      あるいは、スキャンと修復を2つのステップに分けることもできます。これにより、修正を適用する前にスキャン結果を確認できます。
+    </para>
+    <procedure>
+      <step>
+        <para>
+          システムをスキャンして結果を保存します：
+        </para>
+<screen>&prompt.sudo;<command>oscap xccdf eval \
+  --profile xccdf_org.ssgproject.content_profile_hipaa \
+  --results /tmp/results.xml \
+  /usr/share/xml/scap/ssg/content/ssg-sle16-ds.xml</command></screen>
+        <para>
+          結果は<filename>/tmp/results.xml</filename>内の<tag class="element">TestResult</tag>要素に保存されます。この段階ではシステムの評価のみを行い、変更は加えません。
+        </para>
+      </step>
+      <step>
+        <para>
+          前のステップの結果ファイルを入力として使用し、修復を実行します：
+        </para>
+<screen>&prompt.sudo;<command>oscap xccdf remediate \
+  --results /tmp/results.xml \
+  /tmp/results.xml</command></screen>
+        <para>
+          <command>oscap</command>は同じファイル内に新しい<tag class="element">xccdf:TestResult</tag>要素を作成し、最初の結果からデータを継承して、最初のスキャンで不合格となったルールに対してのみ修正を適用します。
+        </para>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="openscap-system-remediating-review">
+    <title>確認用の修復スクリプトの生成</title>
+    <para>
+      修復手順を適用する前に内容を確認するには、<command>oscap xccdf
+      generate fix</command>を使用して、修正内容を実行せずにファイルに保存します。
+    </para>
+    <para>
+      シェルスクリプトを生成するには：
+    </para>
+<screen>&prompt.user;<command>oscap xccdf generate fix \
+  --template urn:xccdf:fix:script:sh \
+  --profile xccdf_org.ssgproject.content_profile_hipaa \
+  --output my-remediation-script.sh \
+  /usr/share/xml/scap/ssg/content/ssg-sle16-ds.xml</command></screen>
+    <para>
+      Ansible playbookを生成するには：
+    </para>
+<screen>&prompt.user;<command>oscap xccdf generate fix \
+  --template urn:xccdf:fix:script:ansible \
+  --profile xccdf_org.ssgproject.content_profile_hipaa \
+  --output my-remediation-playbook.yml \
+  /usr/share/xml/scap/ssg/content/ssg-sle16-ds.xml</command></screen>
+  </section>
+  <section xml:id="openscap-system-remediating-shell-scripts">
+    <title>SSGシェルスクリプトによる修復</title>
+    <para>
+      &ssg;には、サポートされている各プロファイル用のビルド済みシェルスクリプトが同梱されています。これらは、条件設定やカスタマイズを行わずに修復する場合に使用できます。
+    </para>
+    <procedure>
+      <step>
+        <para>
+          利用可能なシェルスクリプトを一覧表示します：
+        </para>
+<screen>&prompt.user;<command>ls -l /usr/share/scap-security-guide/bash/</command></screen>
+        <para>
+          スクリプト名は<filename>sle16-script-<replaceable>PROFILE-NAME</replaceable>.sh</filename>の形式に従います。サポートされているプロファイル名は、<literal>anssi_bp28_minimal</literal>、<literal>anssi_bp28_intermediary</literal>、<literal>anssi_bp28_enhanced</literal>、<literal>anssi_bp28_high</literal>、<literal>hipaa</literal>、および<literal>pci-dss-4</literal>です。
+        </para>
+      </step>
+      <step>
+        <para>
+          スクリプトを実行可能にします。
+        </para>
+<screen>&prompt.sudo;<command>chmod +x sle16-script-<replaceable>PROFILE-NAME</replaceable>.sh</command></screen>
+      </step>
+      <step>
+        <para>
+          スクリプトを実行します。
+        </para>
+<screen>&prompt.sudo;<command>./sle16-script-<replaceable>PROFILE-NAME</replaceable>.sh</command></screen>
+      </step>
+    </procedure>
+    <note>
+      <para>
+        各スクリプト内のルールは、<literal># BEGIN fix
+        (<replaceable>N</replaceable>/<replaceable>TOTAL</replaceable>) for
+        <replaceable>RULE-ID</replaceable></literal>から<literal># END fix for
+        <replaceable>RULE-ID</replaceable></literal>までの形式に従います。<literal>IS MISSING!</literal>で終わる行を含むルールには自動修復機能がないため、手動で適用する必要があります。
+      </para>
+    </note>
+  </section>
+  <section xml:id="openscap-system-remediating-ansible">
+    <title>Ansible playbookによる修復</title>
+    <para>
+      サポートされている各プロファイルについて、&ssg;には修復に使用できるAnsible playbookも同梱されています。
+    </para>
+    <procedure>
+      <step>
+        <para>
+          <package>ansible</package>パッケージをインストールします。
+        </para>
+<screen>&prompt.sudo;<command>zypper install ansible</command></screen>
+      </step>
+      <step>
+        <para>
+          利用可能なAnsible playbookを一覧表示します：
+        </para>
+<screen>&prompt.user;<command>ls -l /usr/share/scap-security-guide/ansible/</command></screen>
+        <para>
+          playbook名は<filename>sle16-playbook-<replaceable>PROFILE-NAME</replaceable>.yml</filename>の形式に従います。
+        </para>
+      </step>
+      <step>
+        <para>
+          次の内容が含まれるインベントリファイル<filename>ansible_inventory.yml</filename>を作成します：
+        </para>
+<screen>all:
+  hosts:
+    localhost
+  vars:
+    ansible_connection: local</screen>
+      </step>
+      <step>
+        <para>
+          playbookを実行します：
+        </para>
+<screen>&prompt.sudo;<command>ansible-playbook -i ansible_inventory.yml \
+  sle16-playbook-<replaceable>PROFILE-NAME</replaceable>.yml</command></screen>
+      </step>
+      <step>
+        <para>
+          実行中に特定のルールをスキップするには、<option>--tags</option>オプションを使用します。playbookファイル内を検索して、ルールのタグを見つけます。例:
+        </para>
+<screen>&prompt.sudo;<command>ansible-playbook -i ansible_inventory.yml \
+  sle16-playbook-<replaceable>PROFILE-NAME</replaceable>.yml \
+  --tags "package_aide_installed,aide_build_database"</command></screen>
+      </step>
+    </procedure>
+    <note>
+      <para>
+        修復手順を複数回繰り返す必要がある場合があります。一部のルールは、有効にするためにシステムを再起動する必要があり、ルールはアルファベット順に実行されるため、ルール間の依存関係が1回のパスで解決されない可能性があります。
+      </para>
+    </note>
+  </section>
+  <section xml:id="openscap-system-remediating-customizing">
+    <title>SCAP Workbenchを使用した&ssg;のカスタマイズ</title>
+    <para>
+      利用可能なプロファイルが要件と完全に一致しない場合は、SCAP Workbenchを使用してカスタマイズされたプロファイルを作成し、テーラリングファイルとして保存できます。その後、<option>--tailoring-file</option>オプションを使用して<command>oscap</command>でテーラリングファイルを適用できます。
+    </para>
+    <procedure>
+      <step>
+        <para>
+          SCAP Workbenchを起動します：
+        </para>
+<screen>&prompt.sudo;<command>scap-workbench</command></screen>
+      </step>
+      <step>
+        <para>
+          ターゲットシステムバリアントとして<literal>SLE16</literal>を選択し、<guilabel>Load Content</guilabel>を選択します。
+        </para>
+      </step>
+      <step>
+        <para>
+          <guilabel>Profile</guilabel>ドロップダウンリストからベースプロファイルを選択し、<guilabel>Customize</guilabel>を選択します。
+        </para>
+      </step>
+      <step>
+        <para>
+          以下の形式でカスタムプロファイルの一意のIDを設定してください：<literal>xccdf_<replaceable>REVERSE-DNS</replaceable>_profile_<replaceable>PROFILE-NAME</replaceable></literal>。例: <literal>xccdf_org.<replaceable>mycompany</replaceable>_profile_<replaceable>server</replaceable></literal>。
+        </para>
+        <warning>
+          <para>
+            SCAP Workbenchで設定したプロファイルIDは変更できません。
+          </para>
+        </warning>
+      </step>
+      <step>
+        <para>
+          含めないルールを選択解除してから、<guilabel>OK</guilabel>を選択してください。
+        </para>
+      </step>
+      <step>
+        <para>
+          カスタマイズをテーラリングファイルとして保存します：<guilabel>Select customization file</guilabel> > <guilabel>Open</guilabel> > <guilabel>Save customization only</guilabel>を選択してください。
+        </para>
+      </step>
+      <step>
+        <para>
+          <command>oscap</command>を使用してテーラリングファイルを適用します：
+        </para>
+<screen>&prompt.sudo;<command>oscap xccdf eval \
+  --profile xccdf_org.<replaceable>mycompany</replaceable>_profile_<replaceable>server</replaceable> \
+  --tailoring-file <replaceable>ssg-sle16-ds-tailoring.xml</replaceable> \
+  --report /tmp/report.html \
+  /usr/share/xml/scap/ssg/content/ssg-sle16-ds.xml</command></screen>
+      </step>
+    </procedure>
+  </section>
+</topic>

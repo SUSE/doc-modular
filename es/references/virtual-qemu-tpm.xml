@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+<!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to https://github.com/SUSE/doc-sle/blob/main/xml/vt_qemu_tpm.xml -->
+<topic xml:id="virtual-qemu-tpm"
+ role="reference" xml:lang="es-es"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+ <info>
+  <title>Emulador de TPM de software</title>
+  <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+  <abstract>
+   <para>
+    El Módulo de plataforma segura (TPM) es un criptoprocesador que protege el hardware mediante claves criptográficas. Para los desarrolladores que utilizan el TPM para desarrollar funciones de seguridad, un emulador de TPM de software es una solución conveniente. En comparación con un dispositivo TPM de hardware, el emulador no tiene límite en el número de invitados que pueden acceder a él. Además, es sencillo cambiar entre las versiones 1.2 y 2.0 de TPM. &qemu; admite el emulador de TPM de software que se incluye en el paquete <package>swtpm</package>.
+   </para>
+   <para><emphasis>Requisitos previos:</emphasis></para>
+   <itemizedlist>
+    <listitem>
+     <para>
+      Un entorno de virtualización &libvirt; funcional. Consulte la guía de instalación e instale una de las soluciones de virtualización proporcionadas.
+     </para>
+    </listitem>
+   </itemizedlist>
+  </abstract>
+ </info>
+ <section xml:id="tpm-installation">
+  <title>Instalación</title>
+
+  <para>
+   Para utilizar el emulador de TPM de software, instale el paquete <package>swtpm</package>:
+  </para>
+
+  <screen>&prompt.sudo;<command>zypper install swtpm</command></screen>
+ </section>
+ <section xml:id="tpm-qemu">
+  <title>Uso de <command>swtpm</command> con &qemu;</title>
+
+  <para>
+   <command>swtpm</command> proporciona tres tipos de interfaz: <literal>socket</literal>, <literal>chardev</literal> y <literal>cuse</literal>. Este procedimiento se centra en la interfaz <emphasis>socket</emphasis>.
+  </para>
+
+  <procedure>
+   <step>
+    <para>
+     Cree un directorio <filename>mytpm0</filename> dentro del directorio de la MV para almacenar los estados del TPM&mdash;por ejemplo, <filename>/var/lib/libvirt/qemu/mars</filename>:
+    </para>
+    <screen>&prompt.sudo;<command>mkdir /var/lib/libvirt/qemu/mars/mytpm0</command></screen>
+   </step>
+   <step>
+    <para>
+     Inicie <command>swtpm</command>. Crea un archivo de socket que &qemu; puede utilizar&mdash;por ejemplo, <filename>/var/lib/libvirt/qemu/mars</filename>:
+    </para>
+    <screen>&prompt.sudo;<command>swtpm socket
+   --tpmstate dir=/var/lib/libvirt/qemu/mars/mytpm0 \
+   --ctrl type=unixio,path=/var/lib/libvirt/qemu/mars/mytpm0/swtpm-sock \
+   --log level=20</command></screen>
+    <tip>
+     <title>TPM versión 2.0</title>
+     <para>
+      De forma predeterminada, <command>swtpm</command> inicia un emulador de TPM versión 1.2 y almacena sus estados en el directorio <filename>tpm-00.permall</filename>. Para crear una instancia de TPM 2.0, ejecute:
+     </para>
+     <screen>&prompt.sudo;<command>swtpm socket
+   --tpm2
+   --tpmstate dir=/var/lib/libvirt/qemu/mars/mytpm0 \
+   --ctrl type=unixio,path=/var/lib/libvirt/qemu/mars/mytpm0/swtpm-sock \
+   --log level=20</command></screen>
+      <para>
+       Los estados de TPM 2.0 se almacenan en el directorio <filename>tpm2-00.permall</filename>.
+      </para>
+     </tip>
+   </step>
+   <step>
+    <para>
+     Añada los siguientes parámetros de línea de comandos al comando &qemusystemarch;:
+    </para>
+    <screen>&prompt.user;<command>qemu-system-x86_64 \
+ [...]
+ -chardev socket,id=chrtpm,path=/var/lib/libvirt/qemu/mars/mytpm0/swtpm-sock \
+ -tpmdev emulator,id=tpm0,chardev=chrtpm \
+ -device tpm-tis,tpmdev=tpm0</command></screen>
+   </step>
+   <step>
+    <para>
+     Verifique que el dispositivo TPM esté disponible en el invitado ejecutando el siguiente comando:
+    </para>
+    <screen>&prompt.user;<command>tpm_version</command>
+
+TPM 1.2 Version Info:
+Chip Version:        1.2.18.158
+Spec Level:          2
+Errata Revision:     3
+TPM Vendor ID:       IBM
+TPM Version:         01010000
+Manufacturer Info:   49424d00</screen>
+   </step>
+   </procedure>
+  </section>
+  <section  os="sles;sles4sap" xml:id="tpm-libvirt">
+   <title>Uso de <command>swtpm</command> con &libvirt;</title>
+
+   <para>
+    Para utilizar swtpm con &libvirt;, añada el siguiente dispositivo TPM a la especificación XML del invitado:
+   </para>
+
+   <screen>
+ &lt;devices&gt;
+  &lt;tpm model='tpm-tis'&gt;
+   &lt;backend type='emulator' version='2.0'/&gt;
+  &lt;/tpm&gt;
+ &lt;/devices&gt;
+  </screen>
+
+   <para>
+    &libvirt; inicia swtpm para el invitado automáticamente. No necesita iniciarlo manualmente de antemano. El archivo <filename>permall</filename> correspondiente se crea en <filename>/var/lib/libvirt/swtpm/<replaceable>VM_UUID</replaceable></filename>.
+   </para>
+  </section>
+  <section xml:id="tpm-ovmf">
+   <title>Medición mediante TPM con el firmware OVMF</title>
+
+   <para>
+    Si el invitado utiliza el firmware de máquina virtual abierta (OVMF), mide los componentes mediante el TPM. Puede encontrar el registro de eventos en <filename>/sys/kernel/security/tpm0/binary_bios_measurements</filename>.
+   </para>
+  </section>
+  <section xml:id="qemu-tpm-more-info">
+   <title>Más información</title>
+
+   <itemizedlist>
+    <listitem>
+     <para>
+      Wikipedia ofrece una descripción exhaustiva del TPM en la página <link xlink:href="https://en.wikipedia.org/wiki/Trusted_Platform_Module"></link>.
+     </para>
+    </listitem>
+    <listitem>
+     <para>
+      La configuración de un entorno de virtualización específico en &productname; se describe en <link os="sles" xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SLES-virtualization/index.html#virt-components-installation-patterns">Instalación de componentes de virtualización</link><link os="sles4ap" xlink:href="https://documentation.suse.com/sles-sap/&productnumber;/html/SAP-virtualization/index.html#virt-components-installation-patterns">Instalación de componentes de virtualización</link><link os="sles4nvidia" xlink:href="https://documentation.suse.com/sles-nvidia/&productnumber;/html/NVIDIA-virtualization/index.html#virt-components-installation-patterns">Instalación de componentes de virtualización</link>.
+     </para>
+    </listitem>
+    <listitem>
+     <para>
+      Los detalles sobre el uso de <package>swtpm</package> se encuentran en su página de manual (<command>man 8 swtpm</command>).
+     </para>
+    </listitem>
+    <listitem>
+     <para>
+      Una especificación &libvirt; detallada del TPM se encuentra en <link xlink:href="https://libvirt.org/formatdomain.html#elementsTpm"></link>.
+     </para>
+    </listitem>
+    <listitem os="sles;sles4sap">
+     <para>
+      Una descripción de cómo habilitar el firmware UEFI mediante OVMF está disponible en <link os="sles" xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SLES-virtualization-libvirt/index.html#cha-kvm-inst-virtman-advanced-uefi">Configuración avanzada de UEFI</link><link os="sles4sap" xlink:href="https://documentation.suse.com/sles-sap/&productnumber;/html/SAP-virtualization-libvirt/index.html#cha-kvm-inst-virtman-advanced-uefi">Configuración avanzada de UEFI</link>.
+     </para>
+    </listitem>
+   </itemizedlist>
+  </section>
+ </topic>

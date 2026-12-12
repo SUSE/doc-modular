@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="pcp-recording-metrics"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>リモートシステムからのメトリックの記録</title>
+    <meta name="maintainer" content="jsindelarova@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        このトピックでは、他のシステムから中央監視ホストにPCPメトリックを収集する方法について説明します。
+      </para>
+    </abstract>
+  </info>
+  <para>
+    中央監視システム上で、複数のリモートシステム（クライアント）からメトリックを収集できます。各クライアントでは、<command>pmcd</command>が実行され、アクセス可能であれば十分です。その後、監視システム上の<command>pmlogger</command>が各クライアントからメトリックを取得し、ローカルに記録します。
+  </para>
+  <procedure xml:id="pcp-recording-metrics-procedure">
+    <title>リモートクライアントからのメトリックの記録</title>
+    <step>
+      <para>
+        各クライアントで、<xref linkend="pcp-installing"/>の説明に従ってPCPをインストールし、リモート接続を許可して<command>pmcd</command>を有効にします。
+      </para>
+<screen>&prompt.sudo;<command>sed -i 's/^PMCD_LOCAL=1/PMCD_LOCAL=0/' /etc/sysconfig/pmcd</command>
+&prompt.sudo;<command>systemctl enable --now pmcd</command></screen>
+    </step>
+    <step>
+      <para>
+        各クライアントで、&firewalld;の<command>pmcd</command>ポートを開きます。
+      </para>
+<screen>&prompt.sudo;<command>firewall-cmd --add-port=44321/tcp --permanent</command>
+&prompt.sudo;<command>firewall-cmd --reload</command></screen>
+    </step>
+    <step xml:id="pmlogger-config">
+      <para>
+        監視システム上で、<filename>/etc/pcp/pmlogger/control.d/</filename>配下にクライアントごとに<command>pmlogger</command>制御ファイル（例：<filename>/etc/pcp/pmlogger/control.d/<replaceable>CLIENT</replaceable></filename>）を次の内容で作成します。
+      </para>
+<screen>$version=1.1
+
+<replaceable>CLIENT_HOSTNAME</replaceable> n n PCP_ARCHIVE_DIR/<replaceable>CLIENT</replaceable> -N -r -T24h10m -c config.default -v 100Mb</screen>
+      <para>
+        <replaceable>CLIENT_HOSTNAME</replaceable>はDNSで解決可能である必要があります。代わりにIPアドレスまたは完全修飾ドメイン名（FQDN）を使用することもできます。制御ファイルの形式の詳細については、<xref linkend="sec-control-local"/>を参照してください。
+      </para>
+      <warning>
+        <title>事前作成されたアーカイブディレクトリによる、エラー表示のないログ記録の失敗</title>
+        <para>
+          <filename>PCP_ARCHIVE_DIR/<replaceable>CLIENT</replaceable></filename>（デフォルトは<filename>/var/log/pcp/pmlogger/<replaceable>CLIENT</replaceable></filename>）は事前に作成せず、<command>pmlogger</command>が適切な所有者で作成できるようにします。ディレクトリが既に存在し、<systemitem class="username">root</systemitem>によって所有されている場合、<command>pmlogger</command>&mdash;<systemitem class="username">pcp</systemitem>ユーザーとして実行される&mdash;は、そこにロックファイルを書き込めず、明らかなエラーを出さずにログ記録に失敗します。
+        </para>
+      </warning>
+    </step>
+    <step>
+      <para>
+        <systemitem>pmlogger_check.timer</systemitem>の次回のスケジュール実行を待たずに、<command>pmlogger</command>が新しい制御ファイルを即座に適用するようにチェックをトリガーします。
+      </para>
+<screen>&prompt.sudo;<command>systemctl start pmlogger_check.service</command></screen>
+    </step>
+    <step>
+      <para>
+        クライアントからメトリックが収集されていることを確認します。
+      </para>
+<screen>&prompt.user;<command>ls</command> -l /var/log/pcp/pmlogger/<replaceable>CLIENT</replaceable>/
+
+total 288
+-rw-r--r--. 1 pcp pcp  35032 Sep  3 16:07 20260903.16.07.0
+-rw-r--r--. 1 pcp pcp    904 Sep  3 16:07 20260903.16.07.index
+-rw-r--r--. 1 pcp pcp 219161 Sep  3 16:07 20260903.16.07.meta
+-rw-r--r--. 1 pcp pcp    276 Sep  3 16:07 Latest
+-rw-r--r--. 1 pcp pcp  27174 Sep  3 16:07 pmlogger.log</screen>
+    </step>
+  </procedure>
+</topic>

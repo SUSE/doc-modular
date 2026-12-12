@@ -1,0 +1,716 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-prepare-installer"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>准备安装程序映像内容</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        本节介绍如何从 &productname; &productnumber; 安装媒体中提取并整理 PXE 引导环境所需的安装程序文件。内容涵盖 <literal>.install.iso</literal> 映像和 RPM 软件包两种提取方式，并提供针对不同体系结构和安装类型的具体说明。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-prepare-installer-intro">
+    <title>&agama; 的安装程序文件要求</title>
+    <para>
+      &productname; &productnumber; 提供多种格式的安装程序文件，以支持不同的 PXE 引导场景。&agama; 安装程序需要三个文件：内核映像（<filename>linux</filename>）、初始 RAM 磁盘（<filename>initrd</filename>）和压缩根文件系统（<filename>squashfs.img</filename>）。这些文件必须从安装媒体中提取，并整理到可通过 TFTP 和 HTTP 访问的目录结构中。
+    </para>
+    <para>
+      本节将介绍 <literal>.install.iso</literal> 映像和 RPM 软件包的准备方法，确保与 &productname; &productnumber; 支持的各种体系结构和安装类型兼容。
+    </para>
+  </section>
+  <section xml:id="sles-pxe-server-prepare-installer-reqs">
+    <title>准备安装程序文件提取所需的源和环境</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          &productname; &productnumber; 安装媒体（可在 &scc; 中获取）。可选类型如下：
+        </para>
+        <itemizedlist>
+         <listitem>
+          <para>
+           在线 ISO：仅包含安装程序，用于网络安装
+          </para>
+          <itemizedlist>
+           <listitem>
+            <para>
+             对于 &x86-64;：<filename>SLES-16.0-Online-x86_64-<replaceable>BUILD</replaceable>.install.iso</filename>
+            </para>
+           </listitem>
+           <listitem os="sles">
+            <para>
+             对于 &aarch64;：<filename>SLES-16.0-Online-aarch64-<replaceable>BUILD</replaceable>.install.iso</filename>
+            </para>
+           </listitem>
+           <listitem>
+            <para>
+             对于 &ppc64le;：<filename>SLES-16.0-Online-ppc64le-<replaceable>BUILD</replaceable>.install.iso</filename>
+            </para>
+           </listitem>
+          </itemizedlist>
+         </listitem>
+          <listitem>
+           <para>
+            完整 ISO：包含安装程序和安装储存库
+           </para>
+          <itemizedlist>
+           <listitem>
+            <para>
+             对于 &x86-64;：<filename>SLES-16.0-Full-x86_64-<replaceable>BUILD</replaceable>.install.iso</filename>
+            </para>
+           </listitem>
+           <listitem os="sles">
+            <para>
+             对于 &aarch64;：<filename>SLES-16.0-Full-aarch64-<replaceable>BUILD</replaceable>.install.iso</filename>
+            </para>
+           </listitem>
+           <listitem>
+            <para>
+             对于 &ppc64le;：<filename>SLES-16.0-Full-ppc64le-<replaceable>BUILD</replaceable>.install.iso</filename>
+            </para>
+           </listitem>
+          </itemizedlist>
+         </listitem>
+          <listitem>
+            <para>
+              RPM 软件包：
+            </para>
+            <itemizedlist>
+             <listitem>
+              <para>
+               对于 &x86-64;：<package>tftpboot-agama-installer-SUSE_SLE_16_PXE-x86_64</package>
+              </para>
+             </listitem>
+             <listitem os="sles">
+              <para>
+               对于 &aarch64;：<package>tftpboot-agama-installer-SUSE_SLE_16_PXE-aarch64</package>
+              </para>
+             </listitem>
+             <listitem>
+              <para>
+               对于 &ppc64le;：<package>tftpboot-agama-installer-SUSE_SLE_16_PXE-ppc64le</package>
+              </para>
+             </listitem>
+            </itemizedlist>
+          </listitem>
+        </itemizedlist>
+      </listitem>
+      <listitem>
+        <para>
+          临时挂载点（如 <filename>/mnt</filename>）。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <filename>/srv/tftpboot</filename> 和 <filename>/srv/www/htdocs/install</filename> 目录下有充足的磁盘空间（根据所选安装方式而定）。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          具备创建目录和复制文件的管理员权限。
+        </para>
+      </listitem>
+    </itemizedlist>
+    <note>
+     <title><literal>${BUILD}</literal> 占位符</title>
+     <para>
+      上述文件名和下方的命令均通过 <literal>${BUILD}</literal> 外壳变量引用下载的 ISO 映像。只需使用您下载文件的构建标识符将其导出一次，之后的所有文件名和命令便可按所示原样复制粘贴：
+     </para>
+<screen>&prompt.user;<command>export BUILD=Build135.5</command>
+&prompt.user;<command>wget https://.../SLES-16.0-Online-x86_64-${BUILD}.install.iso</command></screen>
+     <para>
+      构建标识符即下载源为您所用版本提供的标识。在 <link xlink:href="https://www.suse.com/download/sles/"></link> 上，它是诸如 <literal>GM</literal>（以及后续的维护更新，如 <literal>QU2</literal> 或 <literal>QU3</literal>）之类的发布标签；在内部构建服务上，它是诸如 <literal>Build135.5</literal> 之类的构建编号。它会随每次新构建而更改，因此请将其设置为与您实际下载的文件相匹配。
+     </para>
+    </note>
+  </section>
+  <section xml:id="sles-pxe-server-prepare-installer-iso">
+    <title>使用 ISO 映像准备安装程序文件</title>
+    <para>
+      ISO 映像提供了提取安装程序文件的简便方式。以下过程涵盖在线 ISO 和完整 ISO 两种类型，适合不同体系结构。
+    </para>
+    <section xml:id="sles-pxe-server-prepare-installer-iso-online">
+      <title>使用在线 ISO 映像</title>
+      <para>
+        在线 ISO 映像仅包含安装程序组件，系统安装过程中需要通过网络访问安装储存库。这与 &grub; 中的 <literal>SLES-16.0 Online Installation</literal> 引导菜单项对应。
+       </para>
+      <procedure xml:id="proc-prepare-online-iso">
+        <title>从在线 ISO 中提取文件</title>
+        <step>
+          <para>
+            创建安装程序文件的目录结构。
+          </para>
+          <stepalternatives>
+           <step>
+            <para>
+             对于&x86-64;：
+            </para>
+<screen>&prompt.sudo;<command>mkdir -p /srv/tftpboot/boot/images/SLES-16.0/x86_64/</command></screen>
+           </step>
+           <step os="sles">
+            <para>
+             对于&aarch64;：
+            </para>
+<screen>&prompt.sudo;<command>mkdir -p /srv/tftpboot/boot/images/SLES-16.0/aarch64/</command></screen>
+           </step>
+           <step>
+            <para>
+             对于&ppc64le;：
+            </para>
+ <screen>&prompt.sudo;<command>mkdir -p /srv/tftpboot/boot/images/SLES-16.0/ppc64le/</command></screen>
+           </step>
+          </stepalternatives>
+        </step>
+        <step>
+          <para>
+            挂载在线 ISO 映像。
+          </para>
+         <stepalternatives>
+           <step>
+            <para>
+             对于&x86-64;：
+            </para>
+<screen>&prompt.sudo;<command>mount -oro,loop
+/srv/www/htdocs/install/iso/SLES-16.0-Online-x86_64-${<replaceable>BUILD</replaceable>}.install.iso
+/mnt</command></screen>
+           </step>
+           <step os="sles">
+            <para>
+             对于&aarch64;：
+            </para>
+<screen>&prompt.sudo;<command>mount -oro,loop
+/srv/www/htdocs/install/iso/SLES-16.0-Online-aarch64-${<replaceable>BUILD</replaceable>}.install.iso
+/mnt</command></screen>
+           </step>
+           <step>
+            <para>
+             对于&ppc64le;：
+            </para>
+<screen>&prompt.sudo;<command>mount -oro,loop
+/srv/www/htdocs/install/iso/SLES-16.0-Online-ppc64le-${<replaceable>BUILD</replaceable>}.install.iso
+/mnt</command></screen>
+           </step>
+          </stepalternatives>
+        </step>
+        <step>
+          <para>
+            复制内核和 initrd 文件以及压缩的根文件系统。
+          </para>
+          <stepalternatives>
+           <step>
+            <para>
+             对于&x86-64;：
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/boot/x86_64/loader/linux
+/srv/tftpboot/boot/images/SLES-16.0/x86_64/</command></screen>
+<screen>&prompt.sudo;<command>cp /mnt/boot/x86_64/loader/initrd
+/srv/tftpboot/boot/images/SLES-16.0/x86_64/</command></screen>
+<screen>&prompt.sudo;<command>cp /mnt/LiveOS/squashfs.img
+/srv/tftpboot/boot/images/SLES-16.0/x86_64/</command></screen>
+           </step>
+           <step os="sles">
+            <para>
+             对于&aarch64;：
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/boot/aarch64/loader/linux
+/srv/tftpboot/boot/images/SLES-16.0/aarch64/</command></screen>
+<screen>&prompt.sudo;<command>cp /mnt/boot/aarch64/loader/initrd
+/srv/tftpboot/boot/images/SLES-16.0/aarch64/</command></screen>
+<screen>&prompt.sudo;<command>cp /mnt/LiveOS/squashfs.img
+/srv/tftpboot/boot/images/SLES-16.0/aarch64/</command></screen>
+           </step>
+           <step>
+            <para>
+             对于&ppc64le;：
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/boot/ppc64le/linux
+/srv/tftpboot/boot/images/SLES-16.0/ppc64le/</command></screen>
+<screen>&prompt.sudo;<command>cp /mnt/boot/ppc64le/initrd
+/srv/tftpboot/boot/images/SLES-16.0/ppc64le/</command></screen>
+<screen>&prompt.sudo;<command>cp /mnt/LiveOS/squashfs.img
+/srv/tftpboot/boot/images/SLES-16.0/ppc64le/</command></screen>
+           </step>
+          </stepalternatives>
+          <note>
+           <title>&ppc64le; 安装介质的路径变体</title>
+           <para>
+            根据版本的不同，<filename>loader</filename> 子目录可能存在于 &ppc64le; 安装介质上，也可能不存在。如果未在 <filename>/mnt/boot/ppc64le/linux</filename> 和 <filename>/mnt/boot/ppc64le/initrd</filename> 处找到 <filename>linux</filename> 和 <filename>initrd</filename>，请尝试 <filename>/mnt/boot/ppc64le/loader/linux</filename> 和 <filename>/mnt/boot/ppc64le/loader/initrd</filename>。
+           </para>
+          </note>
+        </step>
+        <step>
+          <para>
+            卸载 ISO 映像：
+          </para>
+<screen>&prompt.sudo;<command>umount /mnt</command></screen>
+        </step>
+      </procedure>
+     </section>
+    <section xml:id="sles-pxe-server-prepare-installer-iso-full">
+      <title>使用完整 ISO 映像</title>
+      <para>
+        完整 ISO 映像包含安装程序和安装储存库，无需依赖外部网络即可完成本地安装。与 &grub; 中的 <literal>SLES-16.0 Local Installation</literal> 引导菜单项对应，需要额外添加参数 <literal>inst.install_url=http://pxe.example.net/install/SLES-16.0/${arch}</literal>。
+      </para>
+      <procedure xml:id="proc-prepare-full-iso">
+        <title>从完整 ISO 中提取文件</title>
+        <step>
+          <para>
+            创建安装程序文件的目录。
+          </para>
+          <stepalternatives>
+           <step>
+            <para>
+             对于&x86-64;：
+            </para>
+<screen>&prompt.sudo;<command>mkdir -p /srv/tftpboot/boot/images/SLES-16.0/x86_64/</command></screen>
+           </step>
+           <step os="sles">
+            <para>
+             对于&aarch64;：
+            </para>
+<screen>&prompt.sudo;<command>mkdir -p /srv/tftpboot/boot/images/SLES-16.0/aarch64/</command></screen>
+           </step>
+           <step>
+            <para>
+             对于&ppc64le;：
+            </para>
+<screen>&prompt.sudo;<command>mkdir -p /srv/tftpboot/boot/images/SLES-16.0/ppc64le/</command></screen>
+           </step>
+          </stepalternatives>
+        </step>
+        <step>
+         <para>
+          创建安装储存库的目录：
+         </para>
+<screen>&prompt.sudo;<command>mkdir -p /srv/www/htdocs/install/SLES-16.0</command></screen>
+        </step>
+        <step>
+          <para>
+            挂载完整 ISO 映像：
+          </para>
+         <stepalternatives>
+           <step>
+            <para>
+             对于&x86-64;：
+            </para>
+<screen>&prompt.sudo;<command>mount -oro,loop
+/srv/www/htdocs/install/iso/SLES-16.0-Full-x86_64-${<replaceable>BUILD</replaceable>}.install.iso
+/mnt</command></screen>
+           </step>
+           <step os="sles">
+            <para>
+             对于&aarch64;：
+            </para>
+<screen>&prompt.sudo;<command>mount -oro,loop
+/srv/www/htdocs/install/iso/SLES-16.0-Full-aarch64-${<replaceable>BUILD</replaceable>}.install.iso
+/mnt</command></screen>
+           </step>
+           <step>
+            <para>
+             对于&ppc64le;：
+            </para>
+<screen>&prompt.sudo;<command>mount -oro,loop
+/srv/www/htdocs/install/iso/SLES-16.0-Full-ppc64le-${<replaceable>BUILD</replaceable>}.install.iso
+/mnt</command></screen>
+           </step>
+          </stepalternatives>
+        </step>
+        <step>
+          <para>
+            复制内核文件。
+          </para>
+          <stepalternatives>
+           <step>
+            <para>
+             对于&x86-64;：
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/boot/x86_64/loader/linux  /srv/tftpboot/boot/images/SLES-16.0/x86_64/</command></screen>
+           </step>
+           <step os="sles">
+            <para>
+             对于&aarch64;：
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/boot/aarch64/loader/linux  /srv/tftpboot/boot/images/SLES-16.0/aarch64/</command></screen>
+           </step>
+           <step>
+            <para>
+             对于&ppc64le;：
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/boot/ppc64le/linux /srv/tftpboot/boot/images/SLES-16.0/ppc64le/</command>
+</screen>
+           </step>
+          </stepalternatives>
+        </step>
+        <step>
+         <para>
+          复制 initrd 文件。
+         </para>
+         <stepalternatives>
+           <step>
+            <para>
+             对于&x86-64;：
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/boot/x86_64/loader/initrd /srv/tftpboot/boot/images/SLES-16.0/x86_64/</command></screen>
+           </step>
+           <step os="sles">
+            <para>
+             对于&aarch64;：
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/boot/aarch64/loader/initrd /srv/tftpboot/boot/images/SLES-16.0/aarch64/</command></screen>
+           </step>
+           <step>
+            <para>
+             对于&ppc64le;：
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/boot/ppc64le/initrd /srv/tftpboot/boot/images/SLES-16.0/ppc64le/</command></screen>
+           </step>
+          </stepalternatives>
+          <note>
+           <title>&ppc64le; 安装介质的路径变体</title>
+           <para>
+            根据版本的不同，<filename>loader</filename> 子目录可能存在于 &ppc64le; 安装介质上，也可能不存在。如果未在 <filename>/mnt/boot/ppc64le/linux</filename> 和 <filename>/mnt/boot/ppc64le/initrd</filename> 处找到 <filename>linux</filename> 和 <filename>initrd</filename>，请尝试 <filename>/mnt/boot/ppc64le/loader/linux</filename> 和 <filename>/mnt/boot/ppc64le/loader/initrd</filename>。
+           </para>
+          </note>
+        </step>
+        <step>
+          <para>
+            复制压缩的根文件系统。
+          </para>
+         <stepalternatives>
+           <step>
+            <para>
+             对于&x86-64;：
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/LiveOS/squashfs.img
+/srv/tftpboot/boot/images/SLES-16.0/x86_64/</command></screen>
+           </step>
+           <step os="sles">
+            <para>
+             对于&aarch64;：
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/LiveOS/squashfs.img
+/srv/tftpboot/boot/images/SLES-16.0/aarch64/</command></screen>
+           </step>
+           <step>
+            <para>
+             对于&ppc64le;：
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/LiveOS/squashfs.img
+/srv/tftpboot/boot/images/SLES-16.0/ppc64le/</command></screen>
+           </step>
+          </stepalternatives>
+        </step>
+        <step>
+          <para>
+            复制安装储存库，供本地 HTTP 服务器访问。
+          </para>
+         <stepalternatives>
+           <step>
+            <para>
+             对于&x86-64;：
+            </para>
+<screen>&prompt.sudo;<command>rsync -avP /mnt/install/
+/srv/www/htdocs/install/SLES-16.0/x86_64/</command></screen>
+           </step>
+           <step os="sles">
+            <para>
+             对于&aarch64;：
+            </para>
+<screen>&prompt.sudo;<command>rsync -avP /mnt/install/
+/srv/www/htdocs/install/SLES-16.0/aarch64/</command></screen>
+           </step>
+           <step>
+            <para>
+             对于&ppc64le;：
+            </para>
+<screen>&prompt.sudo;<command>rsync -avP /mnt/install/
+/srv/www/htdocs/install/SLES-16.0/ppc64le/</command></screen>
+           </step>
+          </stepalternatives>
+        </step>
+        <step>
+          <para>
+            卸载 ISO 映像：
+          </para>
+<screen>&prompt.sudo;<command>umount /mnt</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+  <section xml:id="sles-pxe-server-prepare-installer-rpm">
+    <title>使用 RPM 软件包准备安装程序文件</title>
+    <para>
+      RPM 软件包提供了获取在线安装程序文件的另一种方式。
+    </para>
+    <procedure xml:id="proc-prepare-rpm-packages">
+      <title>安装并使用 tftpboot RPM 软件包</title>
+      <step>
+        <para>
+          安装所需的软件包。
+        </para>
+      <stepalternatives>
+           <step>
+            <para>
+             对于&x86-64;：
+            </para>
+<screen>&prompt.sudo;<command>zypper in
+tftpboot-agama-installer-SUSE_SLE_16-x86_64</command></screen>
+           </step>
+           <step os="sles">
+            <para>
+             对于&aarch64;：
+            </para>
+<screen>&prompt.sudo;<command>zypper in
+tftpboot-agama-installer-SUSE_SLE_16-aarch64</command></screen>
+           </step>
+           <step>
+            <para>
+             对于&ppc64le;：
+            </para>
+<screen>&prompt.sudo;<command>zypper in
+tftpboot-agama-installer-SUSE_SLE_16-ppc64le</command></screen>
+           </step>
+          </stepalternatives>
+      </step>
+      <step>
+       <para>
+        创建 tftpboot 目录并导航至该目录。
+       </para>
+       <stepalternatives>
+        <step>
+         <para>
+          对于&x86-64;：
+         </para>
+<screen>&prompt.sudo;<command>mkdir -p
+/srv/tftpboot/boot/images/SLES-16.0/x86_64</command></screen>
+<screen>&prompt.sudo;<command>cd
+/srv/tftpboot/boot/images/SLES-16.0/x86_64</command></screen>
+        </step>
+        <step os="sles">
+         <para>
+          对于&aarch64;：
+         </para>
+<screen>&prompt.sudo;<command>mkdir -p
+/srv/tftpboot/boot/images/SLES-16.0/aarch64</command></screen>
+<screen>&prompt.sudo;<command>cd
+/srv/tftpboot/boot/images/SLES-16.0/aarch64</command></screen>
+        </step>
+        <step>
+         <para>
+          对于&ppc64le;：
+         </para>
+ <screen>&prompt.sudo;<command>mkdir -p
+/srv/tftpboot/boot/images/SLES-16.0/ppc64le</command></screen>
+<screen>&prompt.sudo;<command>cd
+/srv/tftpboot/boot/images/SLES-16.0/ppc64le</command></screen>
+        </step>
+       </stepalternatives>
+      </step>
+      <step>
+        <para>
+          将 <filename>linux</filename>、<filename>initrd</filename> 和 <filename>squashfs.img</filename> 文件复制到 tftpboot 目录中。
+        </para>
+       <stepalternatives>
+           <step>
+            <para>
+             对于&x86-64;：
+            </para>
+<screen>&prompt.sudo;<command>cp -v \
+/usr/share/tftpboot-installation/agama-installer-SUSE_SLE_16/x86_64/loader/linux \
+/usr/share/tftpboot-installation/agama-installer-SUSE_SLE_16/x86_64/loader/initrd \
+/usr/share/tftpboot-installation/agama-installer-SUSE_SLE_16/x86_64/loader/squashfs.img \
+.</command></screen>
+           </step>
+           <step os="sles">
+            <para>
+             对于&aarch64;：
+            </para>
+<screen>&prompt.sudo;<command>cp -v \
+/usr/share/tftpboot-installation/agama-installer-SUSE_SLE_16/aarch64/loader/linux \
+/usr/share/tftpboot-installation/agama-installer-SUSE_SLE_16/aarch64/loader/initrd \
+/usr/share/tftpboot-installation/agama-installer-SUSE_SLE_16/aarch64/loader/squashfs.img \
+.</command></screen>
+           </step>
+           <step>
+            <para>
+             对于&ppc64le;：
+            </para>
+<screen>&prompt.sudo;<command>cp -v \
+/usr/share/tftpboot-installation/agama-installer-SUSE_SLE_16/ppc64le/loader/linux \
+/usr/share/tftpboot-installation/agama-installer-SUSE_SLE_16/ppc64le/loader/initrd \
+/usr/share/tftpboot-installation/agama-installer-SUSE_SLE_16/ppc64le/loader/squashfs.img \
+.</command></screen>
+           </step>
+          </stepalternatives>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-prepare-installer-dir-structure">
+    <title>推荐的目录结构</title>
+    <para>
+      按以下目录结构整理提取的文件，以确保一致性和可维护性。该结构支持多种体系结构和安装类型。
+    </para>
+    <example xml:id="ex-pxe-directory-layout">
+      <title>完整的 PXE 服务器目录结构</title>
+<screen>/srv/tftpboot/
+├── boot/
+│   ├── grub2/
+│   │   ├── x86_64-efi/
+│   │   │   ├── bootx64.efi
+│   │   │   └── grub.cfg
+│   │   ├── i386-pc/
+│   │   │   └── core.0<phrase os="sles">
+│   │   ├── arm64-efi/
+│   │   │   └── bootaa64.efi</phrase>
+│   │   └── powerpc-ieee1275/
+│   │       └── core.elf
+│   └── images/
+│       └── SLES-16.0/
+│           ├── x86_64/
+│           │   ├── linux <co xml:id="co-kernel"/>
+│           │   ├── initrd <co xml:id="co-initrd"/>
+│           │   └── squashfs.img <co xml:id="co-squashfs"/><phrase os="sles">
+│           ├── aarch64/</phrase>
+│           └── ppc64le/
+/srv/www/htdocs/install/
+└── SLES-16.0/
+    ├── x86_64/ <co xml:id="co-install-repo"/><phrase os="sles">
+    ├── aarch64/</phrase>
+    └── ppc64le/</screen>
+    </example>
+    <calloutlist>
+      <callout arearefs="co-kernel">
+        <para>
+          从安装媒体中提取的内核映像
+        </para>
+      </callout>
+      <callout arearefs="co-initrd">
+        <para>
+          初始 RAM 磁盘映像
+        </para>
+      </callout>
+      <callout arearefs="co-squashfs">
+        <para>
+          &agama; 安装程序的压缩根文件系统
+        </para>
+      </callout>
+      <callout arearefs="co-install-repo">
+        <para>
+          完整 ISO 中 <filename>install</filename> 目录下的安装储存库（可选）
+        </para>
+      </callout>
+    </calloutlist>
+  </section>
+  <section xml:id="sles-pxe-server-reset-selinux-labels">
+   <title>重置 &selnx; 标签</title>
+   <para>
+    将 <filename>/srv/tftpboot</filename> 目录的 &selnx; 标签重置为策略中定义的标签。
+   </para>
+<screen>&prompt.sudo;<command>restorecon -Rv /srv/tftpboot</command></screen>
+  </section>
+  <section xml:id="sles-pxe-server-prepare-installer-verify">
+    <title>验证安装</title>
+    <para>
+      提取并整理安装程序文件后，需要验证所有必需组件是否存在且可访问。
+    </para>
+    <procedure xml:id="proc-verify-installer-files">
+      <title>验证步骤</title>
+      <step>
+        <para>
+          检查所需文件是否存在。
+        </para>
+        <stepalternatives>
+         <step>
+          <para>
+           对于&x86-64;：
+          </para>
+<screen>&prompt.user;<command>ls -la
+/srv/tftpboot/boot/images/SLES-16.0/x86_64/*</command></screen>
+         </step>
+         <step os="sles">
+          <para>
+           对于&aarch64;：
+          </para>
+<screen>&prompt.user;<command>ls -la
+/srv/tftpboot/boot/images/SLES-16.0/aarch64/*</command></screen>
+         </step>
+         <step>
+          <para>
+           对于&ppc64le;：
+          </para>
+<screen>&prompt.user;<command>ls -la
+/srv/tftpboot/boot/images/SLES-16.0/ppc64le/*</command></screen>
+         </step>
+        </stepalternatives>
+      </step>
+      <step>
+        <para>
+          确保文件权限正确无误：
+        </para>
+<screen>&prompt.sudo;<command>find /srv/tftpboot/boot/images/ -type d -exec chmod 0755 {} \;</command></screen>
+<screen>&prompt.sudo;<command>find /srv/tftpboot/boot/images/ -type f -exec chmod 0644 {} \;</command></screen>
+      </step>
+    </procedure>
+    <important>
+      <title>文件可访问性</title>
+      <para>
+        确保所有提取的文件均可被 TFTP 和 HTTP 服务读取。PXE 客户端在引导期间直接访问这些文件，因此权限设置不当或服务配置错误会导致引导故障。
+      </para>
+    </important>
+  </section>
+  <section xml:id="sles-pxe-server-prepare-installer-next">
+    <title>后续步骤：配置 PXE 服务</title>
+    <para>
+      安装程序文件现已提取并整理完毕。下一步：
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          配置 &grub; 以支持 PXE 引导，在菜单项中引用这些文件。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          设置 HTTP 和 TFTP 服务，以提供提取的内容。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          配置 DHCP，引导 PXE 客户端使用适当的引导加载程序。
+        </para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      提取的文件将在 &grub; 配置中通过类似以下的路径进行引用：
+    </para>
+    <itemizedlist>
+     <listitem>
+      <para>
+       对于 &x86-64;：<literal>root=live:http://pxe.example.net/boot/images/SLES-16.0/x86_64/squashfs.img</literal>
+      </para>
+     </listitem>
+     <listitem os="sles">
+      <para>
+       对于 &aarch64;：<literal>root=live:http://pxe.example.net/boot/images/SLES-16.0/aarch64/squashfs.img</literal>
+      </para>
+     </listitem>
+     <listitem>
+      <para>
+       对于 &ppc64le;：<literal>root=live:http://pxe.example.net/boot/images/SLES-16.0/ppc64le/squashfs.img</literal>
+      </para>
+     </listitem>
+    </itemizedlist>
+  </section>
+</topic>

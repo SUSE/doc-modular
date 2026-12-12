@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_concepts.xml -->
+
+<topic xml:id="ha-architecture"
+ role="concept" xml:lang="de-de"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Überblick über die Architektur</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+         Dieser Abschnitt erläutert die Architektur eines &sleha;-Clusters und wie die verschiedenen Komponenten zusammenarbeiten.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="ha-architecture-layers">
+    <title>Architekturschichten</title>
+    <para>
+      &sleha; hat eine Schichtenarchitektur. Die folgende Abbildung zeigt die verschiedenen Schichten und ihre jeweiligen Komponenten.
+    </para>
+    <figure xml:id="fig-ha-architecture-layers">
+      <title>Architektur eines &sleha;-Clusters</title>
+      <mediaobject>
+      <imageobject role="fo">
+        <imagedata fileref="ha-cluster-stack-arch.svg" width="100%"/>
+      </imageobject>
+      <imageobject role="html">
+        <imagedata fileref="ha-cluster-stack-arch.svg" width="100%"/>
+      </imageobject>
+      <textobject role="description">
+        <phrase>
+          Dieses Diagramm zeigt die Schichten der Komponenten auf zwei Clusterknoten. Einige Komponenten befinden sich lokal auf dem Knoten, andere kommunizieren knotenübergreifend (z. B. &corosync; und die CIB).
+        </phrase>
+      </textobject>
+      </mediaobject>
+    </figure>
+    <variablelist>
+      <varlistentry>
+        <term>Mitgliedschaft und Messaging (&corosync;)</term>
+        <listitem>
+          <para>
+            &cce; ist ein Gruppenkommunikationssystem, das Messaging-, Mitgliedschafts- und Quorum-Informationen zum Cluster bereitstellt.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Cluster-Ressourcenmanager (&pace;)</term>
+        <listitem>
+          <para>
+            &pace; ist der Cluster-Ressourcenmanager, der auf Ereignisse im Cluster reagiert. Ereignisse können Knoten sein, die dem Cluster beitreten oder ihn verlassen, der Ausfall von Ressourcen oder geplante Aktivitäten wie Wartungen. Der Daemon <systemitem>pacemakerd</systemitem> startet und überwacht alle anderen zugehörigen Daemons.
+          </para>
+          <para>
+            Die folgenden Komponenten sind auch Teil der &pace;-Schicht:
+          </para>
+          <itemizedlist>
+            <listitem>
+              <para>
+                <emphasis role="bold">Cluster-Informationsdatenbank (CIB)</emphasis>
+              </para>
+              <para>
+                Auf jedem Knoten verwaltet &pace; die Cluster-Informationsdatenbank (CIB). Dies ist eine XML-Darstellung der gesamten Clusterkonfiguration (einschließlich Clusteroptionen, -knoten, -ressourcen, -einschränkungen und der Beziehungen zueinander). Die CIB spiegelt auch den aktuellen Clusterstatus wider. Der CIB-Manager (<systemitem>pacemaker-based</systemitem>) sorgt dafür, dass die CIB im gesamten Cluster synchron bleibt, und verarbeitet das Lesen und Schreiben der Clusterkonfiguration und den Status.
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                <emphasis role="bold">Designierter Koordinator (DC, Designated Coordinator)</emphasis>
+              </para>
+              <para>
+                Der Daemon <systemitem>pacemaker-controld</systemitem> ist der Cluster-Controller, der alle Aktionen koordiniert. Dieser Daemon verfügt über eine Instanz auf jedem Clusterknoten, aber nur eine Instanz wird als designierter Koordinator gewählt. Der designierte Koordinator wird gewählt, wenn die Clusterdienste starten oder wenn der aktuelle designierte Koordinator ausfällt oder den Cluster verlässt. Der designierte Koordinator entscheidet, ob eine clusterweite Änderung vorgenommen werden muss, z. B. das Fencing eines Knotens oder das Verschieben von Ressourcen.
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                <emphasis role="bold">Scheduler</emphasis>
+              </para>
+              <para>
+                Der Scheduler wird auf jedem Knoten als Daemon <systemitem>pacemaker-schedulerd</systemitem> ausgeführt, ist aber nur auf dem designierten Koordinator aktiv. Wenn ein Clusterwechsel erforderlich ist, berechnet der Scheduler den erwarteten nächsten Status des Clusters und bestimmt, welche Aktionen geplant werden müssen, um diesen Status zu erreichen.
+              </para>
+            </listitem>
+          </itemizedlist>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Lokaler Executor</term>
+        <listitem>
+          <para>
+            Der lokale Executor befindet sich zwischen der &pace;-Schicht und der Ressourcenschicht auf jedem Knoten. Mit dem Daemon <systemitem>pacemaker-execd</systemitem> kann &pace; Ressourcen starten, beenden und überwachen.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Ressourcen und Ressourcenagenten</term>
+        <listitem>
+          <para>
+            In einem &ha;-Cluster werden die Dienste, die hochverfügbar sein müssen, als <emphasis>Ressourcen</emphasis> bezeichnet. Ressourcenagenten (RAs) sind Skripte, die Clusterressourcen starten, anhalten und überwachen.
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+
+  <section xml:id="ha-architecture-process">
+    <title>Prozessfluss</title>
+    <para>
+      Viele Aktionen, die im Cluster ausgeführt werden, führen zur einer clusterweiten Änderung, z. B. das Hinzufügen oder Entfernen einer Clusterressource oder das Ändern von Ressourcenbeschränkungen. Im folgenden Beispiel wird erläutert, was im Cluster geschieht, wenn Sie eine solche Aktion ausführen:
+    </para>
+    <example>
+      <title>Clusterprozess beim Hinzufügen einer neuen Ressource</title>
+    <procedure>
+      <step>
+        <para>
+          Sie verwenden &crmshell; oder &hawk;, um eine neue Cluster-Ressource hinzuzufügen. Sie können dies von jedem Knoten im Cluster aus vornehmen. Durch das Hinzufügen der Ressource wird die CIB geändert.
+        </para>
+      </step>
+      <step>
+        <para>
+          Die Änderung der CIB wird auf allen Clusterknoten reproduziert.
+        </para>
+      </step>
+      <step>
+        <para>
+          Anhand der Informationen in der CIB berechnet <systemitem>pacemaker-schedulerd</systemitem> den idealen Status des Clusters und wie dieser erreicht werden sollte. Es gibt eine Liste mit Anweisungen an den designierten Koordinator weiter.
+        </para>
+      </step>
+      <step>
+        <para>
+          Der designierte Koordinator sendet Befehle über &corosync;, die von den <systemitem>pacemaker-controld</systemitem>-Instanzen auf den anderen Knoten empfangen werden.
+        </para>
+      </step>
+      <step>
+        <para>
+          Jeder Knoten verwendet seinen lokalen Executor (<systemitem>pacemaker-execd</systemitem>), um Änderungen an den Ressourcen vorzunehmen. Der Daemon <systemitem>pacemaker-execd</systemitem> erkennt Cluster nicht und interagiert direkt mit den Ressourcenagenten.
+        </para>
+      </step>
+      <step>
+        <para>
+          Alle Knoten melden die Ergebnisse ihrer Vorgängen wieder an den designierten Koordinator.
+        </para>
+      </step>
+      <step>
+        <para>
+          Wenn ein Fencing erforderlich ist, ruft <systemitem>pacemaker-fenced</systemitem> den Fencing-Agenten auf, um das Fencing für den Knoten vorzunehmen.
+        </para>
+      </step>
+      <step>
+        <para>
+          Nachdem der designierte Koordinator zu dem Schluss gekommen ist, dass alle erforderlichen Vorgänge erfolgreich ausgeführt wurden, kehrt der Cluster in den Leerlauf zurück und wartet auf weitere Ereignisse.
+        </para>
+      </step>
+      <step>
+        <para>
+          Wenn ein Vorgang nicht wie geplant ausgeführt wurde, wird <systemitem>pacemaker-schedulerd</systemitem> erneut aufgerufen, wobei die neuen Informationen in der CIB gespeichert werden.
+        </para>
+      </step>
+    </procedure>
+  </example>
+  </section>
+</topic>

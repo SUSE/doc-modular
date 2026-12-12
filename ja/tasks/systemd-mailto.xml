@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="systemd-mailto"
+       role="task" xml:lang="ja-jp"
+       xmlns="http://docbook.org/ns/docbook" version="5.2"
+       xmlns:its="http://www.w3.org/2005/11/its"
+       xmlns:xi="http://www.w3.org/2001/XInclude"
+       xmlns:xlink="http://www.w3.org/1999/xlink"
+       xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>&systemd; の電子メール通知の設定</title>
+    <meta name="maintainer" content="fs@suse.com" its:translate="no"/>
+  </info>
+  <para>
+    systemd サービスでエラーが発生した場合の電子メール通知を設定するには、いくつかのコンポーネントが必要です。
+  </para>
+  <orderedlist>
+    <listitem>
+      <para>
+        サービスを実行しているシステム上で正しく構成された電子メールサーバー（例：Postfix）（本記事では扱いません）。
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        電子メールを送信するスクリプト。
+      </para>
+    </listitem>  
+    <listitem>
+      <para>
+        電子メールスクリプトを実行する systemd サービス。
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        エラー通知を送信する対象のサービスファイルの変更（<literal>OnFailure</literal> オプションと電子メールの宛先の追加）。
+      </para>
+    </listitem>
+  </orderedlist>
+  <section>
+    <title>電子メールスクリプト</title>
+    <para>
+      このスクリプトは、入力パラメーターとしてサービス名を必要とします。サービス環境から1つ以上の電子メールアドレスを取得します。これにより、システム全体で単一のスクリプトとエラー通知用サービスを使用できるようになります。各サービスファイルは、エラー通知の宛先を個別に指定します。
+    </para>
+    <procedure>
+      <step>
+        <para>
+          スクリプト<filename>/usr/local/bin/send_service_failure_email.sh</filename>を作成します。
+        </para>
+<screen>#!/bin/sh
+
+# Send an alert email when a systemd service fails (via failure_email@.service)
+# Parameter: Service name (via %i from the service file)
+#
+# Email address(es) (comma separated, no spaces) must be configured in
+# the service file as environment ALERT_EMAILS:
+# Environment="ALERT_EMAILS=mail1@DOMAIN,mail2@DOMAIN"
+#
+
+UNIT="$1"
+
+# Fetch the environment variables from the failing unit
+ENV_VARS=$(systemctl show -p Environment --value "$UNIT")
+# Extract the value of ALERT_EMAILS
+EMAILS=\
+$(printf '%s\n' "$ENV_VARS" | tr ' ' '\n' | grep '^ALERT_EMAILS=' | cut -d= -f2)
+
+
+# Set fallback email address
+if [ -z "$EMAILS" ]; then
+    EMAILS="root@DOMAIN"
+fi
+
+/usr/sbin/sendmail -t &lt;&lt;EOF
+From: $(hostname)@DOMAIN
+To: $EMAILS
+Subject: [ALERT] Systemd service failure for: $UNIT
+
+The systemd service for $UNIT failed to execute on $(hostname) at $(date).
+
+Check journalctl -u $UNIT for details.
+EOF
+</screen>
+      </step>
+      <step>
+        <para>
+          <replaceable>DOMAIN</replaceable> を正しいドメイン名に置き換えてください。また、<command>hostname</command> が目的の結果を生成することを確認してください。そうでない場合は、ハードコードされた文字列に置き換えてください。最後に、フォールバックの電子メールアドレスの変更を検討してください。
+        </para>
+      </step>  
+      <step>
+        <para>
+          スクリプトを実行可能にします。
+        </para>
+<screen>&prompt.sudo;chmod 755 /usr/local/bin/send_service_failure_email.sh</screen>
+      </step>
+    </procedure>
+  </section>
+  <section>
+    <title>電子メールスクリプトを実行する systemd サービス</title>
+    <para>
+      エラー発生時にイベントをトリガーするには、systemd では、その際に呼び出すサービスファイルが必要です。
+    </para>
+    <procedure>
+      <step>
+      <para>
+        サービスファイル <filename>/etc/systemd/system/failure_email@.service</filename> を作成します。
+      </para>
+<screen>[Unit]
+Description=Send email notification on service failure for %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/send_service_failure_email.sh %i
+</screen>
+      </step>
+      <step>
+        <para>
+          サービスファイルを確認し、報告された問題を修正します。
+        </para>
+<screen>&prompt.user;systemd-analyze verify /etc/systemd/system/failure_email@.service</screen>
+        <para>
+        このコマンドから出力が返されなければ、ファイルは検証に適合しています。
+        </para>
+      </step>
+      <step>
+        <para>
+          手順をテストします。テスト用に <systemitem>dbus</systemitem> インスタンスを使用してサービスを開始します。（現在実行中の他のサービスを使用することもできます。あらゆる &suse; インストール環境で動作することが保証されているため、この例では dbus サービスを使用しています。）
+        </para>
+<screen>&prompt.sudo;systemctl start failure_email@dbus.service</screen>
+        <para>
+          成功すると、<filename>send_service_failure_email.sh</filename> のフォールバック電子メールアドレスに、件名 <literal>[ALERT] Systemd service failure for:
+          dbus</literal> の電子メールが届きます。（これはテストにすぎません。<systemitem>dbus</systemitem> サービスに問題は発生していません。この電子メールは削除しても問題なく、ほかに対応は必要ありません。）
+        </para>
+        <para>
+          さらに、ジャーナルを調査します。
+        </para>
+<screen>&prompt.user;journalctl -u failure_email@dbus.service</screen>
+        <para>
+          テストが正常に完了した場合は、サービスファイルに必要な変更を加える最後の手順に進みます。
+        </para>
+      </step>
+    </procedure>
+  </section>
+  <section>
+    <title>サービスファイルの編集</title>
+  <procedure>
+    <step>
+      <para>
+        サービスから電子メールによるエラー通知を受け取るには、サービスファイルに <literal>OnFailure</literal> オプションを追加し、電子メールの宛先を指定します。
+      </para>
+<screen>[Unit]
+Description="Hello World script"
+OnFailure<co xml:id="systemd-mailto-onfailure"/>=failure-email@<co xml:id="systemd-mailto-unit"/>%N.service
+
+[Service]
+Environment<co xml:id="systemd-mailto-user"/>="ALERT_EMAILS=mail1@DOMAIN,mail2@DOMAIN"
+ExecStart=/usr/local/bin/helloworld.sh
+</screen>
+      <calloutlist>
+        <callout arearefs="systemd-mailto-onfailure">
+          <para>
+            <literal>OnFailure</literal>オプションは、引数としてサービス名を取ります。
+          </para>
+        </callout>
+        <callout arearefs="systemd-mailto-unit">
+          <para>
+            <literal>%N</literal> は、サービスファイルのベース名（ファイル名のサフィックスなし）を指定します（この例では <literal>helloworld</literal>）。これはサービス名と等しく、<literal>failure_email@.service</literal> ファイル内で <literal>%i</literal> としてスクリプトに渡されます。
+          </para>
+        </callout>
+        <callout arearefs="systemd-mailto-user">
+          <para>
+            <literal>Environment</literal> オプションを使用すると、各サービスの環境変数を定義または設定できます。このパラメーターは変数 <varname>ALERT_EMAILS</varname> を定義し、その値を目的の電子メールアドレスに設定します。複数の電子メールアドレスを指定する場合は、コンマを区切り文字として使用してください（空白は入れないでください）。      
+          </para>
+        </callout>
+      </calloutlist>
+    </step>
+    <step>
+      <para>
+        サービスファイルを確認し、報告された問題を修正します。
+      </para>
+      <screen>&prompt.user;systemd-analyze verify /etc/systemd/system/helloworld.service</screen>
+    </step>
+    <result>
+      <para>
+        これで、&systemd;サービスの失敗通知が正常に設定されました。
+      </para>
+    </result>
+  </procedure>
+  </section>
+</topic>

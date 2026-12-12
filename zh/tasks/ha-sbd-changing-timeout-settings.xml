@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<!-- partially refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_storage_protection.xml -->
+
+<topic xml:id="ha-sbd-changing-timeout-settings"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>更改 &sbd; 超时设置</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        &sbd; 依赖于多个不同的超时设置来管理节点屏蔽。当您使用 &crmshell; 配置 &sbd; 时，这些超时时间会自动计算并调整。自动值足以满足大多数用例，但如果您需要更改它们，可以使用 <command>crm sbd configure</command> 命令。
+    </para>
+    </abstract>
+  </info>
+
+  <xi:include href="../snippets/ha-cluster-restart-warning.xml"/>
+  <xi:include href="../snippets/ha-dlm-warning.xml"/>
+
+  <itemizedlist>
+    <title>先决条件</title>
+    <listitem>
+      <para>
+        &sbd; 已配置并正在运行。
+      </para>
+    </listitem>
+  </itemizedlist>
+  <para>
+    仅在集群中的一个节点上执行此过程：
+  </para>
+<procedure>
+    <step>
+      <para>
+        以 &rootuser; 用户或具有 <command>sudo</command> 权限的用户身份登录。
+      </para>
+    </step>
+    <step>
+      <para>
+        检查是否有任何资源正在运行：
+      </para>
+<screen>&prompt.user;<command>sudo crm status</command></screen>
+    </step>
+    <xi:include href="../snippets/ha-dlm-stop.xml"/>
+    <xi:include href="../snippets/ha-maintenance-mode-on.xml"/>
+    <step>
+      <para>
+        检查当前的超时设置：
+      </para>
+<screen>&prompt.user;<command>sudo crm sbd configure show</command></screen>
+    </step>
+    <step>
+      <para>
+        根据需要更改以下任意一个或两个超时值：
+      </para>
+<screen>&prompt.user;<command>sudo crm sbd configure \</command>
+  <command>watchdog-timeout=<replaceable>INTEGER_IN_SECONDS</replaceable> \</command><co xml:id="co-sbd-watchdog-timeout"/>
+  <command>msgwait-timeout=<replaceable>INTEGER_IN_SECONDS</replaceable> \</command><co xml:id="co-sbd-msgwait-timeout"/></screen>
+      <para>
+        如果您更改了一个超时时间，另一个超时时间会自动调整，使得 <literal>msgwait-timeout</literal> 是 <literal>watchdog-timeout</literal> 的两倍。仅当您希望 <literal>msgwait-timeout</literal> <emphasis>超过</emphasis> <literal>watchdog-timeout</literal> 的两倍时，才需要手动更改这两个超时时间。如果您尝试使 <literal>msgwait-timeout</literal> <emphasis>小于</emphasis> <literal>watchdog-timeout</literal> 的两倍，该命令将失败并发出警告。
+      </para>
+      <calloutlist>
+        <callout arearefs="co-sbd-watchdog-timeout">
+          <para>
+            <literal>watchdog-timeout</literal> 定义了看门狗在屏蔽节点之前等待 &sbd; 响应的时长。无盘 &sbd; 从 <filename>/etc/sysconfig/sbd</filename> 读取此超时时间，但基于磁盘的 &sbd; 从设备元数据中读取该时间，该元数据优先于 <filename>/etc/sysconfig/sbd</filename> 中的设置。
+          </para>
+          <para>
+            对于多路径设置中基于磁盘的 &sbd;，此超时时间必须长于 <filename>/etc/multipath.conf</filename> 中的 <literal>max_polling_interval</literal>，以便有足够的时间检测路径故障并切换到下一条路径。
+         </para>
+        </callout>
+        <callout arearefs="co-sbd-msgwait-timeout">
+          <para>
+            <emphasis>仅用于基于磁盘的 &sbd;。</emphasis>达到 <literal>msgwait-timeout</literal> 后，&sbd; 会假定写入 &sbd; 设备上节点槽位的消息已成功送达。该超时时间必须足够长，以便节点有时间检测到自己需要自我屏蔽。
+          </para>
+          <para>
+            当您增加此超时时间时，脚本也会自动调整 <literal>SBD_DELAY_START</literal> 设置。这有助于避免节点重启过快并在屏蔽操作被视为完成之前重新加入集群的情况，这可能会导致脑裂场景。
+          </para>
+        </callout>
+      </calloutlist>
+      <tip role="compact">
+        <para>
+          您应该不需要更改 <literal>allocate-timeout</literal> 或 <literal>loop-timeout</literal>。
+        </para>
+      </tip>
+      <para>
+        脚本会自动调整集群中任何其他相关的超时时间，然后重启集群服务。
+      </para>
+    </step>
+    <xi:include href="../snippets/ha-maintenance-mode-off.xml"/>
+    <xi:include href="../snippets/ha-dlm-start.xml"/>
+    <step>
+      <para>
+        当您使用 <command>crm sbd configure</command> 更改超时时间时，全局屏蔽超时也会自动调整。自动值适用于大多数用例，但如果您需要更改它们，可以使用 <command>crm configure property</command> 命令：
+      </para>
+<screen>&prompt.user;<command>sudo crm configure property fencing-timeout=<replaceable>INTEGER_IN_SECONDS</replaceable></command><co xml:id="co-fencing-timeout"/>
+&prompt.user;<command>sudo crm configure property fencing-watchdog-timeout=<replaceable>INTEGER_IN_SECONDS</replaceable></command><co xml:id="co-fencing-watchdog-timeout"/></screen>
+      <para>
+        此命令<emphasis>不会</emphasis>自动调整任何其他超时，如果您再次更改 &sbd; 配置，这些设置可能会被覆盖。
+      </para>
+      <calloutlist>
+        <callout arearefs="co-fencing-timeout">
+          <para>
+            <literal>fencing-timeout</literal> 定义了等待屏蔽操作完成的时间。
+          </para>
+       </callout>
+       <callout arearefs="co-fencing-watchdog-timeout">
+          <para>
+            <emphasis>仅用于无盘 &sbd;。</emphasis><literal>fencing-watchdog-timeout</literal> 定义了等待看门狗屏蔽节点的时间。
+          </para>
+        </callout>
+      </calloutlist>
+    </step>
+    <step>
+      <para>
+        确认超时设置已更改：
+      </para>
+<screen>&prompt.user;<command>sudo crm sbd configure show</command></screen>
+      <para>
+        此命令还会列出任何配置问题并告知您如何修复它们。
+      </para>
+    </step>
+  </procedure>
+
+  <para>
+    如果您需要手动计算超时时间，可以在大多数用例中使用这些基本公式：
+  </para>
+  <variablelist xml:id="ha-sbd-calculating-timeouts">
+    <varlistentry>
+      <term>基于磁盘的 &sbd;</term>
+      <listitem>
+        <para>
+          <literal>msgwait-timeout >= (watchdog-timeout * 2)</literal>
+        </para>
+        <para>
+          <literal>fencing-timeout >= msgwait-timeout + 20%</literal>
+        </para>
+      </listitem>
+    </varlistentry>
+    <varlistentry>
+      <term>无盘 &sbd;</term>
+      <listitem>
+        <para>
+          <literal>fencing-watchdog-timeout >= (watchdog-timeout * 2)</literal>
+        </para>
+        <para>
+          <literal>fencing-timeout >= fencing-watchdog-timeout + 20%</literal>
+        </para>
+      </listitem>
+    </varlistentry>
+  </variablelist>
+  <para>
+    有关详细信息，请运行 <command>crm help TimeoutFormulas</command> 命令。
+  </para>
+</topic>

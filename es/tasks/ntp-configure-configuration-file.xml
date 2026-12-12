@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="ntp-configure-configuration-file"
+ role="task" xml:lang="es-es"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Configuración del NTP ajustando <filename>/etc/chrony.conf</filename></title>
+<!-- add author's e-mail -->
+    <meta name="maintainer" content="tbazant@suse.com"/>
+    <abstract>
+      <para>
+        &ntp; (NTP) es un protocolo utilizado para sincronizar y mantener exacta la hora del sistema de uno o más hosts de la red. Este artículo describe cómo configurar NTP ajustando su archivo de configuración.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="configure-ntp-command-line-time-sources-">
+    <title>Especificación de orígenes horarios</title>
+    <para>
+      Para mantener sincronizado el reloj del equipo, debe indicarle a &chronyd; qué orígenes horarios desea utilizar. Para ello, use las directivas <literal>server</literal>, <literal>pool</literal> y <literal>peer</literal>. Puede utilizarlas varias veces.
+    </para>
+    <para>
+      La directiva <literal>server</literal> indica a &chronyd; que use un host específico como servidor de hora por su nombre o dirección IP.
+    </para>
+<screen>
+server 0.europe.pool.ntp.org offline<co xml:id="co-ntp-offline"/>
+server 1.europe.pool.ntp.org offline prefer<co xml:id="co-ntp-prefer"/>
+server &dhcpip;
+</screen>
+    <calloutlist>
+      <callout arearefs="co-ntp-offline">
+        <para>
+          La opción <option>offline</option> impide que &chronyd; consulte el servidor de hora. Esta opción es útil si no se puede acceder al servidor cuando se inicia &chronyd;. Debe poner el servidor de hora en línea cuando sea posible acceder a él mediante &chronyc;. Consulte la <xref linkend="ntp-manage-with-chronyc"/> para obtener más información.
+        </para>
+      </callout>
+      <callout arearefs="co-ntp-prefer">
+        <para>
+          La opción <option>prefer</option> indica a &chronyd; que prefiera un origen horario sobre otros que no incluyan dicha opción.
+        </para>
+      </callout>
+    </calloutlist>
+    <para>
+      La directiva <literal>pool</literal> permite especificar un nombre de red que se resuelve en varias direcciones IP que pueden cambiar con el tiempo.
+    </para>
+<screen>pool pool.ntp.org iburst<co xml:id="co-ntp-iburst"/> maxsources 3<co xml:id="co-ntp-maxsources"/></screen>
+    <calloutlist>
+      <callout arearefs="co-ntp-iburst">
+        <para>
+          La opción <option>iburst</option> significa que &chronyd; comienza con una ráfaga de 4 a 8 peticiones para realizar la primera actualización del reloj con más rapidez.
+        </para>
+      </callout>
+      <callout arearefs="co-ntp-maxsources">
+        <para>
+          La opción <option>maxsources</option> indica a &chronyd; que debe utilizar hasta tres orígenes del repositorio.
+        </para>
+      </callout>
+    </calloutlist>
+    <para>
+      La directiva <literal>peer</literal> especifica un host par NTP en lugar de un servidor de hora. La sincronización horaria del sistema entre <emphasis>pares</emphasis> utiliza una arquitectura simétrica en lugar del modo cliente/servidor invocado por las opciones <literal>server</literal> y <literal>pool</literal>. Puede utilizar <literal>peer</literal> varias veces para especificar más de un par.
+    </para>
+<screen>
+peer &ntpip;
+peer &ntpname;
+</screen>
+  </section>
+  <section xml:id="configure-ntp-server">
+    <title>Ejecución de &chronyd; como servidor NTP</title>
+    <para>
+      Por defecto, &chronyd; funciona como cliente para servidores NTP especificados. Para que funcione también como servidor NTP, añada la directiva <literal>allow</literal> al archivo <filename>/etc/chrony.conf</filename>. Abre el puerto del servidor NTP (123 por defecto) y responde a las peticiones del cliente.
+    </para>
+    <para>
+      Puede especificar una única IP de un cliente NTP o una subred para incluir varios clientes. Puede utilizar la directiva <literal>allow</literal> varias veces:
+    </para>
+<screen>
+allow 1.2.3.4
+allow 3.4.5.0/24
+</screen>
+    <tip>
+      <para>
+        Si no especifica una dirección IP o una subred, la directiva <literal>allow</literal> independiente permite el acceso desde todas las direcciones IPv4 e IPv6.
+      </para>
+    </tip>
+    <para>
+      Para limitar el acceso de la directiva <literal>allow</literal> anterior, utilice la directiva <literal>deny</literal>:
+    </para>
+<screen>
+allow 1.2.3.4
+deny 1.2.3.0/24
+allow 1.2.0.0/16
+</screen>
+    <para>
+      En el ejemplo anterior, el efecto es el mismo independientemente del orden de las tres directivas. Se permite el acceso a la subred <literal>1.2.0.0/16</literal>, excepto a la subred <literal>1.2.3.0/24</literal>, a la que se deniega. Sin embargo, se permite el acceso al host <literal>1.2.3.4</literal>.
+    </para>
+  </section>
+  <section xml:id="configure-ntp-server-reference-clock">
+    <title>Configuración de un reloj de referencia local</title>
+    <para>
+      &chronyd; se basa en otros programas (como <systemitem>gpsd</systemitem>) para acceder a los datos de tiempo a través de un controlador específico. Utilice la directiva <option>refclock</option> de <filename>/etc/chrony.conf</filename> para especificar un reloj de hardware de referencia que se utilizará como origen horario. Tiene dos parámetros obligatorios: un nombre de controlador y un parámetro específico del controlador. Los dos parámetros van seguidos de cero o más opciones <option>refclock</option>. &chronyd; incluye los controladores siguientes:
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term>PPS</term>
+        <listitem>
+          <para>
+            Controlador para la API de <emphasis>pulso por segundo</emphasis> del kernel. Por ejemplo:
+          </para>
+<screen>refclock PPS /dev/pps0 lock NMEA refid GPS</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>SHM</term>
+        <listitem>
+          <para>
+            Controlador de memoria compartida de NTP. Por ejemplo:
+          </para>
+<screen>refclock SHM 0 poll 3 refid GPS1
+refclock SHM 1:perm=0644 refid GPS2</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>SOCK</term>
+        <listitem>
+          <para>
+            Controlador de zócalo de dominio de Unix. Por ejemplo:
+          </para>
+<screen>refclock SOCK /var/run/chrony.ttyS0.sock</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>PHC</term>
+        <listitem>
+          <para>
+            Controlador de reloj de hardware de PTP. Por ejemplo:
+          </para>
+<screen>refclock PHC /dev/ptp0 poll 0 dpoll -2 offset -37
+refclock PHC /dev/ptp1:nocrossts poll 3 pps</screen>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <tip>
+      <para>
+        Para obtener más información sobre las opciones de los controladores individuales, consulte <command>man 8
+        chrony.conf</command>.
+      </para>
+    </tip>
+  </section>
+  <section xml:id="configure-ntp-command-line-chronyc-online">
+    <title>Activación de orígenes horarios sin conexión</title>
+    <para>
+      Aunque &chronyd; se inicia normalmente en un sistema que arranca sin una conexión de red, no puede acceder a los servidores de hora especificados en <filename>/etc/chrony.conf</filename>. Para evitar que &chronyd; intente consultar servidores de hora inaccesibles, utilice la opción <option>offline</option> situada junto a la directiva de origen horario, por ejemplo:
+    </para>
+<screen>server ntp.example.org offline</screen>
+    <para>
+      &chronyd; no intenta sondear el servidor hasta que se habilita mediante el siguiente comando:
+    </para>
+<screen>&prompt.root;chronyc online ntp.example.org</screen>
+    <tip>
+      <para>
+        Si la opción <option>auto_offline</option> está definida en lugar de la opción <option>offline</option>, &chronyd; supone que el servidor de hora se ha desconectado cuando se le han enviado dos peticiones sin recibir respuesta. Esta opción evita que haya que ejecutar el comando <command>offline</command> de &chronyc; al desconectar el enlace de red.
+      </para>
+    </tip>
+  </section>
+</topic>

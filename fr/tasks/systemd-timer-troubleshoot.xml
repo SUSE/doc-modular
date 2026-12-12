@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="systemd-timer-troubleshoot"
+       role="task" xml:lang="fr-fr"
+       xmlns="http://docbook.org/ns/docbook" version="5.2"
+       xmlns:its="http://www.w3.org/2005/11/its"
+       xmlns:xi="http://www.w3.org/2001/XInclude"
+       xmlns:xlink="http://www.w3.org/1999/xlink"
+       xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title> &systemd; chronomètres : dépannage et FAQ</title>
+    <meta name="maintainer" content="fs@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Apprenez à déboguer et à résoudre les problèmes des minuteurs &systemd; en cas d'échec. Trouvez des réponses aux questions fréquemment posées sur les minuteurs &systemd;.
+      </para>
+    </abstract>
+  </info>
+  <section>
+    <title>Évitement des erreurs</title>
+    <para>
+      Pour éviter les erreurs avec les minuteurs &systemd;, veillez à respecter les meilleures pratiques suivantes :
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          Vérifiez que l'exécutable que vous spécifiez dans le service avec <literal>ExecStart</literal> s'exécute correctement.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Vérifiez la syntaxe des fichiers de service et de minuteur en exécutant <command>systemd-analyze
+          verify <replaceable>FILE</replaceable></command>.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Vérifiez les heures d'exécution des entrées du calendrier en exécutant <command>systemd-analyze calendar
+          <replaceable>CALENDER_ENTRY</replaceable></command>.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section>
+    <title>Absence de déclenchement de l'événement</title>
+    <para>
+      Lorsque vous activez un minuteur qui contient des erreurs non critiques, &systemd; les ignore en mode silencieux. Par exemple :
+    </para>
+    <example>
+      <title>extrait du fichier du minuteur &systemd; contenant une erreur non fatale</title>
+<screen>[Timer]
+OnBootSec=5min
+OnClendar=Mon..Fri 10:00
+Unit=helloworld.service
+</screen>
+      <para>
+        La ligne 3 contient une erreur de syntaxe (<literal>OnClendar</literal> au lieu de <literal>OnCalendar</literal>). Étant donné que la section <literal>[Timer]</literal> contient une seconde entrée de minuteur (OnBoot), l'erreur n'est pas critique et est ignorée en mode silencieux. Par conséquent, le déclencheur du lundi au vendredi n'est pas exécuté. La seule façon de détecter l'erreur consiste à utiliser la commande <command>systemd-analyze verify</command> :
+      </para>
+<screen>&prompt.root; systemd-analyze verify /etc/systemd/system/helloworld.timer
+/etc/systemd/system/helloworld.timer:7: Unknown key name 'OnClendar' in section 'Timer', ignoring.</screen>
+    </example>
+  </section>
+  <section>
+    <title>Vérification des erreurs dans le journal système</title>
+    <para>
+      Comme pour tout service &systemd;, les événements et les actions déclenchés par des minuteurs sont consignés dans le journal système. Si un déclencheur ne se comporte pas comme prévu, vérifiez les messages du journal en entrant la commande <command>journalctl</command>. Pour filtrer les informations pertinentes dans le journal, utilisez le paramètre <option>-u</option> afin de spécifier les fichiers de service et les minuteurs &systemd;. Utilisez cette option pour afficher les entrées du journal du minuteur <emphasis>et</emphasis> le fichier de service correspondant :
+    </para>
+<screen>sudo journalctl -u  helloworld.timer -u helloworld.service</screen>
+    <para>
+      ou en version plus courte (le cas échéant) :
+    </para>
+<screen>sudo journalctl -u  helloworld.*</screen>
+    <para>
+      <command>journalctl</command> est un outil qui prend en charge de nombreux filtres et options. Reportez-vous à la commande <command>man 1 journalctl</command> pour plus d'informations. Les options suivantes sont utiles pour le dépannage des minuteurs :
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          <option>-b</option> : affiche uniquement les entrées du démarrage actuel.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <option>-S today</option> : affiche uniquement les entrées du jour.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <option>-x</option> : affiche les textes d'aide avec l'entrée du journal.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <option>-f</option> : commence par les entrées les plus récentes et imprime le journal en continu lorsque de nouvelles entrées sont ajoutées. Cette option est utile pour vérifier les déclencheurs qui se produisent à intervalles courts. Pour abandonner, utilisez <keycombo><keycap function="control"/><keycap>C</keycap></keycombo>.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section>
+    <title>Minuteur &systemd; : rattrapage des exécutions manquées</title>
+    <para>
+      Si un minuteur &systemd; était inactif ou si le système était hors tension pendant le temps d'exécution prévu, les événements manqués peuvent éventuellement être déclenchés immédiatement lorsque le minuteur est réactivé. Pour activer cette fonction, ajoutez l'option de configuration <literal>Persistent=true</literal> à la section <literal>[Timer]</literal> :
+    </para>
+    <screen>[Timer]
+OnCalendar=Mon..Fri 10:00
+Persistent=true
+Unit=helloworld.service</screen>
+  </section>
+  <section>
+    <title>Comment migrer cron vers des minuteurs &systemd; ?</title>
+    <para>
+      Tous les travaux cron peuvent être migrés vers des minuteurs &systemd;. Voici des instructions générales sur la migration d'une tâche cron :
+    </para>
+    <procedure>
+      <step>
+        <para>
+          Créez un fichier de service exécutant le script. Pour plus de détails, reportez-vous à l'<xref linkend="systemd-timer-example-service"/>.
+        </para>
+      </step>
+      <step>
+        <para>
+          Créez un fichier de minuteur exécutant le fichier de service. Pour des instructions générales, consultez l'<xref linkend="systemd-timer-example-timer"/>.
+        </para>
+        <substeps>
+          <step>
+            <para>
+              Convertissez les entrées du calendrier. L'heure est spécifiée différemment dans cron et &systemd;. Utilisez les modèles ci-dessous comme modèle de conversion :
+            </para>
+<screen>Cron:               Minute Hour Day Month DayOfWeek
+systemd: OnCalendar=DayOfWeek Year-Month-Day Hour:Minute:Second</screen>
+            <para>
+              Pour tester l'entrée de calendrier convertie, suivez les instructions de la <xref linkend="systemd-timer-test"/>.
+            </para>
+          </step>
+          <step>
+            <para>
+              Convertissez les pseudonymes cron (<literal>@<replaceable>NICK</replaceable></literal>) :
+            </para>
+<screen>Cron     : &systemd; timer
+-------- : ----------------------------
+@reboot  : OnBootSec=1s
+@yearly  : OnCalendar=*-01-01 00:00:00
+@annually: OnCalendar=*-01-01 00:00:00
+@monthly : OnCalendar=*-*-01 00:00:00
+@weekly  : OnCalendar=Sun *-*-* 00:00:00
+@daily   : OnCalendar=*-*-* 00:00:00
+@hourly  : OnCalendar=*-*-* *:00:00</screen>
+          </step>
+          <step>
+            <para>
+              Convertissez les assignations de variables. L'assignation de variable &systemd; doit aller dans la section <literal>[Service]</literal>. Vous ne pouvez pas convertir <envar>MAILTO</envar> de cette manière.&mdash;Reportez-vous à l’étape suivante pour ce faire.
+            </para>
+<screen>cron: <replaceable>VARIABLE</replaceable>=<replaceable>VALUE</replaceable>
+systemd: Environment="<replaceable>VARIABLE</replaceable>=<replaceable>VALUE</replaceable>"</screen>
+          </step>
+          <step>
+            <para>
+              Configurez des notifications par message électronique pour remplacer la fonction MAILTO de cron en suivant les instructions de la <xref linkend="systemd-mailto"/>.
+            </para>
+          </step>
+        </substeps>
+      </step>
+    </procedure>
+    <example>
+      <title>migration de cron vers le minuteur &systemd;</title>
+      <para>
+        Voici les entrées crontab qui appellent le script <literal>helloworld.sh</literal> 5 minutes après le démarrage ainsi qu'à 10 heures du lundi au vendredi :
+      </para>
+<screen>@reboot sleep 300 &amp;&amp; /usr/local/bin/helloworld.sh
+0 10 * * * 1-5 /usr/local/bin/helloworld.sh</screen>
+      <para>
+        Le fichier de service &systemd; (<filename>helloworld.service</filename>) qui appelle le script ressemble à ceci :
+      </para>
+<screen>[Unit]
+Description="Hello World script"
+[Service]
+ExecStart=/usr/local/bin/helloworld.sh</screen>
+      <para>
+        Le fichier de minuteur (<filename>helloworld.timer</filename>) ressemble à ceci :
+      </para>
+<screen>[Unit]
+Description="Run helloworld.service 5min after boot and at 10am every Mon-Fri"
+[Timer]
+OnBootSec=5min
+OnCalendar=Mon..Fri *-*-* 10:00:00
+Unit=helloworld.service
+[Install]
+WantedBy=multi-user.target</screen>
+    </example>
+  </section>
+</topic>

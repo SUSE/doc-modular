@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="pcp-recording-metrics"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>从远程系统记录指标</title>
+    <meta name="maintainer" content="jsindelarova@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        本主题介绍如何将其他系统的 PCP 指标收集到中央监控主机上。
+      </para>
+    </abstract>
+  </info>
+  <para>
+    您可以在中央监控系统上从多个远程系统（客户端）收集指标。每个客户端只需运行 <command>pmcd</command> 且可访问即可。然后，监控系统上的 <command>pmlogger</command> 会从每个客户端拉取指标并将其记录在本地。
+  </para>
+  <procedure xml:id="pcp-recording-metrics-procedure">
+    <title>记录来自远程客户端的指标</title>
+    <step>
+      <para>
+        在每个客户端上，按照 <xref linkend="pcp-installing"/> 中的说明安装 PCP，然后允许远程连接并启用 <command>pmcd</command>：
+      </para>
+<screen>&prompt.sudo;<command>sed -i 's/^PMCD_LOCAL=1/PMCD_LOCAL=0/' /etc/sysconfig/pmcd</command>
+&prompt.sudo;<command>systemctl enable --now pmcd</command></screen>
+    </step>
+    <step>
+      <para>
+        在每个客户端上，在 &firewalld; 中打开 <command>pmcd</command> 端口：
+      </para>
+<screen>&prompt.sudo;<command>firewall-cmd --add-port=44321/tcp --permanent</command>
+&prompt.sudo;<command>firewall-cmd --reload</command></screen>
+    </step>
+    <step xml:id="pmlogger-config">
+      <para>
+        在监控系统上的 <filename>/etc/pcp/pmlogger/control.d/</filename> 目录下，为每个客户端创建一个 <command>pmlogger</command> 配置文件，例如 <filename>/etc/pcp/pmlogger/control.d/<replaceable>CLIENT</replaceable></filename>，内容如下：
+      </para>
+<screen>$version=1.1
+
+<replaceable>CLIENT_HOSTNAME</replaceable> n n PCP_ARCHIVE_DIR/<replaceable>CLIENT</replaceable> -N -r -T24h10m -c config.default -v 100Mb</screen>
+      <para>
+        <replaceable>CLIENT_HOSTNAME</replaceable> 必须可在 DNS 中解析；您也可以改用 IP 地址或完全限定的域名（FQDN）。有关配置文件格式的详细信息，请参阅 <xref linkend="sec-control-local"/>。
+      </para>
+      <warning>
+        <title>预先创建归档目录导致日志记录无提示地失败</title>
+        <para>
+          请勿预先创建 <filename>PCP_ARCHIVE_DIR/<replaceable>CLIENT</replaceable></filename>（默认为 <filename>/var/log/pcp/pmlogger/<replaceable>CLIENT</replaceable></filename>），而应让 <command>pmlogger</command> 自行创建该目录，以确保其所有权设置正确。如果该目录已存在且所有者为 <systemitem class="username">root</systemitem>，则 <command>pmlogger</command>&mdash;以 <systemitem class="username">pcp</systemitem> 用户身份运行&mdash;将无法在其中写入锁文件，导致日志记录失败，且没有明显的错误提示。
+        </para>
+      </warning>
+    </step>
+    <step>
+      <para>
+        触发检查，以便 <command>pmlogger</command> 立即应用新的配置文件，而无需等待 <systemitem>pmlogger_check.timer</systemitem> 的下一次计划运行：
+      </para>
+<screen>&prompt.sudo;<command>systemctl start pmlogger_check.service</command></screen>
+    </step>
+    <step>
+      <para>
+        确认正在从客户端收集指标：
+      </para>
+<screen>&prompt.user;<command>ls</command> -l /var/log/pcp/pmlogger/<replaceable>CLIENT</replaceable>/
+
+total 288
+-rw-r--r--. 1 pcp pcp  35032 Sep  3 16:07 20260903.16.07.0
+-rw-r--r--. 1 pcp pcp    904 Sep  3 16:07 20260903.16.07.index
+-rw-r--r--. 1 pcp pcp 219161 Sep  3 16:07 20260903.16.07.meta
+-rw-r--r--. 1 pcp pcp    276 Sep  3 16:07 Latest
+-rw-r--r--. 1 pcp pcp  27174 Sep  3 16:07 pmlogger.log</screen>
+    </step>
+  </procedure>
+</topic>

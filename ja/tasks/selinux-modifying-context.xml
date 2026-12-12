@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="modify-context-type"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>カスタムファイルコンテキストの管理</title><!-- can be changed via merge
+in the assembly -->
+    <!-- add author's e-mail -->
+    <meta name="maintainer" content="jsindelarova@suse.com" its:translate="no"/>
+    <abstract><!-- can be changed via merge in the assembly -->
+      <para>
+       このトピックでは、&selnx; ファイルコンテキストの変更について説明します。
+      </para>
+    </abstract>
+  </info>
+  <para>
+    制限されたサービスの設定ファイルやその他のファイルのデフォルトの場所を変更する場合、セキュリティコンテキストを定義または変更する必要がある可能性が高いです。これらのコンテキストは <emphasis>ラベル</emphasis> とも呼ばれ、&selnx; によって特定のファイルに付加されます。
+  </para>
+  <para>
+    例えば、Webサーバーがデフォルトの場所とは異なるカスタムディレクトリからWebページを提供するように構成されている場合、この操作を許可するために、対応する &selnx; ファイルコンテキストも更新する必要があります。
+  </para>
+  <para>
+    カスタムの場所にあるファイルのセキュリティコンテキストを永続的に更新するには、<command>semanage fcontext</command> コマンドを使用できます。このコマンドは、新しいファイルコンテキストをポリシーに書き込みます。さらに、ファイルシステムにポリシーの変更を反映させるために、その後で <command>restorecon</command> コマンドを実行する必要があります。
+  </para>
+  <para>
+    ワークロードの &selnx; コンテキストを更新する際の課題は、カスタマイズ中にどの &selnx; コンテキストが必要かを判断することです。ファイルシステム内のセキュリティコンテキストとファイルのすべてのマッピングを一覧表示するには、以下を使用します。
+  </para>
+<screen>&prompt.root;<command>semanage fcontext -l</command></screen>
+  <para>
+    これにより、正規表現の長いリストと、それらがどのファイルタイプに一致するか、およびファイルにどのセキュリティコンテキストが割り当てられるかが表示されます。これを検索して、適切なラベルを見つけることができます。
+  </para>
+  <example xml:id="ex-selnx-semanage">
+    <title>デフォルトのファイルコンテキストの表示</title>
+<screen>&prompt.root;<command>semanage fcontext -l | less</command>
+&selnx; fcontext                                   type               Context
+
+/                                                  directory          system_u:object_r:root_t:s0
+/.*                                                all files          system_u:object_r:default_t:s0
+/[^/]+                                             regular file       system_u:object_r:etc_runtime_t:s0
+/\.autofsck                                        regular file       system_u:object_r:etc_runtime_t:s0
+/\.autorelabel                                     regular file       system_u:object_r:etc_runtime_t:s0
+/\.journal                                         all files          X:&gt;&gt;None&gt;&gt;
+/\.suspended                                       regular file       system_u:object_r:etc_runtime_t:s0
+/a?quota\.(user|group)                             regular file       system_u:object_r:quota_db_t:s0
+/afs                                               directory          system_u:object_r:mnt_t:s0
+/bin                                               directory          system_u:object_r:bin_t:s0
+/bin/.*                                            all files          system_u:object_r:bin_t:s0</screen>
+  </example>
+  <para>
+    別の方法として、カスタムパスを持つサービスの &selnx; マニュアルページを参照し、設定する必要があるタイプを確認します。マニュアルページの命名規則は <command>SERVICE_selinux</command> です。例えば、Webサーバーの &selnx; マニュアルページは <command>httpd_selinux</command> という名前です。
+  </para>
+  <para>
+    カスタムパスに適したタイプを特定したら、<command>semanage fcontext</command> を使用し、<literal>TYPE</literal> とカスタムファイルパスに一致する正規表現 <literal>REGEX</literal> を指定して設定できます。
+  </para>
+<screen>
+ &prompt.root;<command>semanage fcontext -a -t TYPE REGEX</command>
+</screen>
+  <para>
+    例えば、<filename>/srv/wwwcustom</filename> 配下のすべてのファイルにタイプ <literal>httpd_sys_content_t</literal> を設定するには、次のようにします。
+  </para>
+<screen>
+ &prompt.root;<command>semanage fcontext -a -t httpd_sys_content_t "/srv/wwwcustom(/.*)?"</command>
+</screen>
+  <para>
+   <command>matchpathcon</command> コマンドを使用して、変更が正しく設定されているかを確認できます。
+  </para>
+<screen>
+&prompt.root;<command>matchpathcon /srv/wwwcustom</command>
+/srv/wwwcustom	system_u:object_r:httpd_sys_content_t:s0
+</screen>
+  <para>
+  次に、セキュリティコンテキストをリセットして、そのディレクトリのセキュリティコンテキストをファイルシステムに反映させます。
+  </para>
+<screen>
+&prompt.root;<command>restorecon -Rv /srv/wwwcustom</command>
+</screen>
+  <tip>
+    <title>デフォルトの場所とカスタムの場所のラベル間に等価性を設定する</title>
+    <para>
+      ファイルシステムでデフォルトとは異なる場所を使用している場合、デフォルトの場所に割り当てられるはずのセキュリティコンテキストを確認し、それを新しい場所に割り当てることができます。たとえば、Webサーバーがデフォルトでコンテンツを提供する場所は <filename>/srv/www</filename> です。これを <filename>/srv/wwwcustom</filename> に移動するとします。デフォルトの場所のラベルを確認します。
+    </para>
+<screen>
+&prompt.root;<command>matchpathcon /srv/www</command>
+/srv/www	system_u:object_r:httpd_sys_content_t:s0
+</screen>
+    <para>
+      新しいカスタムの場所のラベルを確認します。
+    </para>
+<screen>
+&prompt.root;<command>matchpathcon /srv/wwwcustom</command>
+/srv/wwwcustom	system_u:object_r:var_t:s0
+</screen>
+    <para>
+      次のコマンドを実行して、/srv/www と /srv/wwwcustom の間に等価性を設定します。
+    </para>
+<screen>
+&prompt.root;<command>semanage fcontext -a -e /srv/www /srv/wwwcustom</command>
+</screen>
+    <para>
+      これで、新しいカスタムの場所はデフォルトの場所と同じラベルを持つようになります。
+    </para>
+<screen>
+&prompt.root;<command>matchpathcon /srv/wwwcustom</command>
+/srv/wwwcustom	system_u:object_r:httpd_sys_content_t:s0
+</screen>
+    <para>
+      次に、ファイルシステムのセキュリティコンテキストをリセットします。
+    </para>
+<screen>
+&prompt.root;<command>restorecon -Rv /srv/wwwcustom</command>
+</screen>
+    <para>
+      これでワークロードが期待どおりに動作するはずです。
+    </para>
+  </tip>
+  <para>
+    カスタマイズを元に戻す場合は、次のコマンドを実行します。
+  </para>
+<screen>
+ &prompt.root;<command>semanage fcontext -d "/srv/wwwcustom(/.*)?"</command>
+</screen>
+</topic>

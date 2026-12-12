@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="systemd-convert-sysv" xml:lang="ja-jp"
+ role="task"
+ xmlns="http://docbook.org/ns/docbook" version="5.1"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink">
+  <info>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <title>SysV initを&systemd;に変換する </title>
+</info>
+<para>
+SysV initは、古いLinux配布パッケージで使用されている従来の初期化システムです。initと呼ばれることも多いです。レガシーなSysV initスクリプトを&systemd;サービスユニットに変換するには、手続き型のシェルスクリプトを宣言型の設定ファイルに置き換える必要があります。SysVモデルでは、サービスは<filename>/etc/init.d/</filename>内のスクリプトを介して管理され、case文を使用して開始、停止、再起動のアクションを処理します。&systemd;では、<filename>/etc/systemd/system/</filename>に配置されたユニットファイルを使用し、キーと値のペアでサービスの動作を定義します。
+</para>
+<procedure>
+<step><para>既存のスクリプトを<filename>/etc/init.d/</filename>で開き、LSB（Linux Standard Base）ヘッダーを探します。このブロックには、新しいユニットファイルに必要な設定が含まれています。</para></step>
+ <step><para><filename>/etc/systemd/system/</filename>に新しい<literal>.service</literal>ファイルを作成し、収集したメタデータを使用します。
+ </para></step>
+<step><para>新しいサービスを読み込んでテストします。作業を完了する前に、&systemd;に新しいファイルをスキャンさせ、そのサービスの起動を試みます。
+</para></step>
+<step><para>収集したメタデータを使用して<literal>.service</literal>ユニットファイルを作成します。</para></step>
+  <step><para>起動時に新しいサービスを有効にします：</para>
+  <screen>&prompt.sudo; <command>systemctl enable <replaceable>NEW_SERVICE</replaceable></command> </screen>
+ <para>混乱を避けるため、古いスクリプトを<filename>/etc/init.d/</filename>から安全に削除または移動できるようになりました。</para>
+</step>
+</procedure>
+<para>以下の例では、<literal>boot.local</literal>と<literal>after.local</literal>が使用されています。</para>
+  <example>
+  <title><literal>boot.local</literal>と<literal>after.local</literal>を&systemd;に変換する</title>
+  <para><filename>/etc/init.d/boot.local</filename>や<filename>/etc/init.d/after.local</filename>のようなSysV initスクリプトファイルは、ブートプロセスの最後にカスタムコマンドやスクリプトを実行するために使用されていました。</para>
+   <para>&systemd;環境で独自のスタートアップスクリプトを実行するには、カスタム&systemd;サービスユニットファイルを作成することをお勧めします。<literal>boot.local</literal>スクリプトは通常、ブートプロセスの非常に早い段階で実行されますが、<literal>after.local</literal>はほとんどのシステムサービスが起動した後に実行されます。
+</para>
+  <procedure>
+  <step>
+ <para><emphasis role="bold">スクリプトを作成します：</emphasis>コマンドを含むスクリプトファイルを作成し、実行可能にします。次に例を示します。</para>
+<itemizedlist>
+<listitem><para><literal>boot.local</literal>アクションについては、<filename>/usr/local/bin/my.early-boot.sh</filename>を作成します </para></listitem>
+<listitem><para><literal>after.local</literal>アクションについては、<filename>/usr/local/bin/my.late-boot.sh</filename>を作成します </para></listitem>
+</itemizedlist>
+</step>
+<step>
+  <para><emphasis role="bold">&systemd;ユニットファイルを作成します：</emphasis><filename>/etc/systemd/system/</filename>ディレクトリに<literal>.service</literal>ユニットファイルを作成します。次に例を示します。</para>
+ <itemizedlist>
+ <listitem><para><literal>boot.local</literal>の場合、このサービスは基本的なシステム初期化の前に実行される必要があります。サービスファイル<filename>/etc/systemd/system/my-early-boot.service</filename>を作成します：</para>
+<screen>[Unit]
+  Description=My early startup script
+  DefaultDependencies=no
+  After=basic.target
+  Before=basic.target sysinit.target shutdown.target
+
+  [Service]
+  Type=oneshot
+  ExecStart=/usr/local/bin/my-early-boot.sh
+  RemainAfterExit=yes
+
+  [Install]
+  WantedBy=basic.target
+</screen>
+<itemizedlist>
+ <listitem><para> <literal>Type=oneshot</literal>は、一度実行されて終了するスクリプトに適しています。</para></listitem>
+ <listitem><para> <literal>DefaultDependencies=no</literal>および<literal> After/Before</literal>により、<literal>boot.local</literal>と同等のタイミングで実行されることが保証されます。
+ </para></listitem>
+</itemizedlist>
+</listitem>
+ <listitem><para><literal>after.local</literal>の場合、このサービスは後で、通常はマルチユーザー環境の準備が整ったときに実行される必要があります。ネットワークが稼働していることに依存する場合は、<literal>After=network-online.target</literal>を追加します。<filename>/etc/systemd/system/my-late-boot.service:</filename>を作成します：</para>
+<screen>[Unit]
+  Description=My late startup script
+  # Add After=network-online.target if your script needs network access
+  After=multi-user.target
+
+  [Service]
+  Type=oneshot
+  ExecStart=/usr/local/bin/my-late-boot.sh
+  RemainAfterExit=yes
+
+  [Install]
+  WantedBy=multi-user.target
+  </screen>
+</listitem>
+</itemizedlist>
+ </step>
+ <step>
+  <para><emphasis role="bold">&systemd;マネージャーをリロードします：</emphasis>ファイルを作成した後、&systemd;マネージャーの設定をリロードし、新しいサービスが起動時に実行されるように有効化します：
+ </para>
+ <screen>&prompt.sudo; systemctl daemon-reload</screen>
+ <screen>&prompt.sudo; systemctl enable my-early-boot.service</screen>
+ <screen>&prompt.sudo; systemctl enable my-late-boot.service</screen>
+  </step>
+  <step>
+    <para><emphasis role="bold">サービスを有効化します：</emphasis>新しいサービスが起動時に実行されるように有効化します：
+   </para>
+   <screen>&prompt.sudo; systemctl enable my-early-boot.service</screen>
+   <screen>&prompt.sudo; systemctl enable my-late-boot.service</screen>
+    </step>
+ <step>
+  <para><emphasis role="bold">検証：</emphasis>新しいサービスが期待どおりに動作していることを検証するには：</para>
+ <screen>&prompt.sudo; systemctl status my-early-boot.service</screen>
+ <screen>&prompt.sudo; systemctl status my-late-boot.service</screen>
+ <para>期待される出力は、両方とも<literal>Type=oneshot</literal>であり、一度だけ実行されるため、正常な終了コードで<literal>Active: inactive (dead)</literal>と表示されることです。
+</para>
+ </step>
+</procedure>
+</example>
+<para>&systemd;は現在、<phrase os="sles"> &productname; 16</phrase> <phrase os="sle4sap"></phrase>のデフォルトかつ唯一の初期化システムです。</para>
+</topic>

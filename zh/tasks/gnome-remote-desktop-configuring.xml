@@ -1,0 +1,248 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="task-configuring-gnome-remote-desktop"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>配置 &gnome; 远程桌面</title>
+    <meta name="maintainer" content="cwickert@suse.com" its:translate="no"/>
+    <abstract><!-- can be changed via merge in the assembly -->
+      <para>
+        本节介绍如何配置 &gnome; 远程桌面，使其与 &gnome; 显示管理器 (GDM) 集成。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="task-example-introduction">
+    <title>简介</title>
+    <para>
+      GNOME 远程桌面支持与 GNOME 显示管理器集成，以实现远程登录功能。其工作原理为：远程用户首先通过系统级身份凭证进行身份验证，访问图形登录界面，随后使用个人用户身份凭证登录系统。
+    <!-- cwickert 2025-07-10: FIXME next sentence out until we describe VNC as well. --><!-- This feature is only available via the RDP protocol. --></para>
+  </section>
+  <section xml:id="task-example-requirements">
+    <title>要求</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          一台运行 &gnome; 桌面环境并充当服务器的 &sle; 系统。在安装系统时，您可以通过 <menuchoice><guilabel>软件</guilabel> <guilabel>修改选择</guilabel> <guilabel>&gnome; 桌面环境 (Wayland)</guilabel></menuchoice> 选择 &gnome;。对于已运行的系统，可通过命令 <command>zypper in -t pattern gnome</command> 安装 &gnome;。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          一个或多个客户端，客户端需安装 <command>gnome-connections</command>、<command>remmina</command> 或其他支持 RDP 协议的查看器。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="task-configure-gnome-remote-desktop">
+    <title>配置</title>
+    <para>
+      以下过程介绍如何配置 &gnome; 远程桌面，使其与 &gnome; 显示管理器集成。
+    </para>
+    <procedure>
+      <title>配置 &gnome; 远程桌面 </title>
+      <!-- <para>
+        A short introduction to the procedure.
+      </para> -->
+      <step xml:id="st-gnome-remote-desktop-create-directory">
+        <para>
+          创建用于存储 TLS 加密密钥和证书的目录：
+        </para>
+<screen>&prompt.sudo;-u gnome-remote-desktop <command>mkdir</command> -p <filename>~gnome-remote-desktop/.local/share/gnome-remote-desktop/</filename></screen>
+        <para>
+          安装 <package>gnome-remote-desktop</package> 软件包时，会自动创建 <systemitem class="username">gnome-remote-desktop</systemitem> 用户。其 <filename>home</filename> 目录为 <filename>/var/lib/gnome-remote-desktop</filename>。
+        </para>
+      </step>
+      <step xml:id="st-grd-tls">
+        <para>
+          生成用于加密的 TLS 密钥和证书，具体有以下两种方式：
+        </para>
+        <stepalternatives>
+          <step xml:id="st-gnome-remote-desktopopenssl">
+            <para>
+              通过 <command>openssl</command> 生成。要生成一个 4096 位且有效期为 365 天的 RSA 密钥，请运行以下命令：
+            </para>
+<screen>&prompt.sudo;-u gnome-remote-desktop <command>openssl</command> req -new -newkey rsa:4096 -days 365 -nodes -x509 -subj \
+  /C=<replaceable>COUNTRY_CODE</replaceable>/ST=<replaceable>STATE</replaceable>/L=<replaceable>LOCALITY</replaceable>/O=<replaceable>ORGANIZATION</replaceable>/CN=&exampledomain1; \
+  -out <filename>~gnome-remote-desktop/.local/share/gnome-remote-desktop/tls.crt</filename> \
+  -keyout <filename>~gnome-remote-desktop/.local/share/gnome-remote-desktop/tls.key</filename></screen>
+            <para>
+              请替换命令中的国家代码、州省、城市、组织和通用名称，或省略不需要的参数。国家代码需使用 <citetitle>ISO 3166-1 alpha-2</citetitle> 双字母代码，相关信息可从 <link xlink:href="https://www.iso.org/obp/ui/#search/code/"></link> 上查询。
+            </para>
+          </step>
+          <step xml:id="st-gnome-remote-desktop-certificate-gnutls">
+            <para>
+              如果希望通过交互式命令引导证书生成流程，可使用 <package>gnutls</package> 软件包中的 <command>certtool</command> 工具：
+            </para>
+<screen>&prompt.sudo;<command>zypper</command> in gnutls
+&prompt.sudo;-u gnome-remote-desktop <command>certtool</command> --generate-privkey \
+ --outfile <filename>~gnome-remote-desktop/.local/share/gnome-remote-desktop/tls.key</filename>
+&prompt.sudo;-u gnome-remote-desktop <command>certtool</command> --generate-self-signed \
+ --load-privkey <filename>~gnome-remote-desktop/.local/share/gnome-remote-desktop/tls.key</filename></screen>
+          </step>
+        </stepalternatives>
+      </step>
+      <step xml:id="st-gnome-remote-desktop-configure">
+        <para>
+          使用 <command>grdctl</command> 配置 GNOME 远程桌面。
+        </para>
+        <substeps>
+          <step xml:id="st-gnome-remote-desktop-configure-encryption-key">
+            <para>
+              设置加密密钥：
+            </para>
+<screen>&prompt.sudo;<command>grdctl</command> --system rdp set-tls-key <filename>~gnome-remote-desktop/.local/share/gnome-remote-desktop/tls.key</filename></screen>
+          </step>
+          <step xml:id="st-gnome-remote-desktop-configure-encryption-cert">
+            <para>
+              设置加密证书：
+            </para>
+<screen>&prompt.sudo;<command>grdctl</command> --system rdp set-tls-cert <filename>~gnome-remote-desktop/.local/share/gnome-remote-desktop/tls.crt</filename></screen>
+          </step>
+          <step xml:base="st-gnome-remote-desktop-configure-system-credentials">
+            <para>
+              设置用于通过 RDP 访问登录管理器的系统身份凭证：
+            </para>
+<screen>&prompt.sudo;<command>grdctl</command> --system rdp set-credentials</screen>
+            <para>
+              此处的用户名和口令组合与个人用户身份凭证不同。所有用户均需使用此 RDP 系统身份凭证访问 &gnome; 显示管理器，再通过个人用户身份凭证登录。
+            </para>
+          </step>
+          <step xml:id="st-gnome-remote-desktop-enable-rdp">
+            <para>
+              启用 RDP 协议：
+            </para>
+<screen>&prompt.sudo;<command>grdctl</command> --system rdp enable</screen>
+          </step>
+        </substeps>
+      </step>
+      <step xml:id="st-enable-gnome-remote-desktop-service">
+        <para>
+          启用并启动 &gnome; 远程桌面服务：
+        </para>
+<screen>&prompt.sudo;<command>systemctl</command> enable --now gnome-remote-desktop.service</screen>
+      </step>
+      <step xml:id="st-open-firewall-gnome-remote-desktop">
+        <para>
+          开放防火墙默认 RDP 端口的连接权限：
+        </para>
+<screen>&prompt.sudo;<command>firewall-cmd</command> --permanent --add-service=rdp
+&prompt.sudo;<command>firewall-cmd</command> --reload</screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="task-gnome-remote-desktop-summary">
+    <title>摘要</title>
+    <para>
+      至此，&gnome; 远程桌面服务器已配置完毕。可通过 <command>gnome-connections</command>、<command>remmina</command> 或其他支持 RDP 协议的查看器连接该系统。
+    </para>
+  </section>
+  <section xml:id="task-gnome-remote-desktop-troubleshooting">
+    <title>查错</title>
+    <para>
+      如果连接远程桌面服务器时遇到问题，可按以下步骤进行查错。
+    </para>
+    <procedure>
+      <step>
+        <para>
+          如果能连接到 &gnome; 显示管理器，但以用户身份登录时遇到问题，可尝试通过 <command>ssh</command> 连接以验证用户口令是否正确。
+        </para>
+      </step>
+      <step>
+        <para>
+          如果能连接到远程桌面服务器，但 &gnome; 远程桌面不接受 RDP 连接的系统身份凭证，则可能是因为在服务已运行时配置了身份凭证。需重启服务以应用更改：
+        </para>
+<screen>&prompt.sudo;<command>systemctl</command> restart gnome-remote-desktop.service</screen>
+      </step>
+      <step>
+        <para>
+          如果 RDP 系统身份凭证仍不被接受，可重置身份凭证：
+        </para>    
+<screen>&prompt.sudo;<command>grdctl</command> --system rdp clear-credentials
+&prompt.sudo;<command>grdctl</command> --system rdp set-credentials
+&prompt.sudo;<command>systemctl</command> restart gnome-remote-desktop.service</screen>
+      </step>
+      <step>
+        <para>
+          如果使用 RDP 查看器无法连接到远程桌面服务器，请检查 gnome-remote-desktop 服务是否正在运行：
+        </para>
+<screen>&prompt.sudo;<command>systemctl</command> status gnome-remote-desktop</screen>
+        <stepalternatives>
+          <step>
+            <para>
+              如果服务未运行，则启动该服务：
+            </para>
+<screen>&prompt.sudo;<command>systemctl</command> start gnome-remote-desktop.service</screen>
+          </step>
+          <step>
+            <para>
+              如果 &systemd; 提示 <systemitem class="daemon">gnome-remote-desktop.service</systemitem> 的配置已更改，需让 &systemd; 重新加载配置并重启服务：
+            </para>
+<screen>&prompt.sudo;<command>systemctl</command> daemon-reload
+&prompt.sudo;<command>systemctl</command> restart gnome-remote-desktop.service</screen>
+          </step>
+        </stepalternatives>
+      </step>
+      <step>
+        <para>
+          检查 &gnome; 显示管理器是否正在运行：
+        </para>
+<screen>&prompt.sudo;<command>systemctl</command> status display-manager.service</screen>
+        <para>
+          如果出现警告信息，则重启显示管理器：
+        </para>
+<screen>&prompt.sudo;<command>systemctl</command> restart display-manager.service</screen>
+      </step>
+      <step>
+        <para>
+          检查 <systemitem class="daemon">gnome-remote-desktop</systemitem> 是否在默认 RDP 端口 3389 上侦听：
+        </para>
+<screen>&prompt.sudo;<command>ss</command> -tulnp | grep :3389</screen>
+      </step>
+      <step>
+        <para>
+          检查防火墙端口是否已开放：
+        </para>
+<screen>&prompt.sudo;<command>firewall-cmd</command> --query-service=rdp</screen>   
+      </step>
+      <step>
+        <para>
+          检查客户端是否能连接到远程桌面服务器。
+        </para>
+        <substeps>
+          <step>
+            <para>
+              如果通过主机名连接服务器，检查客户端是否能正确解析该主机名：
+            </para>
+<screen>&prompt.user;<command>host</command> <replaceable>SERVER_HOST_NAME</replaceable></screen>
+            <para>
+              如果无法解析服务器主机名，尝试通过 IP 地址连接。
+            </para>
+          </step>
+          <step>
+            <para>
+              如果 RDP 查看器无法通过 IP 地址连接远程桌面服务器，尝试 ping 服务器：
+            </para>
+<screen>&prompt.user;<command>ping</command> -c 5 <replaceable>SERVER_IP</replaceable></screen>
+            <para>
+              如果能 ping 通 IP 地址，尝试通过该 IP 地址连接远程桌面服务器。如果无法 ping 通，则检查网络设置。
+            </para>
+          </step>
+        </substeps>
+      </step>
+    </procedure>
+  </section>
+</topic>

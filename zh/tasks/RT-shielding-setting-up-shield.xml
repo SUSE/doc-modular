@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="rt-shielding-resources-creating-shield"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>设置 CPU 屏蔽</title><!-- can be changed via merge
+in the assembly -->
+    <!-- add author's e-mail -->
+    <meta name="maintainer" content="jsindelarova@suse.com" its:translate="no"/>
+    <abstract><!-- can be changed via merge in the assembly -->
+      <para>
+       基本思路是为主要的敏感工作负载设置一个 cpuset，并为支持任务设置一个互补的 cpuset。资源是自上而下分配的，因此我们必须考虑系统上的所有顶级 cgroup，以确保为主要工作负载进行适当的分配。默认情况下，&systemd; 会创建以下单元：<filename>init.scope</filename>、<filename>system.slice</filename>、<filename>user.slice</filename> 和 <filename>machine.slice</filename>。您可以使用标准的切片插入式文件或动态 systemctl 命令建立系统范围的 CPU 屏蔽。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="rt-shielding-resources-creating-shield-dropin">
+  <title>使用插入式文件设置 systemd CPU 屏蔽</title>
+   <para>
+    这种方法将标准系统进程隔离在未屏蔽的 CPU 核心上，同时为实时应用程序创建一个专用切片。
+    </para>
+  <procedure xml:id="pro-setup-cpu-shield">
+        <step>
+      <para>
+        为 <filename>init.scope</filename>、<filename>system.slice</filename>、<filename>user.slice</filename> 和 <filename>machine.slice</filename> 创建插入式配置文件（例如 <filename>40-shielding.conf</filename>），并指定非屏蔽 CPU 核心。
+      </para>
+      <itemizedlist>
+      <listitem>
+      <para>对于 <filename>init.scope</filename>，运行：</para>
+      <screen>&prompt.sudo;<command>cat /etc/systemd/system/init.scope.d/40-shielding.conf</command>
+[Scope]
+AllowedCPUs=0-1
+</screen>
+      </listitem>
+      <listitem>
+      <para>对于 <filename>system.slice</filename>，运行：</para>
+      <screen>&prompt.sudo;<command>cat /etc/systemd/system/system.slice.d/40-shielding.conf</command>
+[Slice]
+AllowedCPUs=0-1
+</screen>
+      </listitem>
+      <listitem>
+      <para>对于 <filename>user.slice</filename>，运行：</para>
+      <screen>&prompt.sudo;<command>cat /etc/systemd/system/user.slice.d/40-shielding.conf</command>
+[Slice]
+AllowedCPUs=0-1
+</screen>
+      </listitem>
+      <listitem>
+      <para>对于 <filename>machine.slice</filename>，运行：</para>
+      <screen>&prompt.sudo;<command>cat /etc/systemd/system/machine.slice.d/40-shielding.conf</command>
+[Slice]
+AllowedCPUs=0-1
+</screen>
+      </listitem>
+      </itemizedlist> 
+    </step>
+    <step>
+      <para>
+        在 <filename>/etc/systemd/system/workload.slice</filename> 创建自定义工作负载切片文件，以将隔离的核心专门分配给实时任务。
+      </para>
+      <screen>&prompt.sudo;<command>cat /etc/systemd/system/workload.slice</command>
+[Slice]
+AllowedCPUs=2-15</screen>
+    </step>
+    <step>
+      <para>
+        重新加载 systemd 管理器配置以应用新的单元文件。
+      </para>
+      <screen>&prompt.sudo;<command>systemctl daemon-reload</command></screen>
+      <para>
+      命令输出确认了分配给该切片的屏蔽范围，即 2-15。
+      </para>
+    </step>
+    <step>
+      <para>
+        通过检查 cgroup 文件系统中的 <filename>cpuset.cpus</filename> 文件来验证 CPU 分配。
+      </para>
+      <screen>&prompt.sudo;<command>cat /sys/fs/cgroup/workload.slice/cpuset.cpus</command>
+2-15</screen>
+    </step>
+  </procedure>
+  </section>
+  <section xml:id="rt-shielding-resources-creating-shield-systemctl">
+  <title>使用 <command>systemctl</command> 设置 systemd CPU 屏蔽</title>
+  <para>
+  标准切片也可以使用 <command>systemctl set-property</command> 动态限制。例如，要将操作系统限制在核心 0&dash;2 上：
+  </para>
+  <itemizedlist>
+  <listitem>  
+  <para>对于 <filename>init.scope</filename>，运行：</para>
+  <screen>&prompt.sudo;<command>systemctl set-property init.scope AllowedCPUs=0-2</command></screen>
+  </listitem>
+  <listitem>
+  <para>对于 <filename>system.slice</filename>，运行：</para>
+  <screen>&prompt.sudo;<command>systemctl set-property system.slice AllowedCPUs=0-2</command></screen>
+  </listitem>
+  <listitem>
+  <para>对于 <filename>user.slice</filename>，运行：</para>
+  <screen>&prompt.sudo;<command>systemctl set-property user.slice AllowedCPUs=0-2</command></screen>
+  </listitem>
+  </itemizedlist>
+  </section>
+</topic>

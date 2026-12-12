@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_concepts.xml -->
+
+<topic xml:id="ha-architecture"
+ role="concept" xml:lang="fr-fr"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Présentation de l'architecture</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+         Cette section explique l'architecture d'une grappe &sleha; et comment les différents composants interagissent.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="ha-architecture-layers">
+    <title>Couches de l'architecture</title>
+    <para>
+      &sleha; possède une architecture en couches. La figure suivante montre les différentes couches et leurs composants associés.
+    </para>
+    <figure xml:id="fig-ha-architecture-layers">
+      <title>Architecture d'une grappe &sleha;</title>
+      <mediaobject>
+      <imageobject role="fo">
+        <imagedata fileref="ha-cluster-stack-arch.svg" width="100%"/>
+      </imageobject>
+      <imageobject role="html">
+        <imagedata fileref="ha-cluster-stack-arch.svg" width="100%"/>
+      </imageobject>
+      <textobject role="description">
+        <phrase>
+          Ce diagramme représente les couches de composants sur deux nœuds de grappe. Certains composants sont locaux au nœud et certains communiquent entre les nœuds, comme &corosync; et la CIB.
+        </phrase>
+      </textobject>
+      </mediaobject>
+    </figure>
+    <variablelist>
+      <varlistentry>
+        <term>Appartenance et messagerie (&corosync;)</term>
+        <listitem>
+          <para>
+            Le &cce; est un système de communication de groupe qui fournit une messagerie ainsi que des informations sur l'appartenance à la grappe et le quorum.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Gestionnaire de ressources de grappe (&pace;)</term>
+        <listitem>
+          <para>
+            &pace; est le gestionnaire de ressources de grappe qui réagit aux événements se produisant dans la grappe. Il peut s'agir de noeuds qui rejoignent ou quittent la grappe, d'une défaillance de ressources ou d'activités planifiées telles qu'une maintenance, par exemple. Le daemon <systemitem>pacemakerd</systemitem> lance et surveille tous les autres daemons associés.
+          </para>
+          <para>
+            Les composants suivants font également partie de la couche &pace; :
+          </para>
+          <itemizedlist>
+            <listitem>
+              <para>
+                <emphasis role="bold">Base de données d'informations sur la grappe (CIB)</emphasis>
+              </para>
+              <para>
+                Sur chaque nœud, &pace; tient à jour la base de données d'informations de la grappe (CIB). Il s'agit d'une représentation XML de la configuration de la grappe (notamment les options de la grappe, les noeuds, les ressources, les contraintes et les relations entre ces éléments). La CIB reflète également le statut actuel de la grappe. Le gestionnaire de la CIB (<systemitem>pacemaker-based</systemitem>) assure la synchronisation de cette dernière dans l'ensemble de la grappe et gère la configuration de lecture et d'écriture de la grappe ainsi que son statut.
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                <emphasis role="bold">Coordinateur désigné (DC)</emphasis>
+              </para>
+              <para>
+                Le daemon <systemitem>pacemaker-controld</systemitem> est le contrôleur de grappe qui coordonne toutes les actions. Ce daemon dispose d'une instance sur chaque noeud de grappe, mais une seule instance est choisie pour faire office de coordinateur désigné. Le coordinateur désigné est élu au démarrage des services de grappe, ou lorsque le DC actuel échoue ou quitte la grappe. Le coordinateur désigné décide si une modification à l'échelle de la grappe doit être effectuée, telle que l'isolation d'un noeud ou le déplacement de ressources.
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                <emphasis role="bold">Planificateur</emphasis>
+              </para>
+              <para>
+                Le planificateur s'exécute sur chaque noeud en tant que daemon <systemitem>pacemaker-schedulerd</systemitem>, mais n'est actif que sur le coordinateur désigné. Lorsqu'une transition de grappe est nécessaire, le planificateur calcule l'état suivant attendu de la grappe et détermine les actions à planifier pour atteindre ce dernier.
+              </para>
+            </listitem>
+          </itemizedlist>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Exécuteur local</term>
+        <listitem>
+          <para>
+            L'exécuteur local est situé entre la couche &pace; et la couche des ressources sur chaque nœud. Le daemon <systemitem>pacemaker-execd</systemitem> permet à &pace; de démarrer, d'arrêter et de surveiller les ressources.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Ressources et agents de ressources</term>
+        <listitem>
+          <para>
+            Dans une grappe &ha;, les services qui doivent être hautement disponibles sont appelés <emphasis>ressources</emphasis>. Les agents de ressources (RA) sont des scripts qui démarrent, arrêtent et surveillent les ressources de la grappe.
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+
+  <section xml:id="ha-architecture-process">
+    <title>Flux du traitement</title>
+    <para>
+      De nombreuses actions effectuées dans la grappe provoquent un changement à l'échelle de celle-ci, par exemple, l'ajout ou la suppression d'une ressource de grappe ou la modification des contraintes de ressource. L'exemple suivant explique ce qui se passe dans la grappe lorsque vous effectuez une telle action :
+    </para>
+    <example>
+      <title>Traitement de la grappe lorsque vous ajoutez une nouvelle ressource</title>
+    <procedure>
+      <step>
+        <para>
+          Vous utilisez &crmshell; ou &hawk; pour ajouter une nouvelle ressource de grappe. Vous pouvez effectuer cette opération à partir de tout noeud de la grappe. L'ajout de la ressource modifie la CIB.
+        </para>
+      </step>
+      <step>
+        <para>
+          La modification de la CIB est répliquée sur tous les noeuds de la grappe.
+        </para>
+      </step>
+      <step>
+        <para>
+          À partir des informations contenues dans la CIB, <systemitem>pacemaker-schedulerd</systemitem> calcule l'état idéal de la grappe et la manière dont il doit être atteint. Il fournit une liste d'instructions au coordinateur désigné.
+        </para>
+      </step>
+      <step>
+        <para>
+          Le contrôleur désigné envoie, via &corosync;, des commandes qui sont reçues par les instances <systemitem>pacemaker-controld</systemitem> sur les autres nœuds.
+        </para>
+      </step>
+      <step>
+        <para>
+          Chaque noeud utilise son exécuteur local (<systemitem>pacemaker-execd</systemitem>) pour effectuer des modifications de ressources. Le daemon <systemitem>pacemaker-execd</systemitem> ignore la grappe et interagit directement avec les agents de ressources.
+        </para>
+      </step>
+      <step>
+        <para>
+          Tous les noeuds rendent compte des résultats de leurs opérations au coordinateur désigné.
+        </para>
+      </step>
+      <step>
+        <para>
+          Si une isolation est nécessaire, <systemitem>pacemaker-fenced</systemitem> appelle l'agent d'isolation pour isoler le noeud.
+        </para>
+      </step>
+      <step>
+        <para>
+          Une fois que le coordinateur désigné a conclu que toutes les opérations requises ont été effectuées avec succès, la grappe revient à un état inactif et attend d'autres événements.
+        </para>
+      </step>
+      <step>
+        <para>
+          Si une quelconque opération n'a pas été effectuée comme prévu, <systemitem>pacemaker-schedulerd</systemitem> est à nouveau invoqué avec les nouvelles informations enregistrées dans la CIB.
+        </para>
+      </step>
+    </procedure>
+  </example>
+  </section>
+</topic>

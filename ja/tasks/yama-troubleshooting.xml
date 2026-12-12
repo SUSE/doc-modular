@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<?xml-stylesheet href="urn:x-suse:xslt:profiling:docbook51-profile.xsl"
+ type="text/xml"
+ title="Profiling step"?>
+<!DOCTYPE article
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="yama-troubleshooting" xml:lang="ja-jp"
+ role="task"
+ xmlns="http://docbook.org/ns/docbook" version="5.1"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink">
+  <info>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <title>Yamaのトラブルシューティング</title>
+</info>
+<para>
+  Yamaのトラブルシューティングは不可欠です。過度に制限的な<literal>ptrace_scope</literal>は、GDBによるデバッグやクラッシュレポートの生成といった重要なシステム操作を気づかないうちに妨げ、開発者がソフトウェアのエラーを診断する能力に直接影響を与える可能性があるためです。
+  </para>
+<para> 一般的なトラブルシューティングのシナリオは以下の通りです。</para>
+  <variablelist>
+    <varlistentry>
+      <term><emphasis>デバッガー（GDB）がプロセスにアタッチできない</emphasis></term>
+      <listitem> <para>これは最も一般的な問題です。実行中のプロセスをGDBやstraceでデバッグしようとすると、たとえそのプロセスの所有者であっても<literal>Operation not permitted</literal>エラーが発生します。制限的なYama <literal>ptrace_scope</literal>（通常はレベル1または2）がデバッガーのプロセスへのアタッチを妨げている問題を解決するには、カーネルのセキュリティ制約を緩和します。</para>
+        <para> まず、スコープの現在のステータスを確認します。</para>
+        <screen>cat /proc/sys/kernel/yama/ptrace_scope</screen>
+        <para> 続いて、値を<literal>0</literal>に更新し、ユーザーが自身の非特権プロセスをデバッグするための権限を一時的に付与します。</para>
+        <screen>&prompt.sudo; echo 0 | sudo tee /proc/sys/kernel/yama/ptrace_scope</screen>
+  <para> この調整により、システムの<literal>ptrace</literal>制限が効果的に緩和され、Linuxセキュリティモジュールによってブロックされることなく、標準的なデバッグツールが機能するようになります。
+   </para>
+</listitem>
+ </varlistentry>
+ <varlistentry>
+  <term><emphasis>再起動後に権限が元に戻る</emphasis></term>
+  <listitem> <para>開発作業のために<literal>ptrace_scope</literal>を手動で0に設定しても、マシンを再起動するたびに1に戻ってしまい、ワークフローが中断されます。<literal>/proc</literal>ファイルシステムは揮発性であるため、YAMA <literal>ptrace_scope</literal>への手動変更は再起動時に失われます。これは、セキュリティ重視のディストリビューションがデフォルトの設定ファイルを通じてこの値をリセットするためです。</para>
+ <para>恒久的な調整を行うには、<literal>/etc/sysctl.d/10-ptrace.conf</literal>または同様のパスにある永続的な設定を変更し、<literal>kernel.yama.ptrace_scope </literal>の値を1から0に変更します。</para>
+ <para> ファイルを保存し、<command>sudo sysctl -p</command>を使用して変更を適用します。これにより、緩和されたデバッグ権限がシステム再起動後も維持されます。
+  </para>
+</listitem>
+</varlistentry>
+<varlistentry>
+  <term><emphasis>管理者のみのデバッグ（スコープ2）</emphasis></term>
+  <listitem> <para>あなたは&sudo;アクセス権を持つ開発者ですが、<command>sudo gdb</command>を使用しようとしても、自分で開始したプロセスにアタッチできません。YAMA <literal>ptrace_scope</literal>がレベル2（管理者のみのアタッチ）に設定されている場合、システムは厳格なセキュリティポリシーを適用します。これにより、<literal>CAP_SYS_PTRACE</literal>のような特定のケーパビリティがない限り、ユーザー（場合によってはルートユーザでさえも）は実行中のプロセスにアタッチできません。システムのグローバルなセキュリティレベルを下げることなくこの制限を回避するには、既存のPIDにフックしようとするのではなく、デバッガーを通じて直接プロセスを開始してください。
+</para>
+<screen>&prompt.sudo; gdb --args ./my_program</screen>
+<para>この方法では、デバッガーが親プロセスとして機能し、Yamaの設定が制限されている環境下でも、完全なデバッグ制御を可能にする正当な関係を確立します。</para>
+</listitem>
+</varlistentry>
+   </variablelist>
+</topic>

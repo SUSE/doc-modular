@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_concepts.xml -->
+
+<topic xml:id="ha-architecture"
+ role="concept" xml:lang="es-es"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Vista general de la arquitectura</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+         Esta sección explica la arquitectura de un clúster &sleha; y cómo interoperan los diferentes componentes.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="ha-architecture-layers">
+    <title>Capas de arquitectura</title>
+    <para>
+      &sleha; tiene una arquitectura en capas. La siguiente ilustración muestra las diferentes capas y sus componentes asociados.
+    </para>
+    <figure xml:id="fig-ha-architecture-layers">
+      <title>Arquitectura de un clúster &sleha;</title>
+      <mediaobject>
+      <imageobject role="fo">
+        <imagedata fileref="ha-cluster-stack-arch.svg" width="100%"/>
+      </imageobject>
+      <imageobject role="html">
+        <imagedata fileref="ha-cluster-stack-arch.svg" width="100%"/>
+      </imageobject>
+      <textobject role="description">
+        <phrase>
+          Este diagrama muestra las capas de componentes en dos nodos del clúster. Algunos componentes son locales a cada nodo, mientras que otros se comunican entre nodos, como &corosync; y la CIB.
+        </phrase>
+      </textobject>
+      </mediaobject>
+    </figure>
+    <variablelist>
+      <varlistentry>
+        <term>Pertenencia al clúster y mensajería (&corosync;)</term>
+        <listitem>
+          <para>
+            &cce; es un sistema de comunicación grupal que proporciona mensajería, información sobre la pertenencia al clúster y sobre el quórum del clúster.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Gestor de recursos del clúster (&pace;)</term>
+        <listitem>
+          <para>
+            &pace; es el gestor de recursos del clúster que reacciona a los eventos que ocurren en el clúster. Los eventos pueden ser nodos que se unen o abandonan el clúster, fallos de recursos o actividades programadas como el mantenimiento, por ejemplo. El daemon <systemitem>pacemakerd</systemitem> inicia y supervisa todos los demás daemons relacionados.
+          </para>
+          <para>
+            Los siguientes componentes también forman parte de la capa de &pace;:
+          </para>
+          <itemizedlist>
+            <listitem>
+              <para>
+                <emphasis role="bold">Base de datos de información del clúster (CIB)</emphasis>
+              </para>
+              <para>
+                En cada nodo, &pace; mantiene la base de datos de información de clúster (CIB). Se trata de una representación XML de toda la configuración y el estado del clúster (incluidas las opciones del clúster, los nodos, los recursos, las restricciones y las relaciones entre sí). La CIB también refleja el estado actual del clúster. El gestor de CIB (<systemitem>pacemaker-based</systemitem>) mantiene la CIB sincronizada en todo el clúster y gestiona la configuración de lectura y escritura y el estado.
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                <emphasis role="bold">Coordinador designado (DC)</emphasis>
+              </para>
+              <para>
+                El daemon <systemitem>pacemaker-controld</systemitem> es el controlador del clúster, que coordina todas las acciones. Este daemon tiene una instancia en cada nodo del clúster, pero solo se elige una instancia para que actúe como coordinador designado. El coordinador designado se elige cuando se inician los servicios de clúster, o si el coordinador designado falla o abandona el clúster. El coordinador designado decide si se debe realizar un cambio en todo el clúster, como aplicar fencing en un nodo o mover recursos.
+              </para>
+            </listitem>
+            <listitem>
+              <para>
+                <emphasis role="bold">Programador</emphasis>
+              </para>
+              <para>
+                El programador se ejecuta en cada nodo como el daemon <systemitem>pacemaker-schedulerd</systemitem>, pero solo está activo en el DC. Cuando se necesita una transición de clúster, el programador calcula el siguiente estado esperado del clúster y determina qué acciones deben programarse para lograrlo.
+              </para>
+            </listitem>
+          </itemizedlist>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Ejecutor local</term>
+        <listitem>
+          <para>
+            El ejecutor local se encuentra entre la capa de &pace; y la capa de recursos de cada nodo. El daemon <systemitem>pacemaker-execd</systemitem> permite a &pace; iniciar, detener y supervisar recursos.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Recursos y agentes de recursos</term>
+        <listitem>
+          <para>
+            En un clúster &ha;, los servicios que necesitan estar altamente disponibles se denominan <emphasis>recursos</emphasis>. Los agentes de recursos (RA) son guiones que inician, detienen y supervisan los recursos del clúster.
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+
+  <section xml:id="ha-architecture-process">
+    <title>Flujo del proceso</title>
+    <para>
+      Muchas acciones realizadas en el clúster provocan un cambio en todo el clúster; por ejemplo, añadir o quitar un recurso del clúster o cambiar las restricciones de recursos. En el siguiente ejemplo se explica lo que sucede en el clúster cuando se realiza una acción de este tipo:
+    </para>
+    <example>
+      <title>Proceso del clúster cuando se añade un nuevo recurso</title>
+    <procedure>
+      <step>
+        <para>
+          Utilice &crmshell; o &hawk; para añadir un nuevo recurso de clúster. Puede hacerlo desde cualquier nodo del clúster. Al añadir el recurso, se modifica la CIB.
+        </para>
+      </step>
+      <step>
+        <para>
+          El cambio de la CIB se replica en todos los nodos del clúster.
+        </para>
+      </step>
+      <step>
+        <para>
+          Según la información de la CIB, <systemitem>pacemaker-schedulerd</systemitem> calcula el estado ideal del clúster y cómo debe lograrse. Proporciona una lista de instrucciones al DC.
+        </para>
+      </step>
+      <step>
+        <para>
+          El DC envía comandos a través de &corosync;, que son recibidos por las instancias de <systemitem>pacemaker-controld</systemitem> en los otros nodos.
+        </para>
+      </step>
+      <step>
+        <para>
+          Cada nodo utiliza su ejecutor local (<systemitem>pacemaker-execd</systemitem>) para realizar modificaciones en los recursos. El daemon <systemitem>pacemaker-execd</systemitem> no reconoce el clúster e interactúa directamente con los agentes de recursos.
+        </para>
+      </step>
+      <step>
+        <para>
+          Todos los nodos informan de los resultados de sus operaciones al DC.
+        </para>
+      </step>
+      <step>
+        <para>
+          Si se requiere fencing, <systemitem>pacemaker-fenced</systemitem> llama al agente de fencing para perimetrar el nodo.
+        </para>
+      </step>
+      <step>
+        <para>
+          Después de que el DC concluya que todas las operaciones necesarias se han realizado correctamente, el clúster vuelve a un estado inactivo y espera otros eventos.
+        </para>
+      </step>
+      <step>
+        <para>
+          Si alguna operación no se ha realizado según lo previsto, se vuelve a invocar a <systemitem>pacemaker-schedulerd</systemitem> con la nueva información registrada en la CIB.
+        </para>
+      </step>
+    </procedure>
+  </example>
+  </section>
+</topic>

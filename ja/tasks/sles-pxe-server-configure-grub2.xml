@@ -1,0 +1,721 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-configure-grub2"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>&grub;のPXEブート設定</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        このセクションでは、&productname; &productnumber;でPXEベースのブートを行うために&grub;ブートローダーを設定する方法について説明します。ネットワークブートディレクトリ構造の作成、アーキテクチャ固有のブートローダーの設定、複数のアーキテクチャとインストールタイプをサポートするブートメニューの構築について説明します。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-configure-grub2-intro">
+    <title>&grub; PXEブート設定構造</title>
+    <para>
+      &grub;はPXEクライアントのネットワークブートローダーとして機能し、カーネルファイルとinitrdファイルをロードして&agama;インストーラを起動します。このセクションでは、クライアントのアーキテクチャを検出し、適切なネットワークインタフェースを選択し、複数のインストールタイプとターゲットアーキテクチャをカバーする1つのブートメニューを提供する&grub;設定を構築する方法を示します。
+    </para>
+    <para>
+      設定は、アーキテクチャの検出、変数定義、ブートメニューエントリのための個別のファイルに分割されています。このように分割することで、共有設定を複製することなく、マシン固有の設定や自動インストールプロファイルを追加できるようになります。
+    </para>
+  </section>
+  <section xml:id="sles-pxe-server-configure-grub2-reqs">
+    <title>&grub; PXEブート設定の要件</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          前のセクションで説明したように、&grub;のネットワークブートディレクトリ構造が整っていることを確認します。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          前のセクションで説明したように、インストーラファイルが適切に整理されていることを確認します。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          すべてのターゲットアーキテクチャ用の&grub;パッケージ（<package>grub2-x86_64-efi</package>、<package>grub2-i386-pc</package>、<package os="sles">grub2-arm64-efi</package>、および<package>grub2-powerpc-ieee1275</package>）をインストールする必要があります。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          &uefisecboot;サポート用の<package>shim</package>パッケージ（オプション）。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <filename>/srv/tftpboot</filename>または同等のPXEルートへの管理アクセス。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-configure-grub2-main-config">
+    <title>&grub;設定の作成</title>
+    <para>
+      &grub;設定ファイルは、クライアントのアーキテクチャの検出、ネットワークインタフェースの管理、他の設定ファイルのロードという3つの主要なタスクを処理します。このモジュラー方式は、さまざまな展開シナリオに柔軟に対応できます。
+    </para>
+    <procedure xml:id="proc-create-main-grub-config">
+      <title>主な<filename>grub.cfg</filename>ファイルの設定</title>
+      <step>
+        <para>
+          メインの&grub;設定ファイルを<filename>/srv/tftpboot/boot/grub2/grub.cfg</filename>に作成します：
+        </para>
+<screen>&prompt.sudo;<command>cat > /srv/tftpboot/boot/grub2/grub.cfg &lt;&lt; 'EOF'</command>
+# Architecture detection and mapping
+if [ "$grub_cpu" == "i386" ]; then
+  set arch='x86_64'
+elif [ "$grub_cpu" == "x86_64" ]; then
+  set arch='x86_64'<phrase os="sles">
+elif [ "$grub_cpu" == "arm64" ]; then
+  set arch='aarch64'</phrase>
+elif [ "$grub_cpu" == "powerpc" ]; then
+  set arch='ppc64le'
+fi
+
+if [ "X$arch" == "X" ]; then
+  echo "ERROR: No architecture found for ${grub_cpu}"
+  exit
+else
+  echo "Running on $arch CPU architecture"
+fi
+export arch
+
+
+# Network interface configuration for PXE-selected NIC
+# - dracut based images on SLE-16:
+set ipcfg="ifname=pxe0:${net_default_mac} ip=pxe0:dhcp"
+export ipcfg
+# - linuxrc installer on SLE-15:
+set ifcfg="ifcfg=${net_default_mac}=dhcp"
+export ifcfg
+
+# Define typical serial console kernel parameter
+#set sconsole="console=tty0 console=ttyS0,115200n8"
+#export sconsole
+
+# Load machine-specific configuration if available
+set config="/boot/config"
+export config
+if [ -s "${config}/${net_default_mac}/grub.cfg" ]; then
+  ## Source a host specific configuration of grub menu:
+  source "${config}/${net_default_mac}/grub.cfg"
+else
+  ## Source default grub boot menu:
+  source "${prefix}/menu.cfg"
+fi
+EOF
+</screen>
+      </step>
+    </procedure>
+    <variablelist>
+      <title>主な設定要素</title>
+      <varlistentry>
+        <term>アーキテクチャの検出</term>
+        <listitem>
+          <para>
+            &grub;のCPUタイプをディストリビューションアーキテクチャにマッピングし、異なるハードウェアプラットフォームで動作する統合メニューエントリを可能にします。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>ネットワークインタフェース管理</term>
+        <listitem>
+          <para>
+            <literal>pxe0</literal>というPXEブートインタフェース上でのみdhcpを有効にするために、 grub2変数<varname>${net_default_mac}</varname>を使用して<varname>${ipcfg}</varname> 変数を定義し、 マルチインタフェースシステムでのネットワークプロービングの問題を回避します。
+            </para>
+          <note>
+            <title>マルチNICマシンでの特定のネットワークインタフェースの選択</title>
+            <para>
+              上記のデフォルト設定では、インタフェースの実際の名前を知る必要はありません。dracutの<literal>ifname=&lt;name>:&lt;MAC></literal>構文を使用して、PXEブートを実際に実行したNICにカスタム名（<literal>pxe0</literal>）をバインドします。このトピックの後半で説明するマシン固有の例では、代わりにリテラルインタフェース名（<literal>eno1</literal>）をハードコードしています。ターゲットマシンに複数のNICがあり、特定のNIC（例えば3番目）からブートする必要がある場合は、まずそのマシン上で実際のインタフェース名またはMACアドレスを特定し（例えば<command>ip link show</command>を使用するか、ハードウェアベンダーのドキュメントで確認します）、その名前を<literal>ip=&lt;interface>:dhcp</literal>で直接参照するか、デフォルト設定と同じ方法で<literal>ifname=</literal>を使用してMACアドレスにカスタム名をバインドします。dracutは複数の<literal>ip=</literal>パラメータを一度に受け入れることもできますが、その場合はルーティングおよびnetroot情報を提供するインタフェースを指定するために<literal>bootdev=&lt;interface></literal>が必要になります。
+            </para>
+          </note>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>ユーティリティ定義</term>
+        <listitem>
+          <para>
+            シリアルコンソールパラメータを指定して、一般的な<varname>${sconsole}</varname>変数を定義します。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>マシン固有の設定</term>
+        <listitem>
+          <para>
+            MACアドレスに基づいてオプションのマシンごとの設定ファイルをロードし、カスタマイズされたマシンごとのブートパラメータと自動インストールプロファイルを可能にします。
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+  <section xml:id="sles-pxe-server-configure-grub2-menu">
+    <title>複数のPXEインストール用の統合ブートメニューの作成</title>
+    <para>
+      ブートメニューは、異なるハードウェアプラットフォームやインストールタイプに自動的に適応する、アーキテクチャに依存しないメニューエントリを提供するために、メイン設定からの変数を使用します。
+    </para>
+    <procedure xml:id="proc-create-grub-menu">
+      <title>menu.cfgファイルの設定</title>
+      <step>
+        <para>
+          <filename>/srv/tftpboot/boot/grub2/menu.cfg</filename>に統合ブートメニューを作成します。
+        </para>
+<screen>&prompt.sudo;<command>cat > /srv/tftpboot/boot/grub2/menu.cfg &lt;&lt; 'EOF'</command>
+menuentry 'SLES-16.0 Online Installation' {
+  linux  /boot/images/SLES-16.0/${arch}/linux showopts root=live:http://pxe.example.net/boot/images/SLES-16.0/${arch}/squashfs.img ${ipcfg} ${sconsole} ${autoinstall}
+  initrd /boot/images/SLES-16.0/${arch}/initrd
+}
+
+menuentry 'SLES-16.0 Local Installation' {
+  linux  /boot/images/SLES-16.0/${arch}/linux showopts root=live:http://pxe.example.net/boot/images/SLES-16.0/${arch}/squashfs.img inst.install_url=http://pxe.example.net/install/SLES-16.0/${arch} ${ipcfg} ${sconsole} ${autoinstall}
+  initrd /boot/images/SLES-16.0/${arch}/initrd
+}
+EOF
+</screen>
+      </step>
+    </procedure>
+    <note>
+      <title>メニューエントリの柔軟性</title>
+      <para>
+        メニューエントリは、クライアントのアーキテクチャと設定に基づいて自動的に入力される変数を使用します。<varname>${arch}</varname>変数は、正しいファイルがロードされることを保証します。
+       </para>
+       <para>
+        オプションの<varname>${ipcfg}</varname>変数を指定すると、PXEで選択されたネットワークインタフェースのみが設定されます。
+       </para>
+       <para>
+        オプションの<varname>${sconsole}</varname>変数は、インストーラシステムでシリアルコンソールを有効にします。
+       </para>
+    </note>
+    <note>
+     <title>カーネルとinitrdのロードに使用するプロトコルの混在</title>
+     <para>
+      &grub;は、ロードするすべてのパス（<literal>linux</literal>および<literal>initrd</literal>行を含む）に、ブート元のプロトコルとサーバーを自動的に付加するため、通常はプロトコルを明示的に指定する必要はありません。&grub;がこれらの特定のファイルを、ブート時に使用したプロトコルとは<emphasis>異なる</emphasis>プロトコル経由でロードするようにしたい場合にのみ指定してください。例えば、TFTP経由でブートし、<filename>linux</filename>および<filename>initrd</filename>をHTTP経由で取得する場合です：
+     </para>
+<screen>menuentry 'SLES-16.0 Online Installation' {
+linux  (http,192.168.1.200)/boot/images/SLES-16.0/${arch}/linux showopts root=live:http://pxe.example.net/boot/images/SLES-16.0/${arch}/squashfs.img ${ipcfg} ${sconsole} ${autoinstall}
+initrd (http,192.168.1.200)/boot/images/SLES-16.0/${arch}/initrd
+}</screen>
+     <para>
+      プロトコルのプレフィックスには、ホスト名ではなくIPアドレスを使用してください。&grub;自体はブートサーバーをIPアドレスとして解決するため、ここでホスト名を使用すると、パスごとに個別のDNSルックアップがトリガーされます。
+     </para>
+    </note>
+  </section>
+  <section xml:id="sles-pxe-server-configure-grub2-machine-specific">
+    <title>マシン固有の設定</title>
+    <para>
+      高度な展開では、デフォルト設定を上書きしたり、自動化されたインストールパラメータを提供するマシン固有の設定ファイルを作成できます。
+    </para>
+    <procedure xml:id="proc-machine-specific-config">
+      <title>マシン固有の設定の作成</title>
+      <step>
+        <para>
+          マシン固有の設定用のディレクトリを作成します。
+        </para>
+<screen>&prompt.sudo;<command>mkdir -p /srv/tftpboot/boot/config</command></screen>
+      </step>
+      <step>
+        <para>
+          MACアドレスが<literal>aa:bb:cc:dd:ee:ff</literal>のマシンの場合、固有の設定を作成します。
+        </para>
+<screen>&prompt.sudo;<command>mkdir -p /srv/tftpboot/boot/config/aa:bb:cc:dd:ee:ff</command></screen>
+      </step>
+      <step>
+        <para>
+          マシン固有の<filename>grub.cfg</filename>を作成します。
+        </para>
+<screen>&prompt.sudo;<command>cat > /srv/tftpboot/boot/config/aa:bb:cc:dd:ee:ff/grub.cfg &lt;&lt; 'EOF'</command>
+# Machine-specific configuration for aa:bb:cc:dd:ee:ff
+set default='SLES-16.0 Local Installation'
+
+# Activate the menu-entry after 5sec timeout
+set timeout=5
+
+# Use know predictable network interface name
+set ipcfg="ip=eno1:dhcp"
+
+# Set the autoinstall variable for this machine
+set autoinstall="inst.auto=http://pxe.example.net/install/profiles/aa:bb:cc:dd:ee:ff/sles16.json"
+export autoinstall
+
+# Load the default menu
+source "/boot/grub2/menu.cfg"
+EOF
+</screen>
+        <para>
+          または、ホスト固有の<filename>grub.cfg</filename>に独自のメニューエントリを指定します。たとえば、特定のブート試行用に生成したものです：
+        </para>
+<screen>&prompt.sudo;<command>cat > /srv/tftpboot/boot/config/aa:bb:cc:dd:ee:ff/grub.cfg &lt;&lt; 'EOF'</command>
+set default='SLES-16.0 Auto-Installation'
+set timeout=5
+
+menuentry 'SLES-16.0 Auto-Installation' {
+  linux  /boot/images/SLES-16.0/${arch}/linux showopts root=live:http://pxe.example.net/boot/images/SLES-16.0/${arch}/squashfs.img inst.install_url=http://pxe.example.net/install/SLES-16.0/${arch} inst.auto=http://pxe.example.net/install/profiles/${net_default_mac}/sles16.json ip=eno1:dhcp
+  initrd /boot/images/SLES-16.0/${arch}/initrd
+}
+EOF
+</screen>
+      </step>
+    </procedure>
+    <example xml:id="ex-machine-specific-parameters">
+      <title>マシン固有の共通パラメータ</title>
+      <variablelist>
+        <varlistentry>
+          <term><varname>default</varname></term>
+          <listitem>
+            <para>
+              自動的にブートするメニューエントリを指定します。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><varname>timeout</varname></term>
+          <listitem>
+            <para>
+              ブートタイムアウトを秒単位で設定します。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><varname>ipcfg</varname></term>
+          <listitem>
+            <para>
+              特定のハードウェアのネットワークインタフェース設定を上書きします。
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><varname>autoinstall</varname></term>
+          <listitem>
+            <para>
+              <literal>inst.auto</literal>カーネルパラメータを使用して、マシン固有の自動インストールプロファイルURLを提供します。必須項目、正確な構文、デフォルト値など、<literal>inst.*</literal>およびその他の&agama;ブートパラメータの完全なリストについては、<link os="sles" xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SLES-x86-64-agama-automated-installation/index.html#agama-boot-options">Agama boot options</link><link os="sles4sap" xlink:href="https://documentation.suse.com/sles-sap/&productnumber;/html/SAP-x86-64-agama-automated-installation/index.html#agama-boot-options">Agama boot options</link>を参照してください。
+            </para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+    </example>
+  </section>
+  <section xml:id="sles-pxe-server-configure-grub2-verify">
+    <title>&grub;設定の検証</title>
+    <para>
+      設定ファイルを作成したら、セットアップが正しく、必要なファイルがすべて揃っていることを検証します。
+    </para>
+    <procedure xml:id="proc-verify-grub-config">
+      <title>検証手順</title>
+      <step>
+        <para>
+          &grub;ディレクトリ構造を確認します：
+        </para>
+<screen>&prompt.user;<command>find /srv/tftpboot/boot/grub2 -type f -name "*.cfg" -o -name "*.efi" -o -name "core.*"</command></screen>
+      </step>
+      <step>
+        <para>
+          &grub;ツールでテストして、設定ファイルの構文を確認します：
+        </para>
+<screen>&prompt.user;<command>grub2-script-check /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+<screen>&prompt.user;<command>grub2-script-check /srv/tftpboot/boot/grub2/menu.cfg</command></screen>
+      </step>
+      <step>
+        <para>
+          適切なファイルアクセス権があることを確認します。
+        </para>
+<screen>&prompt.sudo;<command>chmod -R 644 /srv/tftpboot/boot/grub2/*.cfg</command></screen>
+<screen>&prompt.sudo;<command>find /srv/tftpboot/boot/grub2 -type d -exec chmod 0755 {} \;</command></screen>
+      </step>
+    </procedure>
+    <important>
+      <title>設定テスト</title>
+      <para>
+        実際のPXEクライアントで&grub;設定をテストし、適切なアーキテクチャ検出とメニュー機能を確認します。<varname>${net_default_mac}</varname>変数は、実際のネットワークブートシナリオでのみ使用可能です。
+      </para>
+    </important>
+  </section>
+  <section xml:id="sles-pxe-server-configure-grub2-troubleshooting">
+    <title>&grub;設定のトラブルシューティング</title>
+    <para>
+      &grub; PXE設定で発生するよくある問題とその解決策。それぞれの問題には、問題を解決するための診断手順と具体的なコマンドが記載されています。
+    </para>
+    <section xml:id="sles-pxe-server-grub2-troubleshoot-arch">
+      <title>アーキテクチャの検出の失敗</title>
+      <para>
+        &grub;が正しいアーキテクチャを検出できない場合、クライアントは正しくないバイナリで起動したり、まったくロードできなかったりすることがあります。
+      </para>
+      <procedure xml:id="proc-debug-arch-detection">
+        <title>アーキテクチャ検出のデバッグ</title>
+        <step>
+          <para>
+            &grub;設定にデバッグ出力を追加して、検出された値を確認します：
+          </para>
+<screen>&prompt.sudo;<command>cat >> /srv/tftpboot/boot/grub2/grub.cfg &lt;&lt; 'EOF'</command>
+# Debug architecture detection
+echo "Detected grub_cpu: ${grub_cpu}"
+echo "Mapped arch: ${arch}"
+sleep 3
+EOF</screen>
+        </step>
+        <step>
+          <para>
+            設定構文をテストします。
+          </para>
+<screen>&prompt.user;<command>grub2-script-check /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            アーキテクチャのマッピングが不完全な場合は、検出ロジックを拡張します。
+          </para>
+<screen>&prompt.sudo;<command>sed -i '/elif \[ "$grub_cpu" == "powerpc" \]/a\\nelif [ "$grub_cpu" == "riscv64" ]; then\n  set arch='\''riscv64'\''\\' /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            アーキテクチャ固有のディレクトリが存在することを確認します。
+          </para>
+<screen>&prompt.user;<command>ls -la /srv/tftpboot/boot/grub2/</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-grub2-troubleshoot-network">
+      <title>ネットワークインタフェースが見つからない</title>
+      <para>
+        ファームウェアの実装によっては、<varname>${net_default_mac}</varname>変数が正しく設定されず、ネットワーク設定に失敗することがあります。
+      </para>
+      <procedure xml:id="proc-debug-network-interface">
+        <title>ネットワークインタフェースの問題の診断</title>
+        <step>
+          <para>
+            ネットワーク変数をチェックするためのデバッグ出力を追加します。
+          </para>
+<screen>&prompt.sudo;<command>sed -i '/set ipcfg=/i\\necho "Default MAC: ${net_default_mac}"\necho "Network variables set"\nsleep 2' /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            フォールバックネットワーク設定を作成します。
+          </para>
+<screen>&prompt.sudo;<command>cat >> /srv/tftpboot/boot/grub2/grub.cfg &lt;&lt; 'EOF'</command>
+
+# Fallback network configuration if net_default_mac is empty
+if [ "X${net_default_mac}" == "X" ]; then
+  set ipcfg="ip=dhcp"
+  set ifcfg="ifcfg=*=dhcp"
+  echo "WARNING: Using fallback network configuration"
+  sleep 2
+fi
+EOF
+</screen>
+        </step>
+        <step>
+          <para>
+            特定のインタフェースでネットワーク設定をテストします。
+          </para>
+<screen>&prompt.sudo;<command>echo 'set ipcfg="ip=eno1:dhcp"' > /srv/tftpboot/boot/config/test-network.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            ターゲットシステムのネットワークインタフェース名を確認します。
+          </para>
+<screen>&prompt.user;<command>ip link show</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-grub2-troubleshoot-file-paths">
+      <title>ファイルパスが見つからない</title>
+      <para>
+        ファイルパスが正しくないと、&grub;がカーネルファイルとinitrdファイルをロードできず、ブートに失敗します。
+      </para>
+      <procedure xml:id="proc-debug-file-paths">
+        <title>ファイルパスのアクセシビリティの確認</title>
+        <step>
+          <para>
+            インストーラファイルが想定される場所に存在するかどうかを確認します。
+          </para>
+<screen>&prompt.user;<command>find /srv/tftpboot/boot/images -name "linux" -o -name "initrd" -o -name "squashfs.img"</command></screen>
+        </step>
+        <step>
+          <para>
+            ブートファイルへのTFTPアクセスを確認します。
+          </para>
+<screen>&prompt.user;<command>tftp localhost -c get /boot/grub2/grub.cfg /tmp/test-grub.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            インストーラファイルへのHTTPアクセスをテストします。
+          </para>
+<screen>&prompt.user;<command>curl -I http://localhost/boot/images/SLES-16.0/x86_64/linux</command></screen>
+        </step>
+        <step>
+          <para>
+            ファイルアクセス権と所有権を確認します。
+          </para>
+<screen>&prompt.user;<command>ls -la /srv/tftpboot/boot/images/SLES-16.0/*/</command></screen>
+        </step>
+        <step>
+          <para>
+            必要に応じて権限を修正します。
+          </para>
+<screen>&prompt.sudo;<command>chmod -R 644 /srv/tftpboot/boot/images/</command></screen>
+<screen>&prompt.sudo;<command>find /srv/tftpboot/boot/images/ -type d -exec chmod 755 {} \;</command></screen>
+        </step>
+        <step>
+          <para>
+            シンボリックリンクが壊れていないことを確認します。
+          </para>
+<screen>&prompt.user;<command>find /srv/tftpboot/boot/images/ -type l -exec ls -la {} \;</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-grub2-troubleshoot-efi">
+      <title>EFIブートの失敗</title>
+      <para>
+        EFIおよびセキュアブートの問題により、ブートローダーが正しく初期化されなかったり、認証に失敗したりすることがあります。
+      </para>
+      <procedure xml:id="proc-debug-efi-boot">
+        <title>EFIブートの問題の診断</title>
+        <step>
+          <para>
+            セキュアブートファイルが存在することを確認します。
+          </para>
+<screen>&prompt.user;<command>ls -la /srv/tftpboot/boot/grub2/x86_64-efi/*.efi</command></screen>
+        </step>
+        <step>
+          <para>
+            shimファイル（<filename>bootx64.efi</filename>または<filename>shim.efi</filename>）、<filename>grub.efi</filename>および<filename>MokManager.efi</filename>が正しくコピーされていることを確認します：
+          </para>
+<screen>&prompt.user;<command>file /srv/tftpboot/boot/grub2/x86_64-efi/bootx64.efi</command></screen>
+        </step>
+        <step>
+          <para>
+            EFIファイルの整合性を確認します。
+          </para>
+<screen>&prompt.user;<command>sha256sum /srv/tftpboot/boot/grub2/x86_64-efi/*.efi</command></screen>
+        </step>
+        <step>
+          <para>
+            ファイルがTFTP経由でアクセス可能かどうかをテストします。
+          </para>
+<screen>&prompt.user;<command>tftp localhost -c get /boot/grub2/x86_64-efi/bootx64.efi /tmp/test-shim.efi</command></screen>
+        </step>
+        <step os="sles">
+          <para>
+            aarch64システムの場合、ARM64 EFIファイルを確認します。
+          </para>
+<screen>&prompt.user;<command>ls -la /srv/tftpboot/boot/grub2/arm64-efi/*.efi</command></screen>
+        </step>
+        <step>
+          <para>
+            DHCP設定で正しいブートローダーのパスが提供されていることを確認します：
+          </para>
+<screen>&prompt.user;<command>grep -n "bootx64.efi\|shim.efi<phrase os="sles">\|bootaa64.efi</phrase>"
+/etc/dnsmasq.d/dhcp.conf /etc/kea/kea-dhcp?.conf /etc/dhcpd?.conf</command></screen>
+        </step>
+        <step>
+          <para>
+            ファイルがない場合は、<filename>/mnt</filename>にマウントされたISOまたは<package>shim</package>パッケージファイルから再度コピーします：
+          </para>
+<screen>&prompt.sudo;<command>cp -v /mnt/EFI/BOOT/*.efi /srv/tftpboot/boot/grub2/x86_64-efi/</command></screen>
+<screen>&prompt.sudo;<command>cp -pL /usr/share/efi/x86_64/*.efi /srv/tftpboot/boot/grub2/x86_64-efi/</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-grub2-troubleshoot-menu">
+      <title>メニューエントリがロードされない</title>
+      <para>
+        &grub;はロードされても、メニューエントリが機能しなかったり、エラーが表示されたりする場合、原因は変数展開やファイル参照にあることが多いです。
+      </para>
+      <procedure xml:id="proc-debug-menu-entries">
+        <title>メニューエントリに関する問題のデバッグ</title>
+        <step>
+          <para>
+            メニュー設定構文をテストします。
+          </para>
+<screen>&prompt.user;<command>grub2-script-check /srv/tftpboot/boot/grub2/menu.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            メニューエントリにデバッグ出力を追加します。
+          </para>
+<screen>&prompt.sudo;<command>sed -i '/linux_kernel.*{images}/i\\necho "Loading: ${images}/SLES-16.0/${arch}/linux"\necho "Architecture: ${arch}"' /srv/tftpboot/boot/grub2/menu.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            変数展開が正しく機能していることを確認します。
+          </para>
+<screen>&prompt.sudo;<command>cat > /srv/tftpboot/boot/grub2/debug-menu.cfg &lt;&lt; 'EOF'</command>
+menuentry 'Debug Variables' {
+  echo "arch = ${arch}"
+  echo "images = ${images}"
+  echo "ipcfg = ${ipcfg}"
+  sleep 5
+}
+EOF
+</screen>
+        </step>
+        <step>
+          <para>
+            簡略化したメニューエントリでテストします。
+          </para>
+<screen>&prompt.sudo;<command>cat > /srv/tftpboot/boot/grub2/simple-menu.cfg &lt;&lt; 'EOF'</command>
+menuentry 'Simple Test' {
+  linux /boot/images/SLES-16.0/x86_64/linux
+  initrd /boot/images/SLES-16.0/x86_64/initrd
+}
+EOF
+</screen>
+        </step>
+        <step>
+          <para>
+            テストメニューを一時的にロードします。
+          </para>
+<screen>&prompt.sudo;<command>sed -i 's|source "${prefix}/menu.cfg"|source "${prefix}/simple-menu.cfg"|' /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            テスト後、元のメニューを復元します。
+          </para>
+<screen>&prompt.sudo;<command>sed -i 's|source "${prefix}/simple-menu.cfg"|source "${prefix}/menu.cfg"|' /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="sles-pxe-server-grub2-troubleshoot-logging">
+      <title>詳細ログの有効化</title>
+      <para>
+        問題が解決しない場合は、ログを有効にして、ブートプロセスに関する詳細な情報を取得します。
+      </para>
+      <procedure xml:id="proc-enable-grub-logging">
+        <title>&grub;デバッグログの設定</title>
+        <step>
+          <para>
+            メイン設定のデバッグバージョンを作成します。
+          </para>
+<screen>&prompt.sudo;<command>cp /srv/tftpboot/boot/grub2/grub.cfg /srv/tftpboot/boot/grub2/grub.cfg.backup</command></screen>
+        </step>
+        <step>
+          <para>
+            デバッグ出力を追加します：
+          </para>
+<screen>&prompt.sudo;<command>cat > /srv/tftpboot/boot/grub2/debug.cfg &lt;&lt; 'EOF'</command>
+# Debug configuration for GRUB troubleshooting
+set debug=all
+set pager=1
+
+echo "=== GRUB Debug Information ==="
+echo "grub_cpu: ${grub_cpu}"
+echo "grub_platform: ${grub_platform}"
+echo "net_default_mac: ${net_default_mac}"
+echo "net_default_server: ${net_default_server}"
+echo "============================="
+sleep 5
+EOF
+</screen>
+        </step>
+        <step>
+          <para>
+            デバッグ設定をメインファイルに含めます。
+          </para>
+<screen>&prompt.sudo;<command>sed -i '1i\source "${prefix}/debug.cfg"' /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+        </step>
+        <step>
+          <para>
+            ブート試行中のTFTPログを監視します。
+          </para>
+<screen>&prompt.user;<command>sudo journalctl -f -u tftp.socket</command></screen>
+        </step>
+        <step>
+          <para>
+            DHCPログでPXE要求を監視します。
+          </para>
+<screen>&prompt.user;<command>sudo journalctl -f -u dhcpd</command></screen>
+        </step>
+        <step>
+          <para>
+            トラブルシューティングの後、デバッグモードを無効にします。
+          </para>
+<screen>&prompt.sudo;<command>sed -i '/source "${prefix}\/debug.cfg"/d' /srv/tftpboot/boot/grub2/grub.cfg</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+  <section xml:id="sles-pxe-server-grub2-troubleshoot-multi-env">
+   <title>マルチ環境のサブディレクトリ設定</title>
+   <para>
+    1つのTFTPルート下のサブディレクトリから複数の独立したPXE環境を提供する場合（例: <filename>/srv/tftpboot/<replaceable>ENV1</replaceable>/boot/...</filename>および<filename>/srv/tftpboot/<replaceable>ENV2</replaceable>/boot/...</filename>）、このガイド全体で使用されている標準の<filename>/boot</filename>プレフィックスを、以下のすべての場所でカスタムプレフィックスに一貫して置き換える必要があります。1か所でも置き換え漏れがあると、ブートに失敗します。
+   </para>
+   <itemizedlist>
+    <listitem>
+     <para>
+       <emphasis role="bold">DHCPブートファイル名：</emphasis>クライアントに配信されるブートファイル名には、カスタムプレフィックスを含める必要があります。たとえば、<filename>/<replaceable>ENV1</replaceable>/boot/grub2/x86_64-efi/bootx64.efi</filename>と指定します。
+     </para>
+    </listitem>
+    <listitem>
+     <para>
+      <emphasis role="bold">nginxのlocationエイリアス:</emphasis> <filename>/etc/nginx/nginx.conf</filename>内の<literal>location /boot</literal>ブロックを更新して、カスタムプレフィックスのパスを公開します。
+     </para>
+     </listitem>
+     <listitem>
+      <para>
+       <emphasis role="bold"><filename>grub.cfg</filename> ソースパス:</emphasis> <filename>/srv/tftpboot/boot/grub2/grub.cfg</filename>内のハードコードされた絶対パスを更新します：
+      </para>
+<screen>source "${config}/${net_default_mac}/grub.cfg"</screen>
+<screen>source "${prefix}/menu.cfg"</screen>
+      <para>
+       両方ともカスタムプレフィックスを使用する必要があります。
+      </para>
+     </listitem>
+     <listitem>
+      <para>
+       <emphasis role="bold"><filename>menu.cfg</filename> パス:</emphasis> <filename>menu.cfg</filename>内のすべての<filename>/boot/images/...</filename>パスを更新して、カスタムプレフィックスを使用するようにします。
+      </para>
+     </listitem>
+     <listitem>
+      <para>
+       <emphasis role="bold">MACアドレスごとのホスト設定:</emphasis> マシン固有の設定を使用する場合は、MACアドレスごとの各<filename>grub.cfg</filename>内の<literal>source "/boot/grub2/menu.cfg"</literal>行も更新して、カスタムプレフィックスを使用するようにします。
+      </para>
+     </listitem>
+     <listitem>
+      <para>
+       <emphasis role="bold">&selnx; ファイルコンテキスト:</emphasis> カスタムパスに対して<command>restorecon</command>を実行します：
+      </para>
+<screen>&prompt.sudo;<command>restorecon -Rv /srv/tftpboot/<replaceable>ENV1</replaceable></command></screen>
+     </listitem>
+     <listitem>
+      <para>
+       <emphasis role="bold">&selnx; ポリシー:</emphasis> <command>setsebool -P
+       httpd_serve_cobbler_files=1</command>を実行しても、標準の<filename>/boot</filename>パスしかカバーされません。非標準のプレフィックスには、カスタム&selnx;ポリシーが必要です。<command>ausearch -m avc -ts recent</command>を使用して拒否を特定し、適切なポリシーモジュールを作成します。
+      </para>
+     </listitem>
+   </itemizedlist>
+  </section>
+  <section xml:id="sles-pxe-server-configure-grub2-next-steps">
+    <title>次のステップ: PXEセットアップの完了</title>
+    <para>
+      &grub;が設定されました。残りのタスクは次のとおりです。
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          ブートファイルとインストーラーのコンテンツを提供するように、HTTPサービスとTFTPサービスを設定します。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          PXEクライアントを適切なブートローダーに誘導するように、DHCPサービスを設定します。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          ターゲットハードウェア上でPXEブートの全工程をテストします。
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+</topic>

@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="systemd-convert-sysv" xml:lang="fr-fr"
+ role="task"
+ xmlns="http://docbook.org/ns/docbook" version="5.1"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink">
+  <info>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <title>Conversion de SysV init vers &systemd; </title>
+</info>
+<para>
+SysV init est le système d'initialisation traditionnel utilisé par les anciennes distributions Linux. Il est souvent appelé init. La conversion d'un script SysV init hérité en une unité de service &systemd; implique le remplacement d'un script shell procédural par un fichier de configuration déclaratif. Dans le modèle SysV, les services sont gérés via des scripts dans <filename>/etc/init.d/</filename> utilisant des instructions case pour gérer les actions de démarrage, d'arrêt et de redémarrage. Dans &systemd;, des fichiers d'unité sont utilisés et situés dans <filename>/etc/systemd/system/</filename> pour définir le comportement du service via des paires clé-valeur.
+</para>
+<procedure>
+<step><para>Ouvrez votre script existant dans <filename>/etc/init.d/</filename> et recherchez l'en-tête LSB (Linux Standard Base). Ce bloc contient la configuration dont vous avez besoin pour votre nouveau fichier d'unité.</para></step>
+ <step><para>Créez un nouveau fichier <literal>.service</literal> dans <filename>/etc/systemd/system/</filename> et utilisez les métadonnées recueillies.
+ </para></step>
+<step><para>Chargez et testez le nouveau service. Avant de finaliser, demandez à &systemd; de rechercher le nouveau fichier, puis tentez de démarrer le service.
+</para></step>
+<step><para>Créez le fichier d'unité <literal>.service</literal> en utilisant les métadonnées que vous avez recueillies.</para></step>
+  <step><para>Activez le nouveau service au démarrage :</para>
+  <screen>&prompt.sudo; <command>systemctl enable <replaceable>NEW_SERVICE</replaceable></command> </screen>
+ <para>Vous pouvez maintenant supprimer ou déplacer en toute sécurité l'ancien script de <filename>/etc/init.d/</filename> pour éviter toute confusion.</para>
+</step>
+</procedure>
+<para>Dans l'exemple suivant, <literal>boot.local</literal> et <literal>after.local</literal> sont utilisés. </para>
+  <example>
+  <title>Conversion de <literal>boot.local</literal> et <literal>after.local</literal> vers &systemd;</title>
+  <para>Les fichiers de script SysV init comme <filename>/etc/init.d/boot.local</filename> et <filename>/etc/init.d/after.local</filename> étaient utilisés pour exécuter des commandes ou des scripts personnalisés à la fin du processus de démarrage.</para>
+   <para>Dans un environnement &systemd;, pour exécuter votre propre script de démarrage, nous avons recommandé de créer un fichier d'unité de service &systemd; personnalisé. Le script <literal>boot.local</literal> s'exécute généralement très tôt dans le processus de démarrage, tandis que <literal>after.local</literal> s'exécute plus tard, une fois que la plupart des services système sont actifs.
+</para>
+  <procedure>
+  <step>
+ <para><emphasis role="bold">Créez les scripts :</emphasis> Créez des fichiers de script avec les commandes et rendez-les exécutables. Par exemple :</para>
+<itemizedlist>
+<listitem><para>Pour les actions <literal>boot.local</literal>, créez <filename>/usr/local/bin/my.early-boot.sh</filename> </para></listitem>
+<listitem><para>Pour les actions <literal>after.local</literal>, créez <filename>/usr/local/bin/my.late-boot.sh</filename> </para></listitem>
+</itemizedlist>
+</step>
+<step>
+  <para><emphasis role="bold">Créez les fichiers d'unité &systemd; :</emphasis> Créez les fichiers d'unité <literal>.service</literal> dans le répertoire <filename>/etc/systemd/system/</filename>. Par exemple :</para>
+ <itemizedlist>
+ <listitem><para>Pour <literal>boot.local</literal>, ce service doit s'exécuter avant l'initialisation de base du système. Créez un fichier de service, <filename>/etc/systemd/system/my-early-boot.service</filename> :</para>
+<screen>[Unit]
+  Description=My early startup script
+  DefaultDependencies=no
+  After=basic.target
+  Before=basic.target sysinit.target shutdown.target
+
+  [Service]
+  Type=oneshot
+  ExecStart=/usr/local/bin/my-early-boot.sh
+  RemainAfterExit=yes
+
+  [Install]
+  WantedBy=basic.target
+</screen>
+<itemizedlist>
+ <listitem><para> <literal>Type=oneshot</literal> convient aux scripts qui s'exécutent une seule fois, puis se terminent.</para></listitem>
+ <listitem><para> <literal>DefaultDependencies=no</literal> et <literal> After/Before</literal> garantissent qu'il s'exécute à un moment équivalent à <literal>boot.local</literal>.
+ </para></listitem>
+</itemizedlist>
+</listitem>
+ <listitem><para>Pour <literal>after.local</literal>, ce service doit s'exécuter plus tard, généralement lorsque l'environnement multi-utilisateur est prêt. S'il dépend de la disponibilité du réseau, ajoutez <literal>After=network-online.target</literal>. Créez <filename>/etc/systemd/system/my-late-boot.service:</filename> :</para>
+<screen>[Unit]
+  Description=My late startup script
+  # Add After=network-online.target if your script needs network access
+  After=multi-user.target
+
+  [Service]
+  Type=oneshot
+  ExecStart=/usr/local/bin/my-late-boot.sh
+  RemainAfterExit=yes
+
+  [Install]
+  WantedBy=multi-user.target
+  </screen>
+</listitem>
+</itemizedlist>
+ </step>
+ <step>
+  <para><emphasis role="bold">Rechargez le gestionnaire &systemd; :</emphasis> Après avoir créé les fichiers, rechargez la configuration du gestionnaire &systemd; et activez vos nouveaux services pour qu'ils s'exécutent au démarrage :
+ </para>
+ <screen>&prompt.sudo; systemctl daemon-reload</screen>
+ <screen>&prompt.sudo; systemctl enable my-early-boot.service</screen>
+ <screen>&prompt.sudo; systemctl enable my-late-boot.service</screen>
+  </step>
+  <step>
+    <para><emphasis role="bold">Activez les services :</emphasis> Activez vos nouveaux services pour qu'ils s'exécutent au démarrage :
+   </para>
+   <screen>&prompt.sudo; systemctl enable my-early-boot.service</screen>
+   <screen>&prompt.sudo; systemctl enable my-late-boot.service</screen>
+    </step>
+ <step>
+  <para><emphasis role="bold">Vérification :</emphasis> Pour vérifier que vos nouveaux services fonctionnent comme prévu :</para>
+ <screen>&prompt.sudo; systemctl status my-early-boot.service</screen>
+ <screen>&prompt.sudo; systemctl status my-late-boot.service</screen>
+ <para>Le résultat attendu est que les deux affichent <literal>Active: inactive (dead)</literal> avec un code de sortie indiquant une réussite, car ils sont <literal>Type=oneshot</literal> et ne s'exécutent qu'une seule fois.
+</para>
+ </step>
+</procedure>
+</example>
+<para>&systemd; est désormais le système d'initialisation par défaut et unique pour <phrase os="sles"> &productname; 16</phrase> <phrase os="sle4sap"></phrase>.</para>
+</topic>

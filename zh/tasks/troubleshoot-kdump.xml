@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/adm_sudo.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="troubleshoot-kdump"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <title>如何排查常见的 &kdump; 问题</title>
+    <abstract>
+<para>
+排查 &kdump; 是确保您的系统能够在内核崩溃期间成功捕获 vmcore 文件的关键过程，这通常是诊断系统崩溃的唯一方法。在排查 &kdump; 时，该过程通常会在三个阶段之一失败：启动期间（内存预留）、崩溃期间（转储未启动）或保存期间（文件未写入）。
+</para>
+    </abstract>
+  </info>
+    <section xml:id="troubleshooting-kdump">
+    <title>崩溃内核内存预留不足</title>
+    <para>&kdump; 失败的最常见原因之一是预留的崩溃内核内存不足。不同的系统配置所需的内存可能超过 <command>kdumptool calibrate</command> 估计并由 <literal>kdump-commandline.service</literal> 在引导加载程序配置中自动设置的预留量。</para>
+      <para>在 &kdump; 期间，如果您看到提及内存不足以及调用内存不足（OOM）进程终止机制的错误消息，这很可能就是原因。如果您没有看到此类消息，尝试增加崩溃内核预留空间是一个很好的第一步。</para>
+<procedure>
+<step><para>通过检查内核命令行来查找当前自动配置的崩溃内核预留大小：</para>
+<screen>&prompt.sudo; cat /proc/cmdline</screen>
+<itemizedlist>
+  <listitem><para><literal>crashkernel=X M</literal></para></listitem>
+  <listitem><para><literal>crashkernel=Y M,low</literal></para></listitem>
+  <listitem><para><literal>crashkernel=Z M,high</literal></para></listitem>
+</itemizedlist>
+<para>
+  将 <replaceable>X</replaceable>、<replaceable>Y</replaceable> 和 <replaceable>Z</replaceable> 的值相加，以确定当前预留的总大小（单位为 MiB）（<replaceable>current</replaceable>）。
+</para>
+</step>
+<step><para>通过编辑 <filename>/etc/sysconfig/kdump</filename> 文件手动设置新的预留空间。找到并更改 <varname>KDUMP_CRASHKERNEL</varname> 变量的值，将其增加到当前大小的两倍：</para>
+<screen>KDUMP_CRASHKERNEL="crashkernel=&lt;2 * current&gt;M"</screen>
+</step>
+<step>
+  <para>
+      重启系统以应用新的内存参数：
+  </para>
+  <screen>&prompt.sudo; reboot</screen>
+</step>
+<step>
+  <para>
+      重复此过程几次，直到 Kdump 成功执行且没有错误。
+  </para>
+  <note>
+      <para>
+          微调崩溃内核内存涉及找到最小的 RAM 预留值，该值既能成功捕获崩溃转储，又不会在捕获内核中触发 OOM 错误。使用上一次有效值和无效值之间的范围来微调您的最终设置，以避免浪费系统内存。
+      </para>
+  </note>
+</step>
+</procedure>
+<section xml:id="related-termination-signals-systemd">
+  <title>其他故障排查问题</title>
+<variablelist>
+<varlistentry>
+<term>切换到文本虚拟终端时出现的问题</term>
+<listitem><para>检查 &kdump; 启动消息以查找错误。如果屏幕一片空白，则系统可能无法切换到文本虚拟终端。要解决此问题，请配置串行控制台以捕获输出；如果没有这些消息，您将无法排查该问题。</para>
+  <para>一旦获得一些输出，您就可以增加 &kdump; 的详细程度。将 <literal>KDUMP_VERBOSE</literal> 设置为 11 会在 &kdump; 过程的所有阶段开启调试输出，并导致以下行为：</para>
+   <itemizedlist>
+    <listitem><para>从捕获内核命令行中移除 quiet 选项。</para></listitem>
+    <listitem><para>使用 -x 运行 <literal>kdump-save</literal> 脚本。</para></listitem>
+    <listitem><para>使用调试模式运行 <literal>makedumpfile </literal>。</para></listitem>
+   </itemizedlist>
+  </listitem>
+</varlistentry>
+  <varlistentry>
+    <term> <literal>makedumpfile</literal> 或网络配置错误 </term>
+    <listitem><para> 在捕获内核引导期间，如果您看到 <literal>makedumpfile</literal>、网络配置等问题，请设置 <literal>KDUMP_CONTINUE_ON_ERROR=false</literal> 或 <literal>KDUMP_IMMEDIATE_REBOOT=false</literal>。这会在发生错误或 <literal>makedumpfile</literal> 完成时打开一个交互式 shell，使您能够在捕获系统中手动调试问题。
+    </para></listitem>
+    </varlistentry>
+    <varlistentry>
+      <term>Dracut 错误</term>
+      <listitem><para>如果在捕获系统引导期间看到 dracut 错误，请将 dracut 调试选项添加到 <literal> KDUMP_COMMANDLINE_APPEND</literal>。
+      </para></listitem>
+      </varlistentry>
+      <varlistentry>
+        <term> <literal>kdump initramfs</literal> 生成不正确</term>
+        <listitem><para>如果 <literal>kdump initramfs</literal> 生成不正确，请在生成时开启调试；<command>mkdumprd -fd</command>。您还可以使用 <command>lsinitrd --unpack /var/lib/kdump/initrd
+</command> 命令解包并检查生成的 initramfs 映像。</para></listitem>
+        </varlistentry>
+</variablelist>
+</section>
+ </section>
+      </topic>

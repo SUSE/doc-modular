@@ -1,0 +1,255 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="minimal-vm-cloud-init"
+role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>使用 <literal>cloud-init</literal> 部署镜像</title>
+    <meta name="maintainer" content="eliska.romanova@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        了解如何编写 <filename>user-data</filename> 配置文件并将其作为数据源提供，以使用 <literal>cloud-init</literal> 部署 &minimalvm; 镜像
+      </para>
+    </abstract>
+  </info>
+  <para>
+    云、&vmware; 和 &ppc64le; &minimalvm; 镜像可以使用 <literal>cloud-init</literal> 在首次启动时通过 <filename>user-data</filename> 文件配置系统。使用 <literal>cloud-init</literal> 进行部署包含两个部分：编写配置，并通过数据源将其提供给虚拟机。
+  </para>
+  <para>
+    如果未提供数据源，系统在初始启动时将默认使用 &jeosfirstboot;。
+  </para>
+  <note>
+    <title><literal>cloud-init</literal> 部分的范围</title>
+    <para>
+      本节适用于本地超级管理程序上的镜像，其中 <literal>cloud-init</literal> 使用 <literal>NoCloud</literal> 数据源。
+    </para>
+    <para>
+      在 &vmware; 和诸如 &ostack; 之类的云平台上，请通过平台界面提供您的 <filename>user-data</filename>。有关 <literal>cloud-init</literal> 支持的数据源，请参阅 <link xlink:href="https://docs.cloud-init.io/en/latest/reference/datasources.html#datasources-supported"></link>。
+    </para>
+  </note>
+  <section xml:id="how-to-write-user-data">
+    <title>如何编写 <filename>user-data</filename> 文件</title>
+    <para>
+      要使用 <literal>cloud-init</literal> 部署镜像，您必须首先创建 <filename>user-data</filename> 文件。文件的第一行必须是 <literal>#cloud-config</literal>。
+    </para>
+    <para>
+      要查看 <literal>cloud-init</literal> 的默认 &suse; 配置，请检查 <package>cloud-init-config-suse</package> 软件包提供的 <filename>/etc/cloud/cloud.cfg</filename> 文件。
+    </para>
+    <para>
+      默认情况下，<literal>cloud-init</literal> 不会设置 &rootuser; 口令。相反，它会创建一个名为 <systemitem class="username">sles</systemitem> 的用户帐户，作为默认用户帐户，并赋予其 &sudo; 权限。下面的示例会为这两个用户创建口令。
+    </para>
+    <example xml:id="cloud-init-passwd">
+      <title>添加口令</title>
+<screen>
+#cloud-config
+chpasswd:
+  list: |
+    root:$6$HdJCmMKHZT2NLcwv$4cRJ4yGGmDpPIvt0pqSa3KeEOKMKT8vR4DrYX23LlYrvM6suF79CzWomCFyreiT645fWVaFXMtyUM5zFOJMa9/
+    sles:$6$HdJCmMKHZT2NLcwv$4cRJ4yGGmDpPIvt0pqSa3KeEOKMKT8vR4DrYX23LlYrvM6suF79CzWomCFyreiT645fWVaFXMtyUM5zFOJMa9/
+  expire: False</screen>
+    </example>
+    <para>
+      要创建示例中使用的 SHA-512 哈希，请运行命令：<command>openssl passwd
+      -6</command>。
+    </para>
+    <warning>
+      <title>用户口令</title>
+      <para>
+        为了避免潜在的安全风险，请避免在生产环境中使用口令。当使用经过哈希处理的口令时，您可能会遭到字典攻击。为了提高安全性，请改用 SSH 身份验证。
+      </para>
+      <para>
+        然而，本地登录（例如在恢复场景中）仍然需要口令。因此，即使您使用 SSH 密钥进行常规访问，也可能仍需设置 &rootuser; 口令，如前例所示。
+      </para>
+    </warning>
+    <para>
+      创建用户时，请记住默认禁用口令登录（<literal>lock_passwd: true</literal>），并且新创建的用户没有 &sudo; 权限。
+    </para>
+    <para>
+      以下示例显示了用于创建不同用户的配置。
+    </para>
+    <example xml:id="cloud-init-user1">
+      <title>带有口令和 &sudo; 的新用户</title>
+<screen>#cloud-config
+users:
+  - default
+  - name: <replaceable>USER</replaceable>
+    shell: /bin/bash
+    groups: users
+    # lock_passwd: Disable password login. Defaults to true
+    lock_passwd: false
+    passwd: <replaceable>HASH</replaceable>
+    sudo: ALL=(ALL) NOPASSWD:ALL</screen>
+    </example>
+    <example xml:id="cloud-init-user2">
+      <title>带有 SSH 密钥和 &sudo; 的新用户</title>
+<screen>#cloud-config
+users:
+  - name: <replaceable>USER</replaceable>
+    shell: /bin/bash
+    groups: users
+    ssh_import_id: None
+    lock_passwd: true
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    ssh_authorized_keys:
+      - <replaceable>SSH_PUBLIC_KEY_1</replaceable>
+      - <replaceable>SSH_PUBLIC_KEY_2</replaceable></screen>
+    </example>
+    <para>
+      要连接并注册 &smlm;、&rmt; 或 &suseconnect;，请使用 <literal>runcmd</literal> 运行所需的命令，例如：
+    </para>
+    <example xml:id="suseconnect">
+      <title>&suseconnect; 配置</title>
+<screen>#cloud-config
+runcmd:
+  - SUSEConnect -r <replaceable>REGISTRATION_CODE</replaceable> -e <replaceable>EMAIL_ADDRESS</replaceable></screen>
+    </example>
+    <example xml:id="rmt">
+      <title>&rmt; 配置</title>
+<screen>#cloud-config
+runcmd:
+ - curl --output rmt-client-setup http://<replaceable>RMT_SERVER</replaceable>/tools/rmt-client-setup
+ - sh rmt-client-setup --host <replaceable>RMT_SERVER</replaceable>
+     --regcert http://<replaceable>RMT_SERVER</replaceable>/rmt.crt
+     --fingerprint <replaceable>FINGERPRINT</replaceable> --yes
+    </screen>
+      <para>
+        将 <replaceable>FINGERPRINT</replaceable> 替换为您在 &rmt; 服务器上运行的以下命令的输出：
+      </para>
+<screen>&prompt.sudo;openssl x509 -noout -fingerprint -in /etc/rmt/ssl/rmt-ca.crt</screen>
+      <para>
+        例如 <literal>0F:1F:2F:3F:4F:5F:6F:7F:8F:9F:AF:BF:CF:DF:EF:FF</literal>。
+      </para>
+      <para>
+        有关更多信息，请参见 <link xlink:href="https://documentation.suse.com/sles-15/html/SLES-all/cha-rmt-client.html"></link>。
+      </para>
+    </example>
+    <example xml:id="smlm">
+      <title>&smlm; 配置</title>
+<screen>#cloud-config
+runcmd:
+  - curl -SksO https://<replaceable>SERVER_HOSTNAME</replaceable>/pub/bootstrap/bootstrap.sh
+  - /bin/bash bootstrap.sh</screen>
+      <para>
+        有关更多信息，请参见 <link xlink:href="https://documentation.suse.com/multi-linux-manager/en/docs/client-configuration/registration-bootstrap.html"></link>。
+      </para>
+    </example>
+    <para>
+      以下示例显示了在首次启动期间安装软件包并启动服务的配置。
+    </para>
+    <example xml:id="cloud-init-package-service">
+      <title>添加 <replaceable>PACKAGE</replaceable> 并启动服务</title>
+<screen>#cloud-config
+packages:
+  - <replaceable>PACKAGE</replaceable>
+runcmd:
+  - systemctl enable <replaceable>SERVICE</replaceable>.service
+  - systemctl start --no-block <replaceable>SERVICE</replaceable>.service</screen>
+    </example>
+    <note>
+      <title>可选配置文件</title>
+      <para>
+        您可以选择创建其他配置文件，称为 <filename>meta-data</filename>、<filename>network-config</filename> 和 <filename>vendor-data</filename>。有关详细信息，请参见 <link xlink:href="https://docs.cloud-init.io/en/latest/reference/datasources/nocloud.html"></link>。
+      </para>
+    </note>
+    <para>
+      编写 <filename>user-data</filename> 文件后，请按照下一节所述将该文件提供给虚拟机。
+    </para>
+  </section>
+  <section xml:id="providing-user-data-to-vm">
+    <title>向虚拟机提供 user-data 文件</title>
+    <para>
+      选择与您的工具相匹配的方法。
+    </para>
+    <section xml:id="qemu">
+      <title>使用 &qemu; 进行部署</title>
+      <para>
+        有两种方法可以交付配置：通过作为 CD-ROM 挂载的种子镜像，或通过 Web 服务器。
+      </para>
+      <important>
+        <title>所需 <filename>meta-data</filename> 文件</title>
+        <para>
+          与 <command>virt-install</command> 等自动化工具不同，使用 &qemu; 进行部署时，除 <filename>user-data</filename> 外，还需要一个 <filename>meta-data</filename> 文件，以便 <literal>NoCloud</literal> 数据源识别该配置。如果您不需要配置 <filename>meta-data</filename>，请创建一个空文件。
+        </para>
+      </important>
+      <procedure>
+        <step>
+          <para>
+            将配置提供给虚拟机。使用种子镜像或 Web 服务器：
+          </para>
+          <itemizedlist>
+            <listitem>
+              <para>
+                <emphasis role="bold">种子镜像：</emphasis>创建包含配置文件的种子镜像：
+              </para>
+<screen>&prompt.user;mkisofs \
+    -output seed.iso \
+    -volid cidata -rational-rock -joliet \
+    user-data meta-data</screen>
+            </listitem>
+            <listitem>
+              <para>
+                <emphasis role="bold">Web 服务器:</emphasis>将配置文件复制到 Web 服务器提供的目录中，例如通过 <uri>http://www.example.com/cloud-init/</uri> 访问的 <literal>/srv/www/htdocs/cloud-init/</literal>。
+              </para>
+            </listitem>
+          </itemizedlist>
+        </step>
+        <step>
+          <para>
+            启动虚拟机。
+          </para>
+<screen>&prompt.user;qemu-system-<replaceable>ARCH</replaceable> \
+    -enable-kvm \
+    -cpu host \
+    -m 1G \
+    -smp 1 \
+    -drive if=virtio,format=qcow2,file=<replaceable>IMAGE</replaceable>.qcow2 \
+    -nographic \
+    -netdev user,id=net0,hostfwd=tcp::2222-:22 \
+    -device virtio-net,netdev=net0 \
+    <replaceable>DATA_SOURCE_OPTION</replaceable></screen>
+          <para>
+            根据上一步中选择的方法替换 <replaceable>DATA_SOURCE_OPTION</replaceable>：
+          </para>
+          <itemizedlist>
+            <listitem>
+              <para>
+                如果您使用种子镜像数据源：
+              </para>
+<screen>-drive file=seed.iso,media=cdrom</screen>
+            </listitem>
+            <listitem>
+              <para>
+                如果您使用 Web 服务器数据源：
+              </para>
+<screen>-smbios 'type=1,serial=ds=nocloud-net;s=http://www.example.com/cloud-init/'</screen>
+            </listitem>
+          </itemizedlist>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="libvirt">
+      <title>使用 <command>virt-install</command> 进行部署</title>
+      <para>
+        如果您使用 &libvirt; 进行部署，<command>virt-install</command> 可以为您生成数据源：
+      </para>
+<screen>&prompt.user;virt-install \
+    --name <replaceable>VM_NAME</replaceable> \
+    --memory 1024 \
+    --vcpus 1 \
+    --import \
+    --disk <replaceable>IMAGE</replaceable>.qcow2,bus=virtio \
+    --cloud-init user-data=./user-data \
+    --osinfo detect=on,require=off</screen>
+    </section>
+  </section>
+</topic>

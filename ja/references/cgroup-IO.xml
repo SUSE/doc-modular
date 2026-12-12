@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="croups-io-controller"
+ role="reference" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+   <title>cgroupsによるI/O制御</title><!-- can be changed via merge in the assembly -->
+    <!--add author's email address-->
+    <meta name="maintainer" content="shalaka.harne@suse.com" its:translate="no"/>
+    <abstract><!-- can be changed via merge in the assembly -->
+      <para>
+       以下のセクションでは、&systemd;を使用してLinuxカーネルのブロックI/Oコントローラーを管理し、ディスクの入出力（I/O）操作の優先順位付け、分離、およびスロットリングを行う方法の概要を説明します。このセクションでは、必須となるファイルシステムとストレージスケジューラの前提条件を示し、永続的なサービスと一時的なスコープの両方に制限を適用する方法を例示します。また、システム全体のリソース配分に影響するダイレクトI/Oとバッファ付きI/Oの違いなど、重要な動作上の注意点を詳しく説明します。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sec-cgroups-prerequisites">
+    <title>前提条件</title>
+    <para>
+      I/O制御を設定する前に、システムが以下の要件を満たしていることを確認してください。これらの設定は、通常、ランタイム中に変更することはできません。
+    </para>
+
+    <section xml:id="sec-cgroups-filesystems">
+      <title>ファイルシステムのサポート</title>
+      <para>
+        ライトバックによる負荷を正確に計上するには、cgroupライトバックをサポートするファイルシステムを使用する必要があります。サポートされているファイルシステムは以下の通りです。
+      </para>
+      <itemizedlist>
+        <listitem><para>Btrfs (v4.3+)</para></listitem>
+        <listitem><para>Ext4 (v4.3+)</para></listitem>
+        <listitem><para>XFS (v5.3+)</para></listitem>
+      </itemizedlist>
+    </section>
+
+    <section xml:id="sec-cgroups-block-io-scheduler">
+      <title>ブロックI/Oスケジューラ</title>
+      <para>
+        比例I/O制御には特定のスケジューラが必要です。&suse;は<literal>BFQ</literal>コントローラーを推奨します。
+      </para>
+      <para>
+        デバイス（例: <filename>sda</filename>）の現在のスケジューラを確認するには、以下を実行します。
+      </para>
+<screen><command>cat /sys/class/block/sda/queue/scheduler</command>
+mq-deadline kyber bfq [none]</screen>
+      <para>
+        スケジューラを<literal>BFQ</literal>に切り替えるには、以下を実行します。
+      </para>
+<screen><command>echo bfq > /sys/class/block/sda/queue/scheduler</command></screen>
+      <note>
+        <para>
+          この設定は、パーティションではなくディスクデバイス自体に適用してください。この属性を設定する最適な方法は、デバイス固有のudevルールを使用することです。&productnameshort;には、回転ドライブに対して自動的にBFQを有効にする<systemitem class="resource">udev</systemitem>ルールが含まれています。BFQの代替として、io.costベースのI/OコントローラーはI/Oスケジューラとは独立して動作します。ただし、この比例制御メカニズムでは、コストベースのモデルパラメーターを手動で調整する必要があります。
+        </para>
+      </note>
+    </section>
+  </section>
+
+  <section xml:id="sec-cgroups-configure-control-quantities">
+    <title>制御量の設定</title>
+    <para>
+      <command>systemctl</command>を使用して、サービスにI/O制限を永続的に適用します。
+    </para>
+<screen><command>sudo systemctl set-property fast.service IOWeight=400</command>
+<command>sudo systemctl set-property slow.service IOWeight=50</command>
+<command>sudo systemctl set-property throttled.service IOReadBandwidthMax="/dev/sda 1M"</command></screen>
+    <para>
+      あるいは、<command>systemd-run</command>を使用して一時的なスコープに制限を適用します。
+    </para>
+<screen><command>sudo systemd-run --scope -p IOWeight=400 high_prioritized_command</command></screen>
+  </section>
+
+  <section xml:id="sec-cgroups-control-behavior">
+    <title>I/O制御の動作と予想される結果</title>
+    <para>
+        以下の項目では、I/O制御の動作と、さまざまな条件下で予想される結果について説明します。
+      </para>
+    <itemizedlist>
+        <listitem>
+          <para>
+            I/O制御は、ダイレクトI/O操作（ページキャッシュをバイパスする場合）に最も適しています。実際のI/Oが呼び出し元から切り離される状況（通常はページキャッシュを介したライトバック）は、さまざまな形で現れる可能性があります。例えば、I/O制御が遅れたり、まったく観測されなかったりする場合があります（小規模なバーストや、競合するワークロードがたまたま<quote>重ならず、</quote>同時にI/Oを発行して帯域幅を飽和させることがない場合を考えてください）。これらの理由により、結果として得られるI/Oスループットの比率は、設定された重みの比率に厳密には従いません。
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            systemdは設定された重みのスケーリング（より狭いBFQ重み範囲に調整するため）を実行するため、結果として得られるスループット比率も異なります。
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            ライトバックの動作は、グローバルなsysctlノブ（<filename>vm.dirty_background_ratio</filename>および<filename>vm.dirty_ratio</filename>）に加えて、ダーティページの量に依存します。ダーティ制限がcgroup間で分散されると、個々のcgroupのメモリ制限が影響し、これが結果として影響を受けるcgroupのI/O強度に影響を与える可能性があります。
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            すべてのストレージが等しいわけではありません。I/O制御はI/Oスケジューラの階層で行われるため、実際にはスケジューリングを行わないデバイスの上に別のデバイスを階層化したセットアップに影響します。複数の物理デバイスにまたがるデバイスマッパー論理ボリューム、MD RAID、あるいはBtrfs RAIDなどを考慮してください。このような構成におけるI/O制御は困難な場合があります。
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            読み取りと書き込みの比例I/O制御を個別に設定することはできません。
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            比例I/O制御は相互に作用し得るポリシーの1つに過ぎません（ただし、適切なリソース設計であれば、おそらくそれを回避できます）。
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            I/Oデバイスの帯域幅は、I/Oパス上で共有される唯一のリソースではありません。グローバルなファイルシステム構造が関与しており、これはI/O制御が特定の帯域幅を保証することを意図している場合に重要となります。しかし、実際には保証されず、優先順位の逆転（優先度の高いcgroupが、より低速なcgroupのトランザクションを待機する状態）を招く可能性さえあります。
+          </para>
+        </listitem>
+        <listitem>
+          <para>
+            これまではファイルシステムデータの明示的なI/Oについてのみ議論してきましたが、スワップインおよびスワップアウトも制御可能です。もっとも、そのような必要性が生じる場合は、メモリ（またはメモリ制限）のプロビジョニングが不適切であることを示唆しています。
+          </para>
+        </listitem>
+      </itemizedlist>
+  </section>
+
+  <section xml:id="sec-cgroups-user-sessions">
+    <title>ユーザーセッションにおけるリソース制御</title>
+    <para>
+      &productnameshort;は、パフォーマンス上の理由からコントローラーを委任しないデフォルトの&systemd;設定で出荷されます。ユーザーセッション内でリソース制御を有効にするには、<filename>/etc/systemd/system/user@.service.d/60-delegate.conf</filename>にドロップインファイルを作成してください。
+    </para>
+<screen>[Service]
+Delegate=pids memory</screen>
+    <para>
+      設定を変更した後、インスタンスに通知してください。
+    </para>
+<screen><command>sudo systemctl daemon-reload</command>
+<command>systemctl --user daemon-reexec</command></screen>
+<para>
+        あるいは、影響を受けるユーザーは、2行目を適用してユーザーインスタンスを再起動する代わりに、ログアウトしてログインし直すこともできます。
+      </para>
+  </section>
+</topic>

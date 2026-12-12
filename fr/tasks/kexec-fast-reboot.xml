@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/tuning_kexec.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="kexec-fast-reboot"
+ role="task" xml:lang="fr-fr"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Redémarrage d'un système avec &kexec;</title>
+    <meta name="maintainer" content="ssarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Le redémarrage avec &kexec; est un processus en deux étapes : charger un noyau Linux cible et son initrd en mémoire, soit automatiquement à partir de l'entrée du chargeur de démarrage par défaut, soit manuellement avec des paramètres personnalisés, et déclencher le redémarrage avec <command>systemctl kexec</command>.
+      </para>
+    </abstract>
+  </info>
+  <para>
+    Le paquet <package>kexec-tools</package> fournit la commande <command>kexec</command>. <command>kexec-bootloader</command>, qui charge l'entrée de démarrage par défaut, fait partie du paquet <package>update-bootloader</package>. Les deux paquets sont installés par défaut. Pour confirmer leur présence :
+  </para>
+  <screen>&prompt.user; rpm -q kexec-tools update-bootloader</screen>
+  <important>
+    <title>Les modifications non appliquées du chargeur de démarrage prennent effet</title>
+    <para>
+      <command>kexec-bootloader</command> charge l'entrée de démarrage par défaut avec les options du noyau Linux actuellement définies dans la configuration du chargeur de démarrage. Ces options incluent les modifications dans <filename>/etc/default/grub</filename> que vous n'avez pas encore appliquées.
+    </para>
+  </important>
+  <procedure>
+    <step>
+      <para>
+        Assurez-vous qu'aucun service important n'est en cours d'exécution et qu'aucun utilisateur autre que vous-même n'est connecté, car un redémarrage avec &kexec; relance immédiatement le système une fois déclenché.
+      </para>
+    </step>
+    <step>
+      <para>
+        Facultatives : Vérifiez quel noyau Linux, quel initrd et quelles options du noyau Linux seront chargés, sans rien charger :
+      </para>
+      <screen>&prompt.sudo; kexec-bootloader --dry-run -D</screen>
+      <para os="sles;sles4sap">Exemple de sortie d'un système &x86-64; :</para>
+      <screen os="sles;sles4sap">Image  : /usr/lib/modules/6.12.0-160099.49-default/vmlinuz
+Initrd : /boot/initrd-6.12.0-160099.49-default
+Append : splash=silent mitigations=auto quiet security=selinux crashkernel=72M,low crashkernel=394M,high
+Root   : root=UUID=b06935f0-ff2e-49e7-9aec-e72b252abc7d
+Kexec call: kexec --kexec-syscall-auto --load '/usr/lib/modules/6.12.0-160099.49-default/vmlinuz' --initrd='/boot/initrd-6.12.0-160099.49-default' --append='root=UUID=b06935f0-ff2e-49e7-9aec-e72b252abc7d splash=silent mitigations=auto quiet security=selinux crashkernel=72M,low crashkernel=394M,high'</screen>
+    </step>
+    <step>
+      <para>
+        Chargez l'entrée de démarrage par défaut en mémoire :
+      </para>
+      <screen>&prompt.sudo; kexec-bootloader</screen>
+    </step>
+    <step>
+      <para>
+        Facultatives : Pour effectuer un redémarrage complet malgré tout, par exemple pour une mise à jour du microprogramme en attente, déchargez le noyau Linux :
+      </para>
+      <screen>&prompt.sudo; kexec -u</screen>
+      <para>
+        Tant qu'un noyau Linux est chargé, chaque redémarrage utilise &kexec;, y compris un redémarrage avec <command>systemctl reboot</command>. Après le déchargement, redémarrez avec <command>systemctl
+        reboot</command> au lieu de poursuivre avec l'étape suivante.
+      </para>
+    </step>
+    <step>
+      <para>
+        Redémarrez avec &kexec; :
+      </para>
+      <screen>&prompt.sudo; systemctl kexec</screen>
+      <para>
+        <command>systemctl kexec</command> arrête le système proprement, puis démarre le noyau Linux chargé. Si aucun noyau Linux n'est chargé, la commande tente d'en trouver un elle-même. Le chargement automatique ne fonctionne que sur les systèmes qui démarrent avec UEFI et utilisent des entrées de démarrage conformes à la Boot Loader Specification. Sinon, la commande échoue avec <literal>No kexec kernel loaded and
+        autodetection failed.</literal>. Dans ce cas, chargez d'abord le noyau Linux avec <command>kexec-bootloader</command>.
+      </para>
+    </step>
+    <step>
+      <para>
+        Une fois le système rétabli, vérifiez les messages du noyau Linux du démarrage actuel pour détecter d'éventuels avertissements :
+      </para>
+      <screen>&prompt.sudo; journalctl -k -p warning -b</screen>
+      <para>
+        Confirmez ensuite que le système exécute le noyau Linux attendu :
+      </para>
+      <screen>&prompt.user; uname -r</screen>
+    </step>
+  </procedure>
+  <remark>ssarkar: tested on SLES 16.1 x86-64 with BIOS boot (2026-10-30): systemctl kexec
+  without a loaded kernel fails with the autodetection message; kexec-bootloader followed by
+  systemctl kexec reboots with kexec and uses the current /etc/default/grub options; with a
+  kernel loaded, systemctl reboot also reboots with kexec; kexec -u unloads it. 16.0 ships the
+  same kexec-load.service and systemd 257. Not run on UEFI, AArch64, POWER or IBM Z. The
+  kernel image names per architecture are from the kernel-default package file lists
+  (6.12.0-160000.26.1) and the SL-16.1 kernel spec.</remark>
+  <section xml:id="kexec-fast-reboot-manual">
+    <title>Chargement manuel d'un noyau Linux</title>
+    <para>
+      Pour démarrer un noyau Linux autre que celui de l'entrée de démarrage par défaut, ou un noyau Linux avec des options différentes, chargez-le avec <command>kexec -l</command> et précisez vous-même le noyau Linux, l'initrd et les options du noyau Linux :
+    </para>
+    <screen>&prompt.sudo; kexec -l <replaceable>KERNEL_IMAGE</replaceable> --initrd=<replaceable>INITRD_IMAGE</replaceable> --append="<replaceable>KERNEL_OPTIONS</replaceable>"</screen>
+    <para>
+      Sur &productnameshort;, les images du noyau Linux se trouvent dans <filename>/usr/lib/modules/<replaceable>KERNEL_VERSION</replaceable>/</filename> et les initrds dans <filename>/boot/initrd-<replaceable>KERNEL_VERSION</replaceable></filename>. <phrase os="sles4nvidia">Le fichier image du noyau Linux est nommé <filename>Image</filename>.</phrase><phrase os="sles;sles4sap">Le nom du fichier image du noyau Linux, <replaceable>IMAGE_NAME</replaceable>, dépend de l'architecture :</phrase>
+    </para>
+    <itemizedlist os="sles;sles4sap">
+      <listitem>
+        <para>
+          &x86-64;: <filename>vmlinuz</filename>
+        </para>
+      </listitem>
+      <listitem os="sles">
+        <para>
+          &aarch64;: <filename>Image</filename>
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          &power;: <filename>vmlinux</filename>
+        </para>
+      </listitem>
+      <listitem os="sles">
+        <para>
+          &zseries;: <filename>image</filename>
+        </para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      Pour réutiliser les options du noyau Linux du système en cours d'exécution, utilisez <option>--reuse-cmdline</option> au lieu de <option>--append</option>.
+    </para>
+    <example>
+      <title>Chargement à nouveau du noyau Linux en cours d'exécution avec ses options actuelles</title>
+      <screen os="sles;sles4sap">&prompt.sudo; kexec -l /usr/lib/modules/$(uname -r)/<replaceable>IMAGE_NAME</replaceable> \
+    --initrd=/boot/initrd-$(uname -r) --reuse-cmdline</screen>
+      <screen os="sles4nvidia">&prompt.sudo; kexec -l /usr/lib/modules/$(uname -r)/Image \
+    --initrd=/boot/initrd-$(uname -r) --reuse-cmdline</screen>
+    </example>
+    <para>
+      Redémarrez ensuite avec <command>systemctl kexec</command>, qui arrête le système proprement avant de lancer le noyau Linux chargé. <command>kexec -e</command> lance également le noyau Linux chargé, mais immédiatement et sans appeler <command>shutdown</command>(8), de sorte que les services ne sont pas arrêtés proprement.
+    </para>
+  </section>
+</topic>

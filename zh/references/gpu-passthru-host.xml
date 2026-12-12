@@ -1,0 +1,237 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+<!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to https://github.com/SUSE/doc-sle/blob/main/xml/gpu_passthru.xml -->
+<topic xml:id="gpu-passthru-host"
+ role="reference" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+ <info>
+  <title>配置主机</title>
+  <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+  <abstract>
+   <para>
+    在主机上完成以下步骤，为将 &nvidia; GPU 直通给虚拟化客户机做好准备。
+   </para>
+  </abstract>
+ </info>
+ <section xml:id="gpu-passthru-verify-host">
+  <title>校验主机环境</title>
+  <procedure>
+  <step os="sles;sled;slemicro">
+    <para>
+     校验主机操作系统是否为 &sles; 16 或更高版本：
+    </para>
+    <screen>&prompt.user;<command>cat /etc/issue</command>
+
+Welcome to SUSE Linux Enterprise Server 16.1  (x86_64) - Kernel \r (\l).</screen>
+   </step>
+   <step>
+    <para>
+     校验主机是否支持 VT-d 技术，并且已在固件设置中启用该技术：
+    </para>
+    <screen>&prompt.user;<command>dmesg | grep -e "Directed I/O"</command>
+
+[   12.819760] DMAR: Intel(R) Virtualization Technology for Directed I/O</screen>
+    <remark>ssarkar: this check and its dmesg output are Intel-specific (VT-d). The IOMMU section below correctly branches Intel/AMD, but this verification step doesn't show the AMD equivalent (IOMMU/AMD-Vi) check. Can you provide the correct dmesg grep pattern and sample output for AMD hosts?</remark>
+    <substeps>
+     <step>
+      <para>
+       如果未在固件中启用 VT-d，请启用它。
+      </para>
+     </step>
+     <step>
+      <para>
+       重引导主机。
+      </para>
+     </step>
+    </substeps>
+    </step>
+   <step>
+     <para>
+      校验主机是否有额外的 GPU 或 VGA 卡：
+     </para>
+     <stepalternatives>
+      <step>
+       <para>
+        检查是否存在通用的 VGA 兼容控制器：
+       </para>
+       <screen>&prompt.user;<command>lspci | grep -i "vga"</command>
+
+07:00.0 VGA compatible controller: Matrox Electronics Systems Ltd. \
+  MGA G200e [Pilot] ServerEngines (SEP1) (rev 05)</screen>
+      </step>
+      <step>
+       <para>
+        直接检查 &nvidia; 卡，例如检查 Tesla V100 卡：
+       </para>
+       <screen>&prompt.user;<command>lspci | grep -i nvidia</command>
+
+03:00.0 3D controller: NVIDIA Corporation GV100 [Tesla V100 PCIe] (rev a1)</screen>
+       <para>
+        输出因卡型号而异，例如：
+       </para>
+       <itemizedlist>
+        <listitem>
+         <para>Tesla V100：<literal>NVIDIA Corporation GV100 [Tesla V100 PCIe]</literal></para>
+        </listitem>
+        <listitem>
+         <para>A100：<literal>NVIDIA Corporation A100-SXM4-40GB</literal></para>
+        </listitem>
+        <listitem>
+         <para>L4：<literal>NVIDIA Corporation L4</literal></para>
+        </listitem>
+       </itemizedlist>
+      </step>
+     </stepalternatives>
+     </step>
+   </procedure>
+  </section>
+
+  <section xml:id="gpu-passthru-enable-iommu">
+   <title>启用 IOMMU</title>
+   <para>
+    默认情况下 IOMMU 处于禁用状态。您需要在系统引导时于 <filename>/etc/default/grub</filename> 配置文件中启用它。
+   </para>
+   <procedure>
+    <step>
+     <para>
+      对于基于 Intel 的主机：
+     </para>
+     <screen>GRUB_CMDLINE_LINUX="intel_iommu=on iommu=pt rd.driver.pre=vfio-pci"</screen>
+     <para>
+      对于基于 AMD 的主机：
+     </para>
+     <screen>GRUB_CMDLINE_LINUX="iommu=pt amd_iommu=on rd.driver.pre=vfio-pci"</screen>
+    </step>
+    <step>
+     <para>
+      保存修改后的 <filename>/etc/default/grub</filename> 文件时，请重新生成主 &grub; 配置文件 <filename>/boot/grub2/grub.cfg</filename>：
+     </para>
+     <screen>&prompt.sudo;<command>grub2-mkconfig -o /boot/grub2/grub.cfg</command></screen>
+    </step>
+    <step>
+     <para>
+      重引导主机并校验是否已启用 IOMMU：
+     </para>
+     <screen>&prompt.user;<command>dmesg |  grep -e DMAR -e IOMMU</command></screen>
+    </step>
+   </procedure>
+  </section>
+
+  <section xml:id="gpu-passthru-blacklist-nouveau">
+   <title>将 Nouveau 驱动程序加入黑名单</title>
+   <para>
+    要将 &nvidia; 卡分配给 VM 客户机，请防止主机操作系统为 &nvidia; GPU 加载内置的 <literal>nouveau</literal> 驱动程序。创建包含以下内容的 <filename>/etc/modprobe.d/60-blacklist-nouveau.conf</filename> 文件：
+   </para>
+   <screen>blacklist nouveau</screen>
+  </section>
+
+  <section xml:id="gpu-passthru-configure-vfio">
+   <title>配置 VFIO 并隔离用于直通的 GPU</title>
+   <procedure>
+    <step>
+     <para>
+      查找卡供应商和型号 ID。使用在主机校验步骤中标识的总线编号，例如 <literal>03:00.0</literal>：
+     </para>
+     <screen>&prompt.user;<command>lspci -nn | grep 03:00.0</command>
+
+03:00.0 3D controller [0302]: NVIDIA Corporation GV100 [Tesla V100 PCIe] [10de:1db4] (rev a1)</screen>
+    </step>
+    <step>
+     <para>
+      创建包含以下内容的 <filename>/etc/modprobe.d/vfio.conf</filename> 文件：
+     </para>
+     <screen>options vfio-pci ids=10de:1db4</screen>
+     <note>
+      <title>需要额外设备 ID 的卡</title>
+      <para>
+       某些卡在同一总线和插槽上还提供独立的音频功能，例如 <literal>03:00.1</literal>。使用 <command>lspci -nn | grep 03:00</command> 检查是否存在此类设备：如果音频设备与 GPU 一起显示，请将其 ID 也添加到 <option>ids=</option> 参数中，否则您将无法使用该卡。
+      </para>
+     </note>
+    </step>
+   </procedure>
+  </section>
+
+  <section xml:id="gpu-passthru-load-vfio">
+    <title>加载 VFIO 驱动程序</title>
+    <para>
+     可通过三种方式加载 VFIO 驱动程序。
+    </para>
+    <note>
+     <title>内核 6.12 中的 IOMMUFD</title>
+     <para>
+      内核 6.12 引入了 IOMMUFD 作为 VFIO 的新用户 API。传统的 <literal>vfio_iommu_type1</literal> 容器/组模型仍受支持，但正逐渐被取代。对于基于 libvirt 的直通（virt-manager、virt-install），无需进行任何更改，因为 libvirt 抽象了 VFIO 接口。
+     </para>
+    </note>
+    <section xml:id="gpu-passthru-load-vfio-initrd">
+    <title>在 initrd 文件中包含该驱动程序</title>
+    <procedure>
+     <step>
+      <para>
+       创建 <filename>/etc/dracut.conf.d/gpu-passthrough.conf</filename> 文件并在其中添加以下内容（请注意前导空白）：
+      </para>
+      <screen>add_drivers+=" vfio vfio_iommu_type1 vfio_pci vfio_virqfd"</screen>
+     </step>
+     <step>
+      <para>
+       重新生成 initrd 文件：
+      </para>
+      <screen>&prompt.sudo;<command>dracut --force /boot/initrd $(uname -r)</command></screen>
+     </step>
+    </procedure>
+   </section>
+   <section xml:id="gpu-passthru-load-vfio-modules">
+    <title>将该驱动程序添加到自动加载的模块的列表</title>
+    <para>
+     创建 <filename>/etc/modules-load.d/vfio-pci.conf</filename> 文件并在其中添加以下内容：
+    </para>
+    <screen>
+vfio
+vfio_iommu_type1
+vfio_pci
+kvm
+kvm_intel
+ </screen>
+   </section>
+   <section xml:id="gpu-passthru-load-vfio-manual">
+    <title>手动加载该驱动程序</title>
+    <para>
+     要在运行时手动加载该驱动程序，请执行以下命令：
+    </para>
+    <screen>&prompt.sudo;<command>modprobe vfio-pci</command></screen>
+   </section>
+  </section>
+
+  <section xml:id="gpu-passthru-disable-msr">
+   <title>为 &mswin; 客户机禁用 MSR</title>
+   <para>
+    对于 &mswin; 客户机，我们建议禁用 MSR（型号专用寄存器），以避免客户机崩溃。创建 <filename>/etc/modprobe.d/kvm.conf</filename> 文件并在其中添加以下内容：
+   </para>
+   <screen>options kvm ignore_msrs=1</screen>
+  </section>
+
+  <section xml:id="gpu-passthru-ovmf">
+   <title>安装 UEFI 固件</title>
+   <para>
+    为了使 &gpuback; 正常工作，主机需要使用 UEFI 固件引导，而不是传统的 BIOS 引导序列。安装 <package>qemu-ovmf</package> 软件包（如果尚未安装）：
+   </para>
+   <screen>&prompt.sudo;<command>zypper install qemu-ovmf</command></screen>
+  </section>
+
+  <section xml:id="gpu-passthru-reboot">
+   <title>重引导主机计算机</title>
+   <para>
+    要使上述步骤中的大部分更改生效，需要重引导主机计算机：
+   </para>
+   <screen>&prompt.sudo;<command>shutdown -r now</command></screen>
+  </section>
+</topic>

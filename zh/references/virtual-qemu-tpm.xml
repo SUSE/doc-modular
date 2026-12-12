@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+<!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to https://github.com/SUSE/doc-sle/blob/main/xml/vt_qemu_tpm.xml -->
+<topic xml:id="virtual-qemu-tpm"
+ role="reference" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+ <info>
+  <title>软件 TPM 模拟器</title>
+  <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+  <abstract>
+   <para>
+    可信平台模块 (TPM) 是使用加密密钥保护硬件的加密处理器。对于使用 TPM 开发安全功能的开发人员而言，软件 TPM 模拟器是一种便利的解决方案。与硬件 TPM 设备相比，该模拟器对可以访问它的 Guest 数不设限制。此外，在 TPM 版本 1.2 和 2.0 之间切换也很简单。&qemu; 支持 <package>swtpm</package> 软件包中包含的软件 TPM 模拟器。
+   </para>
+   <para><emphasis>先决条件</emphasis></para>
+   <itemizedlist>
+    <listitem>
+     <para>
+      一个可用的 &libvirt; 虚拟化环境。请参阅安装指南并安装所提供的虚拟化解决方案之一。
+     </para>
+    </listitem>
+   </itemizedlist>
+  </abstract>
+ </info>
+ <section xml:id="tpm-installation">
+  <title>安装</title>
+
+  <para>
+   要使用软件 TPM 模拟器，请安装 <package>swtpm</package> 软件包：
+  </para>
+
+  <screen>&prompt.sudo;<command>zypper install swtpm</command></screen>
+ </section>
+ <section xml:id="tpm-qemu">
+  <title>将 <command>swtpm</command> 与 &qemu; 配合使用</title>
+
+  <para>
+   <command>swtpm</command> 提供三种类型的接口：<literal>socket</literal>、<literal>chardev</literal> 和 <literal>cuse</literal>。以下过程重点介绍 <emphasis>socket</emphasis> 接口。
+  </para>
+
+  <procedure>
+   <step>
+    <para>
+     在 VM 目录中创建 <filename>mytpm0</filename> 目录，用于存储 TPM 状态&mdash;例如 <filename>/var/lib/libvirt/qemu/mars</filename>：
+    </para>
+    <screen>&prompt.sudo;<command>mkdir /var/lib/libvirt/qemu/mars/mytpm0</command></screen>
+   </step>
+   <step>
+    <para>
+     开始 <command>swtpm</command>.它将创建 &qemu; 可以使用的套接字文件&mdash;例如 <filename>/var/lib/libvirt/qemu/mars</filename>：
+    </para>
+    <screen>&prompt.sudo;<command>swtpm socket
+   --tpmstate dir=/var/lib/libvirt/qemu/mars/mytpm0 \
+   --ctrl type=unixio,path=/var/lib/libvirt/qemu/mars/mytpm0/swtpm-sock \
+   --log level=20</command></screen>
+    <tip>
+     <title>TPM 版本 2.0</title>
+     <para>
+      默认情况下，<command>swtpm</command> 会启动 TPM 版本 1.2 模拟器，并将此模拟器的状态存储在 <filename>tpm-00.permall</filename> 目录中。要创建 TPM 2.0 实例，请运行以下命令：
+     </para>
+     <screen>&prompt.sudo;<command>swtpm socket
+   --tpm2
+   --tpmstate dir=/var/lib/libvirt/qemu/mars/mytpm0 \
+   --ctrl type=unixio,path=/var/lib/libvirt/qemu/mars/mytpm0/swtpm-sock \
+   --log level=20</command></screen>
+      <para>
+       TPM 2.0 状态存储在 <filename>tpm2-00.permall</filename> 目录中。
+      </para>
+     </tip>
+   </step>
+   <step>
+    <para>
+     将以下命令行参数添加到 &qemusystemarch; 命令：
+    </para>
+    <screen>&prompt.user;<command>qemu-system-x86_64 \
+ [...]
+ -chardev socket,id=chrtpm,path=/var/lib/libvirt/qemu/mars/mytpm0/swtpm-sock \
+ -tpmdev emulator,id=tpm0,chardev=chrtpm \
+ -device tpm-tis,tpmdev=tpm0</command></screen>
+   </step>
+   <step>
+    <para>
+     运行以下命令，以校验在 Guest 中是否可以使用 TPM 设备：
+    </para>
+    <screen>&prompt.user;<command>tpm_version</command>
+
+TPM 1.2 Version Info:
+Chip Version:        1.2.18.158
+Spec Level:          2
+Errata Revision:     3
+TPM Vendor ID:       IBM
+TPM Version:         01010000
+Manufacturer Info:   49424d00</screen>
+   </step>
+   </procedure>
+  </section>
+  <section  os="sles;sles4sap" xml:id="tpm-libvirt">
+   <title>将 <command>swtpm</command> 与 &libvirt; 配合使用</title>
+
+   <para>
+    要将 swtpm 与 &libvirt; 搭配使用，请将以下 TPM 设备添加到 Guest XML 规范中：
+   </para>
+
+   <screen>
+ &lt;devices&gt;
+  &lt;tpm model='tpm-tis'&gt;
+   &lt;backend type='emulator' version='2.0'/&gt;
+  &lt;/tpm&gt;
+ &lt;/devices&gt;
+  </screen>
+
+   <para>
+    &libvirt; 将自动为 Guest 启动 swtpm。您无需提前手动启动 swtpm。相应的 <filename>permall</filename> 文件是在 <filename>/var/lib/libvirt/swtpm/<replaceable>VM_UUID</replaceable></filename> 中创建的。
+   </para>
+  </section>
+  <section xml:id="tpm-ovmf">
+   <title>使用 OVMF 固件进行 TPM 测量</title>
+
+   <para>
+    如果 Guest 使用开放虚拟机固件 (OVMF)，它将使用 TPM 来测量组件。可以在 <filename>/sys/kernel/security/tpm0/binary_bios_measurements</filename> 中找到事件日志。
+   </para>
+  </section>
+  <section xml:id="qemu-tpm-more-info">
+   <title>更多信息</title>
+
+   <itemizedlist>
+    <listitem>
+     <para>
+      维基百科对 TPM 进行了全面介绍，网址为 <link xlink:href="https://en.wikipedia.org/wiki/Trusted_Platform_Module"></link>。
+     </para>
+    </listitem>
+    <listitem>
+     <para>
+      &productname; 上特定虚拟化环境的配置在 <link os="sles" xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SLES-virtualization/index.html#virt-components-installation-patterns">安装虚拟化组件</link><link os="sles4ap" xlink:href="https://documentation.suse.com/sles-sap/&productnumber;/html/SAP-virtualization/index.html#virt-components-installation-patterns">安装虚拟化组件</link><link os="sles4nvidia" xlink:href="https://documentation.suse.com/sles-nvidia/&productnumber;/html/NVIDIA-virtualization/index.html#virt-components-installation-patterns">安装虚拟化组件</link> 中有详细描述。
+     </para>
+    </listitem>
+    <listitem>
+     <para>
+      <package>swtpm</package> 的手册页 (<command>man 8 swtpm</command>) 中提供了其用法细节。
+     </para>
+    </listitem>
+    <listitem>
+     <para>
+      <link xlink:href="https://libvirt.org/formatdomain.html#elementsTpm"></link> 上提供了 TPM 的详细 &libvirt; 规范。
+     </para>
+    </listitem>
+    <listitem os="sles;sles4sap">
+     <para>
+      有关使用 OVMF 启用 UEFI 固件的说明，请参阅 <link os="sles" xlink:href="https://documentation.suse.com/sles/&productnumber;/html/SLES-virtualization-libvirt/index.html#cha-kvm-inst-virtman-advanced-uefi">高级 UEFI 配置</link><link os="sles4sap" xlink:href="https://documentation.suse.com/sles-sap/&productnumber;/html/SAP-virtualization-libvirt/index.html#cha-kvm-inst-virtman-advanced-uefi">高级 UEFI 配置</link>。
+     </para>
+    </listitem>
+   </itemizedlist>
+  </section>
+ </topic>

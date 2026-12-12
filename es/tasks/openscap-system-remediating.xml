@@ -1,0 +1,292 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-unversioned/blob/main/openscap/xml/article_openscap.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<topic xml:id="openscap-system-remediating"
+ role="task" xml:lang="es-es"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Corrección de vulnerabilidades</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Aplique correcciones para que su &suselinux;sistema  cumpla con un perfil de seguridad utilizando <command>oscap</command>, &ssg;guiones de shell  o playbooks de Ansible.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="openscap-system-remediating-intro">
+    <title>Introducción</title>
+    <para>
+      Tras escanear su sistema, puede corregir las infracciones de la directiva identificadas de forma automática o manual. &ssg; proporciona guiones de corrección en dos formatos (guiones de shell y playbooks de Ansible) que <command>oscap</command> puede aplicar directamente, o que usted puede revisar y ejecutar de forma independiente.
+    </para>
+    <important>
+      <title>La corrección automática no siempre está disponible</title>
+      <para>
+        La corrección automática no está disponible para los cambios que resultarían demasiado disruptivos para aplicarlos de forma segura en un sistema en ejecución. Dichas reglas deben corregirse manualmente.
+      </para>
+    </important>
+    <para>
+      El proceso general de corrección es el siguiente:
+    </para>
+    <procedure>
+      <step>
+        <para>
+          <command>oscap</command> escanea el sistema y marca cada regla fallida como candidata para la corrección.
+        </para>
+      </step>
+      <step>
+        <para>
+          Para cada regla fallida, <command>oscap</command> localiza el elemento <tag class="element">xccdf:fix</tag> correspondiente en el archivo XCCDF, prepara el entorno y ejecuta el guion de corrección.
+        </para>
+      </step>
+      <step>
+        <para>
+          Tras ejecutar la corrección, <command>oscap</command> vuelve a evaluar la regla para confirmar si la corrección se realizó correctamente.
+        </para>
+      </step>
+      <step>
+        <para>
+          Todos los resultados de la corrección se almacenan en un archivo XCCDF de salida.
+        </para>
+      </step>
+    </procedure>
+    <note>
+      <para>
+        La corrección debe ejecutarse más de una vez. Las reglas se aplican en orden alfabético. Algunas reglas dependen de otras, y puede que sea necesario reiniciar el sistema entre pasadas para que los cambios surtan efecto.
+      </para>
+    </note>
+  </section>
+  <section xml:id="openscap-system-remediating-fly">
+    <title>Corrección sobre la marcha</title>
+    <para>
+      El enfoque más sencillo consiste en escanear y corregir en un solo comando utilizando la opción <option>--remediate</option>. Primero se escanea el sistema y, a continuación, <command>oscap</command> intenta corregir inmediatamente cada regla fallida.
+    </para>
+    <warning>
+      <title>Uso de la opción <option>--skip-rule</option></title>
+      <para>
+        Utilice siempre <option>--skip-rule</option> para omitir la regla <literal>xccdf_org.ssgproject.content_rule_accounts_authorized_local_users</literal> a menos que haya configurado explícitamente la variable <literal>var_accounts_authorized_local_users_regex</literal>. Si no lo hace, es posible que <command>sudo</command> no funcione después de reiniciar.
+      </para>
+    </warning>
+<screen>&prompt.sudo;<command>oscap xccdf eval --remediate \
+  --profile xccdf_org.ssgproject.content_profile_hipaa \
+  --results /tmp/results.xml \
+  --report /tmp/report.html \
+  --skip-rule xccdf_org.ssgproject.content_rule_accounts_authorized_local_users \
+  /usr/share/xml/scap/ssg/content/ssg-sle16-ds.xml</command></screen>
+    <para>
+      Para que los cambios surtan efecto, reinicie el sistema.
+    </para>
+<screen>&prompt.sudo;<command>reboot</command></screen>
+    <para>
+      En el archivo <filename>/tmp/results.xml</filename> resultante, el primer elemento <tag class="element">TestResult</tag> contiene los resultados del análisis antes de la corrección. El segundo elemento <tag class="element">TestResult</tag> contiene los resultados después de la corrección: un resultado de <literal>fixed</literal> para una regla indica que la corrección se ha realizado correctamente, mientras que <literal>error</literal> indica que no ha sido así.
+    </para>
+  </section>
+  <section xml:id="openscap-system-remediating-post-scan">
+    <title>Corrección tras el análisis</title>
+    <para>
+      Alternativamente, puede separar el análisis y la corrección en dos pasos. Esto le permite revisar los resultados del análisis antes de aplicar cualquier corrección.
+    </para>
+    <procedure>
+      <step>
+        <para>
+          Analice el sistema y guarde los resultados:
+        </para>
+<screen>&prompt.sudo;<command>oscap xccdf eval \
+  --profile xccdf_org.ssgproject.content_profile_hipaa \
+  --results /tmp/results.xml \
+  /usr/share/xml/scap/ssg/content/ssg-sle16-ds.xml</command></screen>
+        <para>
+          Los resultados se almacenan en un elemento <tag class="element">TestResult</tag> en <filename>/tmp/results.xml</filename>. El sistema solo se evalúa; no se realiza ningún cambio en esta fase.
+        </para>
+      </step>
+      <step>
+        <para>
+          Ejecute la corrección utilizando el archivo de resultados del paso anterior como entrada:
+        </para>
+<screen>&prompt.sudo;<command>oscap xccdf remediate \
+  --results /tmp/results.xml \
+  /tmp/results.xml</command></screen>
+        <para>
+          <command>oscap</command> crea un nuevo elemento <tag class="element">xccdf:TestResult</tag> en el mismo archivo, que hereda los datos del primer resultado y aplica las correcciones solo a las reglas que fallaron en el análisis inicial.
+        </para>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="openscap-system-remediating-review">
+    <title>Generación de guiones de corrección para su revisión</title>
+    <para>
+      Para inspeccionar las instrucciones de corrección antes de aplicarlas, utilice <command>oscap xccdf
+      generate fix</command> para guardar el contenido de la corrección en un archivo sin ejecutarlo.
+    </para>
+    <para>
+      Para generar un guion de shell:
+    </para>
+<screen>&prompt.user;<command>oscap xccdf generate fix \
+  --template urn:xccdf:fix:script:sh \
+  --profile xccdf_org.ssgproject.content_profile_hipaa \
+  --output my-remediation-script.sh \
+  /usr/share/xml/scap/ssg/content/ssg-sle16-ds.xml</command></screen>
+    <para>
+      Para generar un playbook de Ansible:
+    </para>
+<screen>&prompt.user;<command>oscap xccdf generate fix \
+  --template urn:xccdf:fix:script:ansible \
+  --profile xccdf_org.ssgproject.content_profile_hipaa \
+  --output my-remediation-playbook.yml \
+  /usr/share/xml/scap/ssg/content/ssg-sle16-ds.xml</command></screen>
+  </section>
+  <section xml:id="openscap-system-remediating-shell-scripts">
+    <title>Corrección con guiones de shell de SSG</title>
+    <para>
+      &ssg; incluye guiones de shell predefinidos para cada perfil compatible. Estos se pueden utilizar para una corrección directa sin condiciones ni personalizaciones.
+    </para>
+    <procedure>
+      <step>
+        <para>
+          Enumere los guiones de shell disponibles:
+        </para>
+<screen>&prompt.user;<command>ls -l /usr/share/scap-security-guide/bash/</command></screen>
+        <para>
+          Los nombres de los guiones siguen el formato <filename>sle16-script-<replaceable>PROFILE-NAME</replaceable>.sh</filename>. Los nombres de perfil admitidos son: <literal>anssi_bp28_minimal</literal>, <literal>anssi_bp28_intermediary</literal>, <literal>anssi_bp28_enhanced</literal>, <literal>anssi_bp28_high</literal>, <literal>hipaa</literal> y <literal>pci-dss-4</literal>.
+        </para>
+      </step>
+      <step>
+        <para>
+          Haga que el guion sea ejecutable:
+        </para>
+<screen>&prompt.sudo;<command>chmod +x sle16-script-<replaceable>PROFILE-NAME</replaceable>.sh</command></screen>
+      </step>
+      <step>
+        <para>
+          Ejecute el guion:
+        </para>
+<screen>&prompt.sudo;<command>./sle16-script-<replaceable>PROFILE-NAME</replaceable>.sh</command></screen>
+      </step>
+    </procedure>
+    <note>
+      <para>
+        Dentro de cada guion, las reglas siguen el formato de <literal># BEGIN fix
+        (<replaceable>N</replaceable>/<replaceable>TOTAL</replaceable>) for
+        <replaceable>RULE-ID</replaceable></literal> a <literal># END fix for
+        <replaceable>RULE-ID</replaceable></literal>. Las reglas que contienen una línea que termina con <literal>IS MISSING!</literal> no tienen corrección automática y deben aplicarse manualmente.
+      </para>
+    </note>
+  </section>
+  <section xml:id="openscap-system-remediating-ansible">
+    <title>Corrección con playbooks de Ansible</title>
+    <para>
+      Para cada perfil admitido, &ssg; también incluye playbooks de Ansible que puede utilizar para la corrección.
+    </para>
+    <procedure>
+      <step>
+        <para>
+          Instale el paquete <package>ansible</package>.
+        </para>
+<screen>&prompt.sudo;<command>zypper install ansible</command></screen>
+      </step>
+      <step>
+        <para>
+          Enumere los playbooks de Ansible disponibles:
+        </para>
+<screen>&prompt.user;<command>ls -l /usr/share/scap-security-guide/ansible/</command></screen>
+        <para>
+          Los nombres de los playbooks siguen el formato <filename>sle16-playbook-<replaceable>PROFILE-NAME</replaceable>.yml</filename>.
+        </para>
+      </step>
+      <step>
+        <para>
+          Cree un archivo de inventario <filename>ansible_inventory.yml</filename> con el siguiente contenido:
+        </para>
+<screen>all:
+  hosts:
+    localhost
+  vars:
+    ansible_connection: local</screen>
+      </step>
+      <step>
+        <para>
+          Ejecute el playbook:
+        </para>
+<screen>&prompt.sudo;<command>ansible-playbook -i ansible_inventory.yml \
+  sle16-playbook-<replaceable>PROFILE-NAME</replaceable>.yml</command></screen>
+      </step>
+      <step>
+        <para>
+          Para omitir reglas específicas durante la ejecución, utilice la opción <option>--tags</option>. Encuentre la etiqueta de una regla buscándola en el archivo del playbook. Por ejemplo:
+        </para>
+<screen>&prompt.sudo;<command>ansible-playbook -i ansible_inventory.yml \
+  sle16-playbook-<replaceable>PROFILE-NAME</replaceable>.yml \
+  --tags "package_aide_installed,aide_build_database"</command></screen>
+      </step>
+    </procedure>
+    <note>
+      <para>
+        Es posible que deba repetir los pasos de corrección más de una vez. Algunas reglas requieren un reinicio del sistema para surtir efecto, y las reglas se ejecutan en orden alfabético, lo que significa que es posible que las dependencias entre reglas no se resuelvan en una sola pasada.
+      </para>
+    </note>
+  </section>
+  <section xml:id="openscap-system-remediating-customizing">
+    <title>Personalización de &ssg; con SCAP Workbench</title>
+    <para>
+      Si los perfiles disponibles no cumplen totalmente sus requisitos, puede crear un perfil personalizado utilizando SCAP Workbench y guardarlo como un archivo de personalización. El archivo de personalización se puede aplicar entonces con <command>oscap</command> utilizando la opción <option>--tailoring-file</option>.
+    </para>
+    <procedure>
+      <step>
+        <para>
+          Inicie SCAP Workbench:
+        </para>
+<screen>&prompt.sudo;<command>scap-workbench</command></screen>
+      </step>
+      <step>
+        <para>
+          Seleccione <literal>SLE16</literal> como variante del sistema de destino y, a continuación, seleccione <guilabel>Cargar contenido</guilabel>.
+        </para>
+      </step>
+      <step>
+        <para>
+          Seleccione un perfil base de la lista desplegable <guilabel>Perfil</guilabel> y, a continuación, seleccione <guilabel>Personalizar</guilabel>.
+        </para>
+      </step>
+      <step>
+        <para>
+          Establezca un ID único para el perfil personalizado con el siguiente formato: <literal>xccdf_<replaceable>REVERSE-DNS</replaceable>_profile_<replaceable>PROFILE-NAME</replaceable></literal>. Por ejemplo: <literal>xccdf_org.<replaceable>mycompany</replaceable>_profile_<replaceable>server</replaceable></literal>.
+        </para>
+        <warning>
+          <para>
+            El ID del perfil no se puede cambiar una vez establecido en SCAP Workbench.
+          </para>
+        </warning>
+      </step>
+      <step>
+        <para>
+          Deseleccione las reglas que no quiera incluir y, a continuación, seleccione <guilabel>Aceptar</guilabel>.
+        </para>
+      </step>
+      <step>
+        <para>
+          Guarde la personalización como un archivo de personalización: seleccione <guilabel>Seleccionar archivo de personalización</guilabel> > <guilabel>Abrir</guilabel> > <guilabel>Guardar solo la personalización</guilabel>.
+        </para>
+      </step>
+      <step>
+        <para>
+          Aplique el archivo de personalización con <command>oscap</command>:
+        </para>
+<screen>&prompt.sudo;<command>oscap xccdf eval \
+  --profile xccdf_org.<replaceable>mycompany</replaceable>_profile_<replaceable>server</replaceable> \
+  --tailoring-file <replaceable>ssg-sle16-ds-tailoring.xml</replaceable> \
+  --report /tmp/report.html \
+  /usr/share/xml/scap/ssg/content/ssg-sle16-ds.xml</command></screen>
+      </step>
+    </procedure>
+  </section>
+</topic>

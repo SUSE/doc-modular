@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<?xml-stylesheet href="urn:x-suse:xslt:profiling:docbook51-profile.xsl"
+ type="text/xml"
+ title="Profiling step"?>
+<!DOCTYPE article
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="yama-troubleshooting" xml:lang="de-de"
+ role="task"
+ xmlns="http://docbook.org/ns/docbook" version="5.1"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink">
+  <info>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <title>Fehlersuche bei Yama</title>
+</info>
+<para>
+  Die Fehlersuche bei Yama ist unerlässlich, da ein zu restriktives <literal>ptrace_scope</literal> kritische Systemvorgänge wie das Debuggen mit GDB oder das Erstellen von Absturzberichten unbemerkt lahmlegen kann, was sich direkt auf die Fähigkeit eines Entwicklers auswirkt, Softwarefehler zu diagnostizieren.
+  </para>
+<para> Häufige Szenarien für die Fehlersuche sind:</para>
+  <variablelist>
+    <varlistentry>
+      <term><emphasis>Debugger (GDB) können sich nicht an Prozesse anhängen</emphasis></term>
+      <listitem> <para>Dies ist das häufigste Problem. Sie versuchen, einen laufenden Prozess mit GDB oder strace zu debuggen, und erhalten einen <literal>Operation not permitted</literal>-Fehler, selbst wenn Sie der Eigentümer des Prozesses sind. Um Probleme zu beheben, bei denen ein restriktives Yama-<literal>ptrace_scope</literal> (typischerweise Stufe 1 oder 2) einen Debugger daran hindert, sich an einen Prozess anzuhängen, lockern Sie die Sicherheitsbeschränkungen des Kernels.</para>
+        <para> Überprüfen Sie zunächst den aktuellen Status des Scope: </para>
+        <screen>cat /proc/sys/kernel/yama/ptrace_scope</screen>
+        <para> Aktualisieren Sie anschließend den Wert auf <literal>0</literal>, um einem Benutzer vorübergehend Berechtigungen zum Debuggen seiner eigenen nicht privilegierten Prozesse zu erteilen: </para>
+        <screen>&prompt.sudo; echo 0 | sudo tee /proc/sys/kernel/yama/ptrace_scope</screen>
+  <para> Diese Anpassung lockert die <literal>ptrace</literal>-Beschränkungen des Systems, sodass Standard-Debugging-Tools funktionieren, ohne vom Linux-Sicherheitsmodul blockiert zu werden.
+   </para>
+</listitem>
+ </varlistentry>
+ <varlistentry>
+  <term><emphasis>Berechtigungen werden nach einem Neustart zurückgesetzt</emphasis></term>
+  <listitem> <para>Sie setzen <literal>ptrace_scope</literal> manuell auf 0, um Entwicklungsarbeiten zu ermöglichen, aber jedes Mal, wenn der Rechner neu startet, wird der Wert wieder auf 1 zurückgesetzt, was Ihren Arbeitsablauf unterbricht. Da das <literal>/proc</literal>-Dateisystem flüchtig ist, gehen alle manuellen Änderungen am YAMA-<literal>ptrace_scope</literal> nach einem Neustart verloren, da sicherheitsorientierte Distributionen diesen Wert über Standardkonfigurationsdateien zurücksetzen. </para>
+ <para>Um eine dauerhafte Anpassung vorzunehmen, ändern Sie die persistente Konfiguration unter <literal>/etc/sysctl.d/10-ptrace.conf</literal> oder einem ähnlichen Pfad, indem Sie den Wert von <literal>kernel.yama.ptrace_scope </literal> von 1 auf 0 ändern. </para>
+ <para> Speichern Sie die Datei und wenden Sie die Änderungen mit <command>sudo sysctl -p</command> an. Dies stellt sicher, dass die gelockerten Debugging-Berechtigungen über Systemneustarts hinweg aktiv bleiben.
+  </para>
+</listitem>
+</varlistentry>
+<varlistentry>
+  <term><emphasis>Debugging nur für Administratoren (Scope 2)</emphasis></term>
+  <listitem> <para>Sie sind ein Entwickler mit &sudo;-Zugriff, können sich aber dennoch nicht an einen Prozess anhängen, den Sie gestartet haben, selbst nachdem Sie versucht haben, <command>sudo gdb</command> zu verwenden. Wenn der YAMA-<literal>ptrace_scope</literal> auf Stufe 2 (Anhängen nur für Administratoren) eingestellt ist, erzwingt das System eine strenge Sicherheitsrichtlinie, die Benutzer und manchmal sogar Root-Benutzer daran hindert, sich an einen bereits laufenden Prozess anzuhängen, sofern sie nicht über bestimmte Berechtigungen wie <literal>CAP_SYS_PTRACE</literal> verfügen. Um diese Einschränkung zu umgehen, ohne das globale Sicherheitsniveau des Systems zu senken, starten Sie den Prozess direkt über den Debugger, anstatt zu versuchen, sich an eine bereits existierende PID anzuhängen.
+</para>
+<screen>&prompt.sudo; gdb --args ./my_program</screen>
+<para>Bei dieser Methode fungiert der Debugger als übergeordneter Prozess und stellt eine legitime Beziehung her, die selbst unter restriktiven Yama-Einstellungen die volle Debugging-Kontrolle ermöglicht.</para>
+</listitem>
+</varlistentry>
+   </variablelist>
+</topic>

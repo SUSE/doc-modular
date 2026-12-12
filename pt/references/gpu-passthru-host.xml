@@ -1,0 +1,237 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+<!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to https://github.com/SUSE/doc-sle/blob/main/xml/gpu_passthru.xml -->
+<topic xml:id="gpu-passthru-host"
+ role="reference" xml:lang="pt-br"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+ <info>
+  <title>Configurando o host</title>
+  <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+  <abstract>
+   <para>
+    Conclua as etapas a seguir no host para preparar uma GPU &nvidia; para passagem para um convidado virtualizado.
+   </para>
+  </abstract>
+ </info>
+ <section xml:id="gpu-passthru-verify-host">
+  <title>Verifique o ambiente do host</title>
+  <procedure>
+  <step os="sles;sled;slemicro">
+    <para>
+     Verifique se o sistema operacional do host é &sles; 16 ou mais recente:
+    </para>
+    <screen>&prompt.user;<command>cat /etc/issue</command>
+
+Welcome to SUSE Linux Enterprise Server 16.1  (x86_64) - Kernel \r (\l).</screen>
+   </step>
+   <step>
+    <para>
+     Verifique se o host suporta a tecnologia VT-d e se ela já está habilitada nas configurações de firmware:
+    </para>
+    <screen>&prompt.user;<command>dmesg | grep -e "Directed I/O"</command>
+
+[   12.819760] DMAR: Intel(R) Virtualization Technology for Directed I/O</screen>
+    <remark>ssarkar: this check and its dmesg output are Intel-specific (VT-d). The IOMMU section below correctly branches Intel/AMD, but this verification step doesn't show the AMD equivalent (IOMMU/AMD-Vi) check. Can you provide the correct dmesg grep pattern and sample output for AMD hosts?</remark>
+    <substeps>
+     <step>
+      <para>
+       Se o VT-d não estiver habilitado no firmware, habilite-o.
+      </para>
+     </step>
+     <step>
+      <para>
+       Reinicialize o host.
+      </para>
+     </step>
+    </substeps>
+    </step>
+   <step>
+     <para>
+      Verifique se o host possui uma GPU ou placa VGA extra:
+     </para>
+     <stepalternatives>
+      <step>
+       <para>
+        Verifique se há um controlador compatível com VGA genérico:
+       </para>
+       <screen>&prompt.user;<command>lspci | grep -i "vga"</command>
+
+07:00.0 VGA compatible controller: Matrox Electronics Systems Ltd. \
+  MGA G200e [Pilot] ServerEngines (SEP1) (rev 05)</screen>
+      </step>
+      <step>
+       <para>
+        Verifique se há uma placa &nvidia; diretamente, por exemplo, com uma placa Tesla V100:
+       </para>
+       <screen>&prompt.user;<command>lspci | grep -i nvidia</command>
+
+03:00.0 3D controller: NVIDIA Corporation GV100 [Tesla V100 PCIe] (rev a1)</screen>
+       <para>
+        A saída varia de acordo com o modelo da placa, por exemplo:
+       </para>
+       <itemizedlist>
+        <listitem>
+         <para>Tesla V100: <literal>NVIDIA Corporation GV100 [Tesla V100 PCIe]</literal></para>
+        </listitem>
+        <listitem>
+         <para>A100: <literal>NVIDIA Corporation A100-SXM4-40GB</literal></para>
+        </listitem>
+        <listitem>
+         <para>L4: <literal>NVIDIA Corporation L4</literal></para>
+        </listitem>
+       </itemizedlist>
+      </step>
+     </stepalternatives>
+     </step>
+   </procedure>
+  </section>
+
+  <section xml:id="gpu-passthru-enable-iommu">
+   <title>Habilitar IOMMU</title>
+   <para>
+    O IOMMU está desabilitado por padrão. Você precisa habilitá-lo no momento da inicialização no arquivo de configuração <filename>/etc/default/grub</filename>.
+   </para>
+   <procedure>
+    <step>
+     <para>
+      Para hosts baseados em Intel:
+     </para>
+     <screen>GRUB_CMDLINE_LINUX="intel_iommu=on iommu=pt rd.driver.pre=vfio-pci"</screen>
+     <para>
+      Para hosts baseados em AMD:
+     </para>
+     <screen>GRUB_CMDLINE_LINUX="iommu=pt amd_iommu=on rd.driver.pre=vfio-pci"</screen>
+    </step>
+    <step>
+     <para>
+      Ao salvar o arquivo <filename>/etc/default/grub</filename> modificado, gere novamente o arquivo de configuração principal &grub; <filename>/boot/grub2/grub.cfg</filename>:
+     </para>
+     <screen>&prompt.sudo;<command>grub2-mkconfig -o /boot/grub2/grub.cfg</command></screen>
+    </step>
+    <step>
+     <para>
+      Reinicie o host e verifique se o IOMMU está habilitado:
+     </para>
+     <screen>&prompt.user;<command>dmesg |  grep -e DMAR -e IOMMU</command></screen>
+    </step>
+   </procedure>
+  </section>
+
+  <section xml:id="gpu-passthru-blacklist-nouveau">
+   <title>Coloque o driver Nouveau na lista negra</title>
+   <para>
+    Para atribuir a placa &nvidia; a um convidado de VM, impeça que o SO do host carregue o driver <literal>nouveau</literal> incorporado para GPUs &nvidia;. Crie o arquivo <filename>/etc/modprobe.d/60-blacklist-nouveau.conf</filename> com o seguinte conteúdo:
+   </para>
+   <screen>blacklist nouveau</screen>
+  </section>
+
+  <section xml:id="gpu-passthru-configure-vfio">
+   <title>Configure o VFIO e isole a GPU usada para passagem</title>
+   <procedure>
+    <step>
+     <para>
+      Encontre os IDs de fornecedor e modelo da placa. Use o número do barramento identificado na etapa de verificação do host, por exemplo, <literal>03:00.0</literal>:
+     </para>
+     <screen>&prompt.user;<command>lspci -nn | grep 03:00.0</command>
+
+03:00.0 3D controller [0302]: NVIDIA Corporation GV100 [Tesla V100 PCIe] [10de:1db4] (rev a1)</screen>
+    </step>
+    <step>
+     <para>
+      Crie o arquivo <filename>/etc/modprobe.d/vfio.conf</filename> com o seguinte conteúdo:
+     </para>
+     <screen>options vfio-pci ids=10de:1db4</screen>
+     <note>
+      <title>Placas que requerem um ID de dispositivo adicional</title>
+      <para>
+       Algumas placas expõem uma função de áudio separada no mesmo barramento e slot, por exemplo, <literal>03:00.1</literal>. Verifique se há um dispositivo de áudio com <command>lspci -nn | grep 03:00</command>: se ele aparecer junto com a GPU, adicione também o ID dele ao parâmetro <option>ids=</option>; caso contrário, você não poderá usar a placa.
+      </para>
+     </note>
+    </step>
+   </procedure>
+  </section>
+
+  <section xml:id="gpu-passthru-load-vfio">
+    <title>Carregue o driver VFIO</title>
+    <para>
+     Existem três maneiras de carregar o driver VFIO.
+    </para>
+    <note>
+     <title>IOMMUFD no kernel 6.12</title>
+     <para>
+      O kernel 6.12 introduz o IOMMUFD como a nova API de usuário para o VFIO. O modelo legado de contêiner/grupo <literal>vfio_iommu_type1</literal> ainda é suportado, mas está sendo gradualmente substituído. Para passagem baseada em libvirt (virt-manager, virt-install), nenhuma alteração é necessária, pois o libvirt abstrai a interface VFIO.
+     </para>
+    </note>
+    <section xml:id="gpu-passthru-load-vfio-initrd">
+    <title>Incluindo o driver no arquivo initrd</title>
+    <procedure>
+     <step>
+      <para>
+       Crie o arquivo <filename>/etc/dracut.conf.d/gpu-passthrough.conf</filename> com o seguinte conteúdo (observe o espaço em branco inicial):
+      </para>
+      <screen>add_drivers+=" vfio vfio_iommu_type1 vfio_pci vfio_virqfd"</screen>
+     </step>
+     <step>
+      <para>
+       Gere novamente o arquivo initrd:
+      </para>
+      <screen>&prompt.sudo;<command>dracut --force /boot/initrd $(uname -r)</command></screen>
+     </step>
+    </procedure>
+   </section>
+   <section xml:id="gpu-passthru-load-vfio-modules">
+    <title>Adicionando o driver à lista de módulos carregados automaticamente</title>
+    <para>
+     Crie o arquivo <filename>/etc/modules-load.d/vfio-pci.conf</filename> e adicione o seguinte conteúdo:
+    </para>
+    <screen>
+vfio
+vfio_iommu_type1
+vfio_pci
+kvm
+kvm_intel
+ </screen>
+   </section>
+   <section xml:id="gpu-passthru-load-vfio-manual">
+    <title>Carregando o driver manualmente</title>
+    <para>
+     Para carregar o driver manualmente em runtime, execute o seguinte comando:
+    </para>
+    <screen>&prompt.sudo;<command>modprobe vfio-pci</command></screen>
+   </section>
+  </section>
+
+  <section xml:id="gpu-passthru-disable-msr">
+   <title>Desabilite o MSR para convidados &mswin;</title>
+   <para>
+    Para convidados &mswin;, recomendamos desabilitar o MSR (model-specific register) para evitar que o convidado trave. Crie o arquivo <filename>/etc/modprobe.d/kvm.conf</filename> e adicione o seguinte conteúdo:
+   </para>
+   <screen>options kvm ignore_msrs=1</screen>
+  </section>
+
+  <section xml:id="gpu-passthru-ovmf">
+   <title>Instale o firmware UEFI</title>
+   <para>
+    Para o funcionamento adequado do &gpuback;, o host precisa inicializar usando firmware UEFI, não uma sequência de inicialização BIOS de estilo legado. Instale o pacote <package>qemu-ovmf</package> se ainda não foi instalado:
+   </para>
+   <screen>&prompt.sudo;<command>zypper install qemu-ovmf</command></screen>
+  </section>
+
+  <section xml:id="gpu-passthru-reboot">
+   <title>Reinicie a máquina host</title>
+   <para>
+    Para que a maioria das alterações nas etapas acima entrem em vigor, você precisa reiniciar a máquina host:
+   </para>
+   <screen>&prompt.sudo;<command>shutdown -r now</command></screen>
+  </section>
+</topic>

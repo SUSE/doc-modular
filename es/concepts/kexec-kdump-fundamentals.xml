@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/tuning_kexec.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="kexec-kdump-fundamentals"
+ role="concept" xml:lang="es-es"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>¿Qué es &kdump; y cómo utiliza &kexec;?</title>
+    <meta name="maintainer" content="ssarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        &kdump; es un mecanismo de volcado de memoria utilizado para capturar una imagen de la memoria del sistema en el momento en que se produce un pánico en el kernel o este se bloquea, lo que permite a los administradores realizar la depuración después de un bloqueo. No guarda el volcado desde el propio núcleo de Linux bloqueado. En su lugar, inicia un segundo núcleo de Linux mediante &kexec; y captura el volcado desde allí.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="kexec-kdump-fundamentals-dual-kernel">
+    <title>El modelo de dos núcleos de Linux</title>
+    <para>
+      Para guardar la memoria de un núcleo de Linux bloqueado, &kdump; depende de dos núcleos de Linux:
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          <emphasis role="bold">El núcleo de Linux de producción</emphasis> es el núcleo de Linux que normalmente ejecuta su sistema y sus cargas de trabajo.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">El núcleo de Linux de captura</emphasis> (también llamado núcleo de Linux de bloqueo o núcleo de Linux &kdump;) es una segunda imagen mínima del núcleo de Linux con su propio <filename>initramfs</filename>. Se ejecuta en un área de memoria que está reservada para él. &kdump; construye el <filename>initramfs</filename> de modo que contenga los controladores y las herramientas, como <command>makedumpfile</command>, necesarios para guardar el volcado.
+        </para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      Cuando se produce un pánico en el kernel de producción, ya no se puede confiar en él para escribir su propia información de bloqueo en el disco: Sus estructuras de datos pueden estar dañadas y un reinicio normal sobrescribiría la memoria que está intentando inspeccionar. Debido a que el núcleo de Linux de captura se ejecuta desde su propia región de memoria reservada, el contenido de la memoria del núcleo de Linux de producción permanece intacto y legible mientras el núcleo de Linux de captura se está ejecutando.
+    </para>
+  </section>
+  <section xml:id="kexec-kdump-fundamentals-relation">
+    <title>Cómo utiliza &kdump; &kexec;</title>
+    <para>
+      &kexec; es el mecanismo que inicia el núcleo de Linux de captura: una llamada al sistema y el comando <command>kexec</command>, que cargan un núcleo de Linux en la memoria y lo inician directamente, sin pasar por el firmware (BIOS/UEFI) ni por el cargador de inicio. &kdump; es el servicio construido en torno a este mecanismo. Reserva la memoria para el núcleo de Linux de captura, construye su <filename>initramfs</filename> y define cómo y dónde se guarda el volcado.
+    </para>
+    <para>
+      Cuando el sistema arranca y posteriormente se bloquea, sucede lo siguiente:
+    </para>
+    <orderedlist>
+      <listitem>
+        <para>
+          En el arranque, el núcleo de Linux reserva un área de memoria para el núcleo de Linux de captura. El tamaño proviene de la opción <literal>crashkernel=</literal> en la línea de comandos del núcleo de Linux.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <literal>kdump.service</literal> carga el núcleo de Linux de captura y su <filename>initramfs</filename> en el área reservada con <command>kexec -p</command>. El núcleo de Linux de captura permanece inactivo.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Cuando se produce un pánico en el kernel de producción, se utiliza &kexec; para iniciar el núcleo de Linux de captura. El firmware y el cargador de inicio no se ejecutan, por lo que la memoria del núcleo de Linux bloqueado permanece intacta.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          El núcleo de Linux de captura guarda esa memoria en un archivo <filename>vmcore</filename>, junto con el registro del núcleo de Linux, y reinicia el sistema.
+        </para>
+      </listitem>
+    </orderedlist>
+    <para>
+      Habilitar &kdump; no cambia los reinicios normales. &kdump; carga el núcleo de Linux de captura solo en caso de bloqueo, por lo que un reinicio normal sigue pasando por el firmware y el cargador de inicio. También puede utilizar &kexec; por sí solo para reiniciar más rápido, como se describe en el artículo independiente <quote>Uso de Kexec para reinicios más rápidos</quote>.
+    </para>
+  </section>
+  <section xml:id="kexec-kdump-fundamentals-services">
+    <title>Los servicios &kdump; y el archivo de configuración</title>
+    <para>
+      &kdump; se ejecuta como cuatro servicios de systemd. Habilitar <literal>kdump.service</literal> también habilita los otros tres. Los servicios leen sus ajustes desde <filename>/etc/sysconfig/kdump</filename>, donde los comentarios describen cada opción. Para las opciones utilizadas con frecuencia y cómo aplicar los cambios, consulte <xref linkend="kdump-sysconfig-options"/>.
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term><literal>kdump-early.service</literal></term>
+        <listitem>
+          <para>
+            Carga el núcleo de Linux de captura al principio del arranque, antes de que se ejecute <literal>kdump.service</literal>.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>kdump.service</literal></term>
+        <listitem>
+          <para>
+            Reconstruye el <filename>initramfs</filename> de captura si es necesario y carga el núcleo de Linux de captura en la memoria reservada. El servicio falla si no hay memoria reservada.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>kdump-commandline.service</literal></term>
+        <listitem>
+          <para>
+            Se ejecuta después de <literal>kdump.service</literal> y comprueba si la línea de comandos del núcleo de Linux contiene los valores <literal>crashkernel=</literal> esperados. Si faltan o son diferentes, actualiza la configuración del cargador de inicio, a menos que <literal>KDUMP_UPDATE_BOOTLOADER</literal> esté establecido en <literal>false</literal>.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>kdump-notify.service</literal></term>
+        <listitem>
+          <para>
+            Envía una notificación por correo electrónico sobre nuevos volcados de memoria en el arranque, utilizando <command>mailx</command>. Solo hace esto si <literal>KDUMP_NOTIFICATION_TO</literal> contiene una dirección de correo electrónico y los volcados se guardan localmente.
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+  <section xml:id="kexec-kdump-fundamentals-vmcore">
+    <title>¿Qué datos contiene un archivo <filename>vmcore</filename> de captura?</title>
+    <para>
+      Una vez que el núcleo de Linux de captura está en ejecución, escribe el contenido de la memoria del núcleo de Linux de producción en un archivo llamado <filename>vmcore</filename>, junto con una copia del registro del búfer circular del núcleo de Linux (<filename>dmesg</filename>) correspondiente al momento del bloqueo. Dependiendo del nivel de volcado establecido en <literal>KDUMP_DUMPLEVEL</literal>, un archivo <filename>vmcore</filename> puede contener:
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          <emphasis role="bold">Estado del núcleo de Linux:</emphasis> estructuras de datos activas del núcleo de Linux, variables globales y la pila de llamadas que se estaba ejecutando en el momento del bloqueo
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">Información de los procesos:</emphasis> la lista de procesos que se estaban ejecutando, junto con sus pilas y registros individuales
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">Páginas de memoria:</emphasis> los datos reales contenidos en la RAM por el núcleo de Linux y por las aplicaciones del espacio de usuario
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          <emphasis role="bold">VMCOREINFO:</emphasis> una sección que registra cómo estaba dispuesta la memoria del núcleo de Linux, como la versión del núcleo de Linux, el tamaño de página y las direcciones de los símbolos del núcleo de Linux, para que las herramientas de análisis puedan interpretar la memoria sin procesar
+        </para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      Este archivo se analiza después de que el sistema se haya reiniciado, utilizando herramientas como <command>crash</command> o GDB. Consulte el <xref linkend="kdump-analyze-vmcore"/> para obtener más información.
+    </para>
+  </section>
+</topic>

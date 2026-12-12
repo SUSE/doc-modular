@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/tuning_kexec.xml -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="kdump-enable-and-configure"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>安装并启用 &kdump;</title>
+    <meta name="maintainer" content="ssarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        根据系统的安装方式，&kdump; 可能未安装或未启用。请确保它已安装并启用，以便在发生崩溃时生成可供事后分析的转储文件。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="kdump-enable-and-configure-standard">
+    <title>安装 &kdump;<phrase os="sles">（在标准（非不可变）系统上）</phrase></title>
+    <procedure>
+      <step>
+        <para>
+          安装 &kdump; 软件包。该软件包会将 <package>kexec-tools</package> 和 <package>makedumpfile</package> 作为依赖项拉取：
+        </para>
+        <screen>&prompt.sudo; zypper install kdump</screen>
+      </step>
+      <step>
+        <para>
+          启用并启动 &kdump; 服务：
+        </para>
+        <screen>&prompt.sudo; systemctl enable --now kdump</screen>
+        <para>
+          如果尚未预留崩溃内核内存，<literal>kdump.service</literal> 将无法启动。日志随后显示 <literal>No crashkernel memory reserved, Kdump cannot
+          start.</literal>。<literal>kdump-commandline.service</literal> 仍会将 <literal>crashkernel=</literal> 值添加到引导加载程序配置中。&kdump; 将在下一步重启后启动。
+        </para>
+      </step>
+      <step>
+        <para>
+          重启以使崩溃内核内存预留生效：
+        </para>
+        <screen>&prompt.sudo; reboot</screen>
+      </step>
+    </procedure>
+    <para>
+      默认的 <literal>KDUMP_CRASHKERNEL="auto"</literal> 会预留自动计算出的内存量，这适用于大多数系统。要检查该值或设置您自己的值，请参阅 <xref linkend="kdump-crashkernel-memory-sizing"/>。
+    </para>
+  </section>
+  <section xml:id="kdump-enable-and-configure-immutable" os="sles">
+    <title>在不可变变体上安装 &kdump;</title>
+    <para>
+      在 &productnameshort; 的不可变变体上，使用 <command>transactional-update setup-kdump</command> 安装并启用 &kdump;。在新的快照中，该命令会安装 &kdump;，启用它，并将计算出的 <literal>crashkernel=</literal> 值写入引导加载程序配置：
+    </para>
+    <screen>&prompt.sudo; transactional-update setup-kdump</screen>
+    <para>
+      要提供自定义的崩溃内核内存大小，而不是自动计算的大小，请附加 <literal>--crashkernel</literal>：
+    </para>
+    <screen>&prompt.sudo; transactional-update setup-kdump --crashkernel=<replaceable>LOW</replaceable>[,<replaceable>HIGH</replaceable>]</screen>
+    <para>
+      请以兆字节为单位提供大小。仅使用 <replaceable>LOW</replaceable> 时，该命令会设置一个固定大小 <literal>crashkernel=<replaceable>LOW</replaceable>M</literal>。同时使用这两个值时，它会设置 <literal>crashkernel=<replaceable>LOW</replaceable>M,low
+      crashkernel=<replaceable>HIGH</replaceable>M,high</literal>，这是 &x86-64; 使用的格式。在 &aarch64;、&power; 和 &zseries; 上，仅提供 <replaceable>LOW</replaceable>。
+    </para>
+    <para>
+      重启以激活新快照并开始使用更新后的 &kdump; 配置：
+    </para>
+    <screen>&prompt.sudo; reboot</screen>
+    <important>
+      <title>更改崩溃内核内存预留需要显式更新引导加载程序</title>
+      <para>
+        <command>transactional-update setup-kdump</command> 设置了 <literal>KDUMP_UPDATE_BOOTLOADER="false"</literal>。与非不可变系统不同，在此变体上，即使重启后，<literal>kdump-commandline.service</literal> 也不会自动更新引导加载程序：如果运行中的内核命令行与 <literal>KDUMP_CRASHKERNEL</literal> 预期的不符，该服务仅会记录一条警告并报错退出，从而保留旧的预留。直接编辑 <literal>KDUMP_CRASHKERNEL</literal> 后，请显式将更改推送到引导加载程序配置中：
+      </para>
+      <screen>&prompt.sudo; transactional-update run kdumptool commandline -u</screen>
+      <para>
+        然后重启以激活新的快照。只有在此之后，新的 <literal>crashkernel=</literal> 值才会出现在内核命令行上。
+      </para>
+    </important>
+  </section>
+  <section xml:id="kdump-enable-and-configure-startup-flow">
+    <title>&kdump; 启动时会发生什么</title>
+    <para>
+      当 <literal>kdump.service</literal> 启动时，如有必要，它会重建捕获 <filename>initramfs</filename> 并将捕获内核和 <filename>initramfs</filename> 加载到预留内存区域中。之后，<literal>kdump-commandline.service</literal> 会检查运行中内核的命令行（<filename>/proc/cmdline</filename>）是否包含 <literal>KDUMP_CRASHKERNEL</literal> 指定的 <literal>crashkernel=</literal> 值。使用默认的 <literal>KDUMP_CRASHKERNEL="auto"</literal> 时，这些是 <command>kdumptool calibrate</command> 计算出的值，且大小上的微小差异会被忽略。如果值缺失或不同，且 <literal>KDUMP_UPDATE_BOOTLOADER</literal> 为 <literal>true</literal>（默认值），则 <literal>kdump-commandline.service</literal> 会通过 <command>pbl</command>(8) 更新引导加载程序配置。
+    </para>
+    <para>
+      要检查服务是否发现并应用了任何更改：
+    </para>
+    <screen>&prompt.sudo; journalctl -u kdump-commandline.service</screen>
+    <para os="sles;sles4sap">来自尚未预留崩溃内核内存的 &x86-64; 系统的示例输出：</para>
+    <screen os="sles;sles4sap">Oct 27 10:12:31 sles16 systemd[1]: Started Check and update kdump options on the kernel command line.
+Oct 27 10:12:31 sles16 kdumptool[4136]: Kdump expects these crashkernel= values on the kernel command line:
+Oct 27 10:12:31 sles16 kdumptool[4136]:     crashkernel=72M,low crashkernel=384M,high
+Oct 27 10:12:31 sles16 kdumptool[4136]: (based on the output of 'kdumptool calibrate')
+Oct 27 10:12:31 sles16 kdumptool[4136]: No crashkernel= found in /proc/cmdline. Kdump can't be started.
+Oct 27 10:12:31 sles16 kdumptool[4136]: Updated the command line options in the bootloader.
+Oct 27 10:12:31 sles16 kdumptool[4136]: Changes will take effect on next boot.
+Oct 27 10:12:31 sles16 systemd[1]: kdump-commandline.service: Deactivated successfully.</screen>
+    <para>
+      如果 <literal>kdump-commandline.service</literal> 更新了引导加载程序配置，则需要重启，新的 <literal>crashkernel=</literal> 值才会生效，&kdump; 才能开始捕获转储。
+    </para>
+    <important>
+      <title>不要在 <literal>GRUB_CMDLINE_LINUX</literal> 中手动设置 <literal>crashkernel=</literal> 值</title>
+      <para>
+        在 <literal>KDUMP_UPDATE_BOOTLOADER</literal> 为 <literal>true</literal> 的系统上，<literal>kdump-commandline.service</literal> 会替换 <filename>/etc/default/grub</filename> 中 <literal>GRUB_CMDLINE_LINUX_DEFAULT</literal> 的 <literal>crashkernel=</literal> 值，且从不更改 <literal>GRUB_CMDLINE_LINUX</literal>。<literal>GRUB_CMDLINE_LINUX</literal> 中的 <literal>crashkernel=</literal> 值适用于每个引导条目，包括原本不预留内存的恢复条目。在正常引导条目上，它随后会与服务设置的值一起出现，因此命令行中会有两个相互冲突的内存预留值。
+      </para>
+      <para>
+        要自行设置 <literal>crashkernel=</literal>，请在 <filename>/etc/sysconfig/kdump</filename> 中设置 <literal>KDUMP_UPDATE_BOOTLOADER="false"</literal>，以便服务不再重写它，并将该值仅放入 <literal>GRUB_CMDLINE_LINUX_DEFAULT</literal> 中。
+      </para>
+    </important>
+  </section>
+</topic>

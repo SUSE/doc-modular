@@ -1,0 +1,1433 @@
+<?xml version="1.0"?><!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="libvirt-host"
+       role="reference" xml:lang="ja-jp"
+       xmlns="http://docbook.org/ns/docbook" version="5.2"
+       xmlns:its="http://www.w3.org/2005/11/its"
+       xmlns:xi="http://www.w3.org/2001/XInclude"
+       xmlns:xlink="http://www.w3.org/1999/xlink"
+       xmlns:trans="http://docbook.org/ns/transclusion">
+ <info>
+    <title>&vmhost;の準備</title>
+    <dm:docmanager xmlns:dm="urn:x-suse:ns:docmanager">
+      <dm:translation>yes</dm:translation>
+    </dm:docmanager>
+</info>
+  <para>
+    ゲスト仮想マシンをインストールする前に、ゲストの動作に必要なリソースをゲストに提供できるよう、&vmhost;を準備する必要があります。具体的には、以下を設定する必要があります。
+  </para>
+  <itemizedlist>
+    <listitem>
+      <para>
+        ゲストがホストによって提供されるネットワーク接続を利用できるようにするための<emphasis>ネットワーク</emphasis>。
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        ゲストがディスクイメージを保存できるように、ホストからアクセス可能な<emphasis>ストレージプール</emphasis>。
+      </para>
+    </listitem>
+  </itemizedlist>
+  <section xml:id="libvirt-host-network">
+    <title>ネットワークの設定</title>
+
+    <para>
+      &vmguest;にネットワーク接続を提供するための一般的なネットワーク構成には、次の2つがあります。
+    </para>
+
+    <itemizedlist>
+      <listitem>
+        <para>
+          <emphasis>ネットワークブリッジ</emphasis>。これは、ゲストにネットワーク接続を提供するデフォルトで推奨される方法です。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          転送が有効な<emphasis>仮想ネットワーク</emphasis>。
+        </para>
+      </listitem>
+    </itemizedlist>
+
+    <section xml:id="libvirt-networks-bridged">
+      <title>ネットワークブリッジ</title>
+      <para>
+        ネットワークブリッジの設定は、&vmguest;向けのレイヤー2スイッチを提供し、各ポートに関連付けられたMACアドレスに基づいて、ブリッジ上のポート間でレイヤー2イーサネットパケットを転送します。これにより、&vmguest;は&vmhost;のネットワークへのレイヤー2アクセスが可能になります。この設定は、&vmguest;の仮想イーサネットケーブルを、ホストおよびホスト上で実行されている他の&vmguest;と共有するハブに接続することに似ています。この設定は、<emphasis>共有物理デバイス</emphasis>と呼ばれることがよくあります。
+      </para>
+      <para>
+        ネットワークブリッジ設定は、&kvm;ハイパーバイザーとして設定された場合の&productname;のデフォルト設定です。これは、&vmguest;を&vmhost;のLANに単純に接続したい場合に推奨される設定です。
+      </para>
+      <section xml:id="libvirt-networks-bridged-add-brctl">
+        <title>コマンドラインからのネットワークブリッジの管理</title>
+        <para>
+          このセクションには、コマンドラインを使用してネットワークブリッジを追加または削除する手順が含まれています。
+        </para>
+        <section xml:id="libvirt-networks-bridged-add-brctl-add">
+          <title>ネットワークブリッジの追加</title>
+          <para>
+            &vmhost;で新しいネットワークブリッジデバイスを追加するには、以下の手順に従ってください。
+          </para>
+          <procedure>
+            <step>
+              <para>
+                新しいネットワークブリッジを作成する&vmhost;に&rootuser;としてログインします。
+              </para>
+            </step>
+            <step>
+              <para>
+                新しいブリッジの名前を選択し&mdash;（この例では<replaceable>virbr_test</replaceable>）&mdash;、以下を実行します。
+              </para>
+<screen>&prompt.root;ip link add name <replaceable>VIRBR_TEST</replaceable> type bridge</screen>
+            </step>
+            <step>
+              <para>
+                &vmhost;上でブリッジが作成されたことを確認します：
+              </para>
+<screen>&prompt.root;bridge vlan
+[...]
+virbr_test  1 PVID Egress Untagged
+</screen>
+              <para>
+                <literal>virbr_test</literal>は存在しますが、物理ネットワークインタフェースには関連付けられていません。
+              </para>
+            </step>
+            <step>
+              <para>
+                ネットワークブリッジを起動し、ブリッジにネットワークインタフェースを追加します：
+              </para>
+<screen>
+&prompt.root;ip link set virbr_test up
+&prompt.root;ip link set eth1 master virbr_test
+</screen>
+              <important>
+                <title>ネットワークインタフェースは未使用である必要があります</title>
+                <para>
+                  他のネットワークブリッジで使用されていないネットワークインタフェースのみを割り当てることができます。
+                </para>
+              </important>
+            </step>
+            <step>
+              <para>
+                オプションで、STPを有効にします（<link xlink:href="https://en.wikipedia.org/wiki/Spanning_Tree_Protocol">Spanning Tree Protocol</link>を参照）：
+              </para>
+<screen>&prompt.root;bridge link set dev virbr_test cost 4</screen>
+            </step>
+          </procedure>
+        </section>
+        <section xml:id="libvirt-networks-bridged-add-brctl-del">
+          <title>ネットワークブリッジの削除</title>
+          <para>
+            コマンドラインから&vmhost;上の既存のネットワークブリッジデバイスを削除するには、以下の手順に従ってください。
+          </para>
+          <procedure>
+            <step>
+              <para>
+                既存のネットワークブリッジを削除する&vmhost;に&rootuser;としてログインします。
+              </para>
+            </step>
+            <step>
+              <para>
+                既存のネットワークブリッジを一覧表示して、削除するブリッジの名前を確認します：
+              </para>
+<screen>&prompt.root;bridge vlan
+[...]
+virbr_test  1 PVID Egress Untagged
+</screen>
+            </step>
+            <step>
+              <para>
+                ブリッジを削除します：
+              </para>
+<screen>&prompt.root;ip link delete dev virbr_test</screen>
+            </step>
+          </procedure>
+        </section>
+      </section>
+      <section xml:id="libvirt-networks-bridged-add-nm">
+        <title><command>nmcli</command>を使用したネットワークブリッジの追加</title>
+        <para>
+          このセクションには、&nm;のコマンドラインツール<command>nmcli</command>を使用してネットワークブリッジを追加する手順が含まれています。
+        </para>
+        <procedure>
+          <step>
+            <para>
+              アクティブなネットワーク接続を一覧表示します：
+            </para>
+<screen>
+&prompt.sudo;nmcli connection show --active
+NAME                   UUID                                  TYPE      DEVICE
+Ethernet connection 1  84ba4c22-0cfe-46b6-87bb-909be6cb1214  ethernet  eth0
+</screen>
+          </step>
+          <step>
+            <para>
+              <literal>br0</literal>という名前の新しいブリッジデバイスを追加し、作成されたことを確認します：
+            </para>
+<screen>
+&prompt.sudo;nmcli connection add type bridge ifname br0
+Connection 'bridge-br0' (36e11b95-8d5d-4a8f-9ca3-ff4180eb89f7) \
+successfully added.
+&prompt.sudo;nmcli connection show --active
+NAME                   UUID                                  TYPE      DEVICE
+bridge-br0             36e11b95-8d5d-4a8f-9ca3-ff4180eb89f7  bridge    br0
+Ethernet connection 1  84ba4c22-0cfe-46b6-87bb-909be6cb1214  ethernet  eth0
+</screen>
+          </step>
+          <step>
+            <para>
+              オプションで、ブリッジ設定を表示できます：
+            </para>
+<screen>
+&prompt.sudo;nmcli -f bridge connection show bridge-br0
+bridge.mac-address:                     --
+bridge.stp:                             yes
+bridge.priority:                        32768
+bridge.forward-delay:                   15
+bridge.hello-time:                      2
+bridge.max-age:                         20
+bridge.ageing-time:                     300
+bridge.group-forward-mask:              0
+bridge.multicast-snooping:              yes
+bridge.vlan-filtering:                  no
+bridge.vlan-default-pvid:               1
+bridge.vlans:                           --
+</screen>
+          </step>
+          <step>
+            <para>
+              ブリッジデバイスを物理イーサネットデバイス<literal>eth0</literal>にリンクします：
+            </para>
+<screen>&prompt.sudo;nmcli connection add type bridge-slave ifname eth0 master br0</screen>
+          </step>
+          <step>
+            <para>
+              <literal>eth0</literal>インタフェースを無効にし、新しいブリッジを有効にします：
+            </para>
+<screen>
+&prompt.sudo;nmcli connection down "Ethernet connection 1"
+&prompt.sudo;nmcli connection up bridge-br0
+Connection successfully activated (master waiting for slaves) \
+(D-Bus active path: /org/freedesktop/NetworkManager/ActiveConnection/9)
+</screen>
+          </step>
+        </procedure>
+      </section>
+      <section xml:id="sec-net-vlan">
+        <title>VLANインタフェースの使用</title>
+        <para>
+          2つの&vmhost;間、または&vmguest;システム間でプライベート接続を作成する必要がある場合があります。例えば、&vmguest;を異なるネットワークセグメントのホストに移行する場合などです。あるいは、&vmguest;システムのみが接続できるプライベートブリッジを作成する場合（異なる&vmhost;システム上で実行されている場合でも）などです。このような接続を構築する簡単な方法は、VLANネットワークをセットアップすることです。
+        </para>
+        <para>
+          VLANインタフェースは通常&vmhost;上にセットアップされます。これらは異なる&vmhost;システムを相互接続するか、あるいは仮想専用ブリッジへの物理インタフェースとしてセットアップされます。&vmhost;内にIPアドレスを持たないVLANを物理インタフェースとするブリッジを作成することも可能です。そのようにすることで、ゲストシステムはこのネットワーク経由でホストにアクセスできなくなります。
+        </para>
+        <para>
+          VLANインタフェースをブリッジの物理インタフェースとして使用することも可能です。これにより、複数の&vmhost;専用ネットワークを接続し、そのようなネットワークに接続されている&vmguest;システムのライブマイグレーションが可能になります。
+        </para>
+      </section>
+    </section>
+
+    <section xml:id="libvirt-networks-virtual">
+      <title>仮想ネットワーク</title>
+      <para>
+        &libvirt;が管理する仮想ネットワークはブリッジネットワークに似ていますが、通常、&vmhost;へのレイヤー2接続はありません。&vmhost;の物理ネットワークへの接続はレイヤー3フォワーディングによって実現されます。これは、レイヤー2ブリッジネットワークと比較して、&vmhost;上での追加のパケット処理を伴います。仮想ネットワークは、&vmguest;にDHCPおよびDNSサービスも提供します。&libvirt;仮想ネットワークの詳細については、<link xlink:href="https://libvirt.org/formatnetwork.html"></link>にある<citetitle>Network XML format</citetitle>ドキュメントを参照してください。
+      </para>
+      <para>
+        &productname;上の標準的な&libvirt;インストールには、<literal>default</literal>という名前の定義済み仮想ネットワークが既に含まれています。これは、ネットワークアドレス変換（NAT）フォワーディングモードを使用して&vmhost;の物理ネットワークへの接続を提供するとともに、ネットワークにDHCPおよびDNSサービスを提供します。定義済みではありますが、<literal>default</literal>仮想ネットワークは管理者が明示的に有効にする必要があります。&libvirt;でサポートされている転送モードの詳細については、<link xlink:href="https://libvirt.org/formatnetwork.html#elementsConnect"></link>の<citetitle>Network XML format</citetitle>ドキュメントの<citetitle>Connectivity</citetitle>セクションを参照してください。
+      </para>
+      <para>
+        &libvirt;が管理する仮想ネットワークは、幅広いユースケースに対応するために使用できますが、一般的には、ラップトップのようにワイヤレス接続や動的・断続的なネットワーク接続を持つ&vmhost;で使用されます。仮想ネットワークは、&vmhost;のネットワークのIPアドレスが限られている場合にも役立ち、仮想ネットワークと&vmhost;のネットワーク間でパケットを転送できるようになります。ただし、ほとんどのサーバーのユースケースでは、&vmguest;が&vmhost;のLANに接続されるネットワークブリッジ構成の方が適しています。
+      </para>
+      <warning>
+        <title>転送モードの有効化</title>
+        <para>
+          &libvirt;仮想ネットワークで転送モードを有効にすると、<filename>/proc/sys/net/ipv4/ip_forward</filename>と<filename>/proc/sys/net/ipv6/conf/all/forwarding</filename>を1に設定することで&vmhost;での転送が有効になり、&vmhost;がルーターになります。&vmhost;のネットワークを再起動すると、値がリセットされ、転送が無効になる場合があります。この動作を回避するには、<filename>/etc/sysctl.conf</filename>ファイルを編集して以下を追加し、&vmhost;で転送を明示的に有効にします。
+        </para>
+<screen>net.ipv4.ip_forward = 1</screen>
+<screen>net.ipv6.conf.all.forwarding = 1</screen>
+      </warning>
+      <section xml:id="libvirt-networks-virtual-vmm">
+        <title>&vmm;による仮想ネットワークの管理</title>
+        <para>
+          &vmm;を使用して、仮想ネットワークの定義、構成、および操作を行うことができます。
+        </para>
+        <section xml:id="libvirt-networks-virtual-vmm-define">
+          <title>仮想ネットワークの定義</title>
+          <procedure>
+            <step>
+              <para>
+                &vmm;を開始します。利用可能な接続のリストで、仮想ネットワークを構成する必要がある接続の名前を右クリックし、<guimenu>詳細</guimenu>を選択します。
+              </para>
+            </step>
+            <step>
+              <para>
+                <guimenu>接続の詳細</guimenu>ウィンドウで、<guimenu>仮想ネットワーク</guimenu>タブをクリックします。現在の接続で使用可能なすべての仮想ネットワークのリストを確認できます。右側に、選択した仮想ネットワークの詳細が表示されます。
+              </para>
+              <figure>
+                <title>接続の詳細</title>
+                <mediaobject>
+                  <imageobject role="fo">
+                    <imagedata fileref="libvirt_vmm_conndetails.png" width="45%"/>
+                  </imageobject>
+                  <imageobject role="html">
+                    <imagedata fileref="libvirt_vmm_conndetails.png" width="45%"/>
+                  </imageobject>
+                </mediaobject>
+              </figure>
+            </step>
+            <step>
+              <para>
+                新しい仮想ネットワークを追加するには、<guimenu>追加</guimenu>をクリックします。
+              </para>
+            </step>
+            <step>
+              <para>
+                新しい仮想ネットワークの名前を指定します。
+              </para>
+              <figure>
+                <title>仮想ネットワークの作成</title>
+                <mediaobject>
+                  <imageobject role="fo">
+                    <imagedata fileref="libvirt_vmm_vnet_ipv4.png" width="45%"/>
+                  </imageobject>
+                  <imageobject role="html">
+                    <imagedata fileref="libvirt_vmm_vnet_ipv4.png" width="45%"/>
+                  </imageobject>
+                </mediaobject>
+              </figure>
+            </step>
+            <step>
+              <para>
+                ネットワークモードを指定します。<guimenu>NAT</guimenu>および<guimenu>Routed</guimenu>タイプの場合、ネットワーク通信の転送先デバイスを指定できます。<guimenu>NAT</guimenu>（ネットワークアドレス変換）は仮想ネットワークアドレス空間を再マッピングし、単一の IP アドレスを共有できるようにしますが、<guimenu>Routed</guimenu>は変換を行わずに仮想ネットワークから&vmhost;の物理ネットワークへパケットを転送します。
+              </para>
+            </step>
+            <step>
+              <para>
+                IPv4 ネットワークが必要な場合は、<guimenu>IPv4 を有効にする</guimenu>を有効にして、IPv4 ネットワークアドレスを指定します。DHCP サーバーが必要な場合は、<guimenu>DHCPv4 を有効にする</guimenu>を有効にして、割り当て可能な IP アドレス範囲を指定します。
+              </para>
+            </step>
+            <step>
+              <para>
+                IPv6 ネットワークが必要な場合は、<guimenu>IPv6 を有効にする</guimenu>を有効にして、IPv6 ネットワークアドレスを指定します。DHCP サーバーが必要な場合は、<guimenu>DHCPv6 を有効にする</guimenu>を有効にして、割り当て可能な IP アドレス範囲を指定します。
+              </para>
+            </step>
+            <step>
+              <para>
+                仮想ネットワーク名とは異なるドメイン名を指定するには、<guimenu>DNS ドメイン名</guimenu>の下にある<guimenu>カスタム</guimenu>を選択し、ここに入力します。
+              </para>
+            </step>
+            <step>
+              <para>
+                <guimenu>完了</guimenu>をクリックして、新しい仮想ネットワークを作成します。&vmhost;上では、新しく作成された仮想ネットワークに対応する新しい仮想ネットワークブリッジ<literal>virbr<replaceable>X</replaceable></literal>が利用可能になります。<command>bridge link</command>で確認できます。&libvirt;は、新しい<emphasis>virbr<replaceable>X</replaceable></emphasis>デバイスに接続されたゲストとの間のトラフィックを許可する iptables ルールを自動的に追加します。
+              </para>
+            </step>
+          </procedure>
+        </section>
+        <section xml:id="libvirt-networks-virtual-vmm-start">
+          <title>仮想ネットワークの起動</title>
+          <para>
+            一時的に停止している仮想ネットワークを起動するには、以下の手順に従ってください。
+          </para>
+          <procedure>
+            <step>
+              <para>
+                &vmm;を開始します。利用可能な接続のリストで、仮想ネットワークを構成する必要がある接続の名前を右クリックし、<guimenu>詳細</guimenu>を選択します。
+              </para>
+            </step>
+            <step>
+              <para>
+                <guimenu>接続の詳細</guimenu>ウィンドウで、<guimenu>仮想ネットワーク</guimenu>タブをクリックします。現在の接続で使用可能なすべての仮想ネットワークのリストを確認できます。
+              </para>
+            </step>
+            <step>
+              <para>
+                仮想ネットワークを起動するには、<guimenu>開始</guimenu>をクリックします。
+              </para>
+            </step>
+          </procedure>
+        </section>
+        <section xml:id="libvirt-networks-virtual-vmm-stop">
+          <title>仮想ネットワークの停止</title>
+          <para>
+            アクティブな仮想ネットワークを停止するには、以下の手順に従ってください。
+          </para>
+          <procedure>
+            <step>
+              <para>
+                &vmm;を開始します。利用可能な接続のリストで、仮想ネットワークを構成する必要がある接続の名前を右クリックし、<guimenu>詳細</guimenu>を選択します。
+              </para>
+            </step>
+            <step>
+              <para>
+                <guimenu>接続の詳細</guimenu>ウィンドウで、<guimenu>仮想ネットワーク</guimenu>タブをクリックします。現在の接続で使用可能なすべての仮想ネットワークのリストを確認できます。
+              </para>
+            </step>
+            <step>
+              <para>
+                停止する仮想ネットワークを選択し、<guimenu>停止</guimenu>をクリックします。
+              </para>
+            </step>
+          </procedure>
+        </section>
+        <section xml:id="libvirt-networks-virtual-vmm-delete">
+          <title>仮想ネットワークの削除</title>
+          <para>
+            &vmhost;から仮想ネットワークを削除するには、以下の手順に従ってください。
+          </para>
+          <procedure>
+            <step>
+              <para>
+                &vmm;を開始します。利用可能な接続のリストで、仮想ネットワークを構成する必要がある接続の名前を右クリックし、<guimenu>詳細</guimenu>を選択します。
+              </para>
+            </step>
+            <step>
+              <para>
+                <guimenu>接続の詳細</guimenu>ウィンドウで、<guimenu>仮想ネットワーク</guimenu>タブをクリックします。現在の接続で使用可能なすべての仮想ネットワークのリストを確認できます。
+              </para>
+            </step>
+            <step>
+              <para>
+                削除する仮想ネットワークを選択し、<guimenu>削除</guimenu>をクリックします。
+              </para>
+            </step>
+          </procedure>
+        </section>
+        <section xml:id="libvirt-networks-virtual-vmm-nsswitch">
+          <!-- fate#316628 -->
+          <title>NAT ネットワーク（KVM 環境）で<command>nsswitch</command>を使用して IP アドレスを取得する</title>
+          <itemizedlist>
+            <listitem>
+              <para>
+                &vmhost;上で、libvirt の NSS サポートを提供する libvirt-nss をインストールします：
+              </para>
+<screen>&prompt.sudo;zypper in libvirt-nss</screen>
+            </listitem>
+            <listitem>
+              <para>
+                <literal>libvirt</literal>を<filename>/etc/nsswitch.conf</filename>に追加します：
+              </para>
+<screen>...
+hosts:  files libvirt mdns_minimal [NOTFOUND=return] dns
+...</screen>
+            </listitem>
+            <listitem>
+              <para>
+                NSCD が実行中の場合は、再起動します：
+              </para>
+<screen>&prompt.sudo;systemctl restart nscd</screen>
+            </listitem>
+          </itemizedlist>
+          <para>
+            これで、ホストから名前でゲストシステムにアクセスできるようになります。
+          </para>
+          <para>
+            NSS モジュールには機能制限があります。このモジュールは<filename>/var/lib/libvirt/dnsmasq/*.status</filename>ファイルを読み取り、<command>dnsmasq</command>によって提供される各リースを記述した JSON レコードから、ホスト名と対応する IP アドレスを検索します。ホスト名の変換は、<command>dnsmasq</command>を使用した libvirt 管理のブリッジネットワークを利用する&vmhost;でのみ実行できます。
+          </para>
+        </section>
+      </section>
+      <section xml:id="libvirt-networks-virtual-virsh">
+        <title><command>virsh</command>による仮想ネットワークの管理</title>
+        <para>
+          &libvirt; が提供する仮想ネットワークは、<command>virsh</command> コマンドラインツールで管理できます。ネットワーク関連の <command>virsh</command> コマンドをすべて表示するには、以下を実行します。
+        </para>
+<screen>&prompt.sudo;virsh help network
+Networking (help keyword 'network'):
+ net-autostart                  autostart a network
+        net-create                     create a network from an XML file
+        net-define                     define (but don't start) a network from an XML file
+        net-destroy                    destroy (stop) a network
+        net-dumpxml                    network information in XML
+        net-edit                       edit XML configuration for a network
+        net-event                      Network Events
+        net-info                       network information
+        net-list                       list networks
+        net-name                       convert a network UUID to network name
+        net-start                      start a (previously defined) inactive network
+        net-undefine                   undefine an inactive network
+        net-update                     update parts of an existing network's configuration
+ net-uuid                       convert a network name to network UUID</screen>
+        <para>
+          特定の<command>virsh</command>コマンドの簡単なヘルプ情報を表示するには、<command>virsh help
+          <replaceable>VIRSH_COMMAND</replaceable></command>を実行します：
+        </para>
+<screen>&prompt.sudo;virsh help net-create
+  NAME
+    net-create - create a network from an XML file
+
+  SYNOPSIS
+    net-create &lt;file&gt;
+
+  DESCRIPTION
+    Create a network.
+
+  OPTIONS
+    [--file] &lt;string&gt;  file containing an XML network description</screen>
+        <section xml:id="libvirt-networks-virtual-virsh-create">
+          <title>ネットワークの作成</title>
+          <!-- 2016-02-25 tbazant
+            https://wiki.libvirt.org/page/VirtualNetworking#Creating_a_virtual_network
+            https://libvirt.org/formatnetwork.html
+            https://libvirt.org/sources/virshcmdref/html/sect-net-create.html
+            https://libvirt.org/sources/virshcmdref/html/
+            -->
+          <para>
+            <emphasis>実行中</emphasis> の仮想ネットワークを作成するには、以下を実行します。
+          </para>
+<screen>&prompt.sudo;virsh net-create <replaceable>VNET_DEFINITION.xml</replaceable></screen>
+          <para>
+            <replaceable>VNET_DEFINITION.xml</replaceable> XML ファイルには、&libvirt; が受け入れる仮想ネットワークの定義が含まれています。
+          </para>
+          <para>
+            仮想ネットワークをアクティブにせずに新しく定義するには、以下を実行します。
+          </para>
+<screen>&prompt.sudo;virsh net-define <replaceable>VNET_DEFINITION.xml</replaceable></screen>
+          <para>
+            以下の例は、さまざまな種類の仮想ネットワークの定義を示しています。
+          </para>
+          <example xml:id="ex-libvirt-net-nat">
+            <title>NAT ベースのネットワーク</title>
+            <para>
+              以下の設定では、&vmhost;で利用可能な場合、&vmguest;に外部への接続を許可します。&vmhost; ネットワーキングがない場合、ゲスト同士が直接通信できるようになります。
+            </para>
+<screen>
+&lt;network&gt;
+&lt;name&gt;vnet_nated&lt;/name&gt;<co xml:id="vnet-xml-name"/>
+&lt;bridge name="virbr1"/&gt;<co xml:id="vnet-xml-bridge"/>
+ &lt;forward mode="nat"/&gt;<co xml:id="vnet-xml-forward"/>
+ &lt;ip address="192.168.122.1" netmask="255.255.255.0"&gt;<co xml:id="vnet-xml-ip"/>
+  &lt;dhcp&gt;
+   &lt;range start="192.168.122.2" end="192.168.122.254"/&gt;<co xml:id="vnet-xml-dhcp"/>
+   &lt;host mac="52:54:00:c7:92:da" name="host1.testing.com" \
+    ip="192.168.1.101"/&gt;<co xml:id="vnet-xml-dhcp-host"/>
+   &lt;host mac="52:54:00:c7:92:db" name="host2.testing.com" \
+    ip="192.168.1.102"/&gt;
+   &lt;host mac="52:54:00:c7:92:dc" name="host3.testing.com" \
+    ip="192.168.1.103"/&gt;
+  &lt;/dhcp&gt;
+ &lt;/ip&gt;
+&lt;/network&gt;
+</screen>
+            <calloutlist>
+              <callout arearefs="vnet-xml-name">
+                <para>
+                  新しい仮想ネットワークの名前。
+                </para>
+              </callout>
+              <callout arearefs="vnet-xml-bridge">
+                <para>
+                  仮想ネットワークの構築に使用されるブリッジデバイスの名前。&lt;forward> モードが <literal>"nat"</literal> または <literal>"route"</literal> の新しいネットワークを定義する場合（または &lt;forward> 要素がない分離されたネットワークの場合）、&libvirt; はブリッジデバイス名が指定されていないと、一意の名前を自動的に生成します。
+                </para>
+              </callout>
+              <callout arearefs="vnet-xml-forward">
+                <para>
+                  &lt;forward> 要素が含まれていることは、その仮想ネットワークが物理 LAN に接続されていることを示します。<literal>mode</literal> 属性は、転送方法を指定します。最も一般的なモードは、<literal>"nat"</literal> (ネットワークアドレス変換、デフォルト)、<literal>"route"</literal> (物理ネットワークへの直接転送、アドレス変換なし)、および <literal>"bridge"</literal> (&libvirt; の外部で設定されたネットワークブリッジ) です。&lt;forward> 要素が指定されていない場合、仮想ネットワークは他のネットワークから分離されます。転送モードの完全なリストについては、<link xlink:href="https://libvirt.org/formatnetwork.html#elementsConnect"></link> を参照してください。
+                </para>
+              </callout>
+              <callout arearefs="vnet-xml-ip">
+                <para>
+                  ネットワークブリッジの IP アドレスとネットマスク。
+                </para>
+              </callout>
+              <callout arearefs="vnet-xml-dhcp">
+                <para>
+                  仮想ネットワークの DHCP サーバーを有効にし、指定された <literal>start</literal> および <literal>end</literal> 属性の範囲内で IP アドレスを提供します。
+                </para>
+              </callout>
+              <callout arearefs="vnet-xml-dhcp-host">
+                <para>
+                  オプションの &lt;host> 要素は、ビルトインの DHCP サーバーによって名前と事前定義された IP アドレスが割り当てられるホストを指定します。IPv4 ホスト要素には、名前を割り当てるホストの MAC アドレス、そのホストに割り当てる IP アドレス、および DHCP サーバーによってそのホストに付与される名前を指定する必要があります。IPv6 ホスト要素は IPv4 のものとわずかに異なります。IPv6 では MAC アドレスに定義された意味がないため、<literal>mac</literal> 属性はありません。代わりに、<literal>name</literal> 属性を使用して、IPv6 アドレスを割り当てるホストを識別します。DHCPv6 の場合、<literal>name</literal> はクライアントがサーバーに送信するクライアントホストの名前そのものです。この特定の IP アドレスを割り当てる方法は、IPv4 の <literal>mac</literal> 属性の代わりに使用することもできます。
+                </para>
+              </callout>
+            </calloutlist>
+          </example>
+          <example>
+            <title>ルーティングネットワーク</title>
+            <para>
+              以下の設定では、NAT を適用せずに、仮想ネットワークから LAN へのトラフィックをルーティングします。IPアドレス範囲は、&vmhost;ネットワーク上のルーターのルーティングテーブルに事前に設定しておく必要があります。
+            </para>
+<screen>
+&lt;network&gt;
+ &lt;name&gt;vnet_routed&lt;/name&gt;
+ &lt;bridge name="virbr1"/&gt;
+ &lt;forward mode="route" dev="eth1"/&gt;<co xml:id="vnet-xml-route"/>
+ &lt;ip address="192.168.122.1" netmask="255.255.255.0"&gt;
+  &lt;dhcp&gt;
+   &lt;range start="192.168.122.2" end="192.168.122.254"/&gt;
+  &lt;/dhcp&gt;
+ &lt;/ip&gt;
+&lt;/network&gt;
+</screen>
+            <calloutlist>
+              <callout arearefs="vnet-xml-route">
+                <para>
+                  ゲストのトラフィックは、&vmhost; 上の <systemitem>eth1</systemitem> ネットワークデバイスを経由してのみ外部に送信できます。
+                </para>
+              </callout>
+            </calloutlist>
+          </example>
+          <example>
+            <title>分離ネットワーク</title>
+            <para>
+              この設定は、分離されたプライベートネットワークを提供します。XML記述に&lt;forward>要素がないため、ゲスト同士や&vmhost;とは通信できますが、LAN上の他のマシンには到達できません。
+            </para>
+<screen>&lt;network&gt;
+ &lt;name&gt;vnet_isolated&lt;/name&gt;
+ &lt;bridge name="virbr3"/&gt;
+ &lt;ip address="192.168.152.1" netmask="255.255.255.0"&gt;
+  &lt;dhcp&gt;
+   &lt;range start="192.168.152.2" end="192.168.152.254"/&gt;
+  &lt;/dhcp&gt;
+ &lt;/ip&gt;
+ &lt;/network&gt;
+</screen>
+          </example>
+          <example>
+            <title>&vmhost; 上の既存のブリッジを使用する</title>
+            <para>
+              この設定では、既存の&vmhost;のネットワークブリッジ<literal>br0</literal>を使用する方法を示します。&vmguest;は物理ネットワークに直接接続されます。それらのIPアドレスはすべて物理ネットワークのサブネット上にあり、着信接続や発信接続に対する制限はありません。
+            </para>
+<screen>&lt;network&gt;
+        &lt;name&gt;host-bridge&lt;/name&gt;
+        &lt;forward mode="bridge"/&gt;
+        &lt;bridge name="br0"/&gt;
+&lt;/network&gt;
+</screen>
+          </example>
+        </section>
+        <section xml:id="libvirt-networks-virtual-virsh-list">
+          <title>ネットワークの一覧表示</title>
+          <para>
+            &libvirt;で使用可能なすべての仮想ネットワークを一覧表示するには、以下を実行します。
+          </para>
+<screen>&prompt.sudo;virsh net-list --all
+
+ Name                 State      Autostart     Persistent
+----------------------------------------------------------
+ crowbar              active     yes           yes
+ vnet_nated           active     yes           yes
+ vnet_routed          active     yes           yes
+ vnet_isolated        inactive   yes           yes</screen>
+          <!-- fate#316628: Tool to obtain IP address allocated (DHCP)
+            for bridged network in KVM -->
+          <para>
+            使用可能なドメインを一覧表示するには、以下を実行します。
+          </para>
+<screen>&prompt.sudo;virsh list
+ Id    Name                           State
+----------------------------------------------------
+ 1     nated_sles12sp3                running
+ ...</screen>
+          <para>
+            実行中のドメインのインターフェースの一覧を取得するには、<option>domifaddr <replaceable>DOMAIN</replaceable></option>を実行します。オプションでインターフェースを指定して、出力をそのインターフェースに限定することもできます。デフォルトでは、IPアドレスとMACアドレスも追加で出力されます。
+          </para>
+<screen>&prompt.sudo;virsh domifaddr nated_sles12sp3 --interface vnet0 --source lease
+ Name       MAC address          Protocol     Address
+-------------------------------------------------------------------------------
+ vnet0      52:54:00:9e:0d:2b    ipv6         fd00:dead:beef:55::140/64
+ -          -                    ipv4         192.168.100.168/24</screen>
+          <para>
+            指定したドメインに関連付けられているすべての仮想インターフェースの簡潔な情報を表示するには、以下を実行します。
+          </para>
+<screen>&prompt.sudo;virsh domiflist nated_sles12sp3
+Interface  Type       Source       Model       MAC
+---------------------------------------------------------
+vnet0      network    vnet_nated   virtio      52:54:00:9e:0d:2b</screen>
+        </section>
+        <section xml:id="libvirt-networks-virtual-virsh-info">
+          <title>ネットワークに関する詳細の取得</title>
+          <para>
+            ネットワークに関する詳細情報を取得するには、以下を実行します。
+          </para>
+<screen>&prompt.sudo;virsh net-info vnet_routed
+Name:           vnet_routed
+UUID:           756b48ff-d0c6-4c0a-804c-86c4c832a498
+Active:         yes
+Persistent:     yes
+Autostart:      yes
+Bridge:         virbr5</screen>
+        </section>
+        <section xml:id="libvirt-networks-virtual-virsh-start">
+          <title>ネットワークの開始</title>
+          <para>
+            定義済みの非アクティブなネットワークを開始するには、以下を実行してその名前（または一意の識別子、UUID）を確認します。
+          </para>
+<screen>&prompt.sudo;virsh net-list --inactive
+ Name                 State      Autostart     Persistent
+----------------------------------------------------------
+ vnet_isolated        inactive   yes           yes</screen>
+          <para>
+            続いて、以下を実行します。
+          </para>
+<screen>&prompt.sudo;virsh net-start vnet_isolated
+Network vnet_isolated started</screen>
+        </section>
+        <section xml:id="libvirt-networks-virtual-virsh-stop">
+          <title>ネットワークの停止</title>
+          <para>
+            アクティブなネットワークを停止するには、以下を実行してその名前（または一意の識別子、UUID）を確認します。
+          </para>
+<screen>&prompt.sudo;virsh net-list --inactive
+ Name                 State      Autostart     Persistent
+----------------------------------------------------------
+ vnet_isolated        active     yes           yes</screen>
+          <para>
+            続いて、以下を実行します。
+          </para>
+<screen>&prompt.sudo;virsh net-destroy vnet_isolated
+Network vnet_isolated destroyed</screen>
+        </section>
+        <section xml:id="libvirt-networks-virtual-virsh-undefine">
+          <title>ネットワークの削除</title>
+          <para>
+            &vmhost;から非アクティブなネットワークの定義を完全に削除するには、以下を実行します。
+          </para>
+<screen>&prompt.sudo;virsh net-undefine vnet_isolated
+Network vnet_isolated has been undefined</screen>
+        </section>
+      </section>
+    </section>
+  </section>
+  <section xml:id="libvirt-host-storage">
+    <title>ストレージプールの設定</title>
+
+    <para>
+      &vmhost;上で&vmguest;を管理する場合、&vmhost;のファイルシステム全体にアクセスして仮想ハードディスクを接続または作成したり、既存のイメージを&vmguest;に接続したりできます。ただし、リモートホストから&vmguest;を管理する場合は、これはできません。このため、&libvirt;は<quote>ストレージプール</quote>と呼ばれるものをサポートしており、リモートマシンからアクセスできます。
+    </para>
+
+    <tip>
+      <title>CD/DVD ISOイメージ</title>
+      <para>
+        &vmhost;上のCD/DVD ISOイメージにリモートクライアントからアクセスできるようにするには、それらをストレージプールに配置する必要もあります。
+      </para>
+    </tip>
+
+    <para>
+      &libvirt;には、ボリュームとプールの2種類のストレージがあります。
+    </para>
+
+    <variablelist>
+      <varlistentry>
+        <term>ストレージボリューム</term>
+        <listitem>
+          <para>
+            ストレージボリュームは、ゲストに割り当てられるストレージデバイス&mdash;仮想ディスクまたは CD/DVD/フロッピーイメージです。物理的には、パーティションや論理ボリュームなどのブロックデバイス、または&vmhost;上のファイルである可能性があります。
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>ストレージプール</term>
+        <listitem>
+          <para>
+            ストレージプールは、デスクトップマシンのネットワークストレージと同様に、ボリュームの保存に使用できる&vmhost;上のストレージリソースです。物理的には、次のいずれかのタイプになります。
+          </para>
+          <variablelist>
+            <varlistentry>
+              <term>ファイルシステムディレクトリ（<guimenu>dir</guimenu>）</term>
+              <listitem>
+                <para>
+                  イメージファイルをホストするためのディレクトリです。ファイルは、サポートされているディスクフォーマット（rawまたはqcow2）のいずれか、またはISOイメージのいずれかになります。
+                </para>
+              </listitem>
+            </varlistentry>
+            <varlistentry>
+              <term>物理ディスクデバイス（<guimenu>disk</guimenu>）</term>
+              <listitem>
+                <para>
+                  物理ディスク全体をストレージとして使用します。プールに追加される各ボリュームに対してパーティションが作成されます。
+                </para>
+              </listitem>
+            </varlistentry>
+            <varlistentry>
+              <term>事前フォーマット済みブロックデバイス（<guimenu>fs</guimenu>）</term>
+              <listitem>
+                <para>
+                  ファイルシステムディレクトリプール（イメージファイルをホストするためのディレクトリ）と同じ方法で使用するパーティションを指定します。ファイルシステムディレクトリを使用する場合との唯一の違いは、&libvirt;がデバイスのマウントを処理する点です。
+                </para>
+              </listitem>
+            </varlistentry>
+            <varlistentry>
+              <term>iSCSIターゲット（iscsi）</term>
+              <listitem>
+                <para>
+                  iSCSIターゲット上にプールを設定します。&libvirt;で使用するには、あらかじめそのボリュームに一度ログインしておく必要があります。iSCSIプールでのボリューム作成はサポートされていません。代わりに、既存の各論理ユニット番号（LUN）がボリュームを表します。各ボリューム/LUNを使用する前に、有効な（空の）パーティションテーブルまたはディスクラベルも必要です。存在しない場合は、<command>fdisk</command> を使用して次のように追加します。
+                </para>
+<screen>&prompt.sudo;fdisk -cu /dev/disk/by-path/ip-&wsIip;:3260-iscsi-iqn.2010-10.com.example:[...]-lun-2
+Device contains neither a valid DOS partition table, nor Sun, SGI
+or OSF disklabel
+Building a new DOS disklabel with disk identifier 0xc15cdc4e.
+Changes will remain in memory only, until you decide to write them.
+After that, of course, the previous content won't be recoverable.
+
+Warning: invalid flag 0x0000 of partition table 4 will be corrected by w(rite)
+
+Command (m for help): w
+The partition table has been altered!
+
+Calling ioctl() to re-read partition table.
+Syncing disks.</screen>
+              </listitem>
+            </varlistentry>
+            <varlistentry>
+              <term>LVMボリュームグループ（論理）</term>
+              <listitem>
+                <para>
+                  LVMボリュームグループをプールとして使用します。定義済みのボリュームグループを使用するか、使用するデバイスを指定してグループを作成することができます。ストレージボリュームは、ボリューム上のパーティションとして作成されます。
+                </para>
+                <warning>
+                  <title>LVMベースのプールの削除</title>
+                  <para>
+                    ストレージマネージャーでLVMベースのプールを削除すると、ボリュームグループも削除されます。その結果、プールに保存されているすべてのデータが復元不可能な状態で失われます。
+                  </para>
+                </warning>
+              </listitem>
+            </varlistentry>
+            <varlistentry>
+              <term>マルチパスデバイス（<guimenu>mpath</guimenu>）</term>
+              <listitem>
+                <para>
+                  現時点では、マルチパスサポートは既存のデバイスをゲストに割り当てる機能に限定されています。&libvirt;内からのボリューム作成やマルチパスの設定はサポートされていません。
+                </para>
+              </listitem>
+            </varlistentry>
+            <varlistentry>
+              <term>ネットワーク経由で公開されたディレクトリ（<guimenu>netfs</guimenu>）</term>
+              <listitem>
+                <para>
+                  ファイルシステムディレクトリプール（イメージファイルをホストするためのディレクトリ）と同じ方法で使用するネットワークディレクトリを指定します。ファイルシステムディレクトリを使用する場合との唯一の違いは、&libvirt;がディレクトリのマウントを処理する点です。サポートされているプロトコルはNFSです。
+                </para>
+              </listitem>
+            </varlistentry>
+            <!-- <varlistentry>
+              <term>Rados block device (<guimenu>rbd</guimenu>)</term>
+              <listitem>
+              <para>
+              ...
+              </para>
+              </listitem>
+              </varlistentry> -->
+            <!-- <varlistentry>
+              <term>Sheepdog distributed storage system (<guimenu>sheepdog</guimenu>)</term>
+              <listitem>
+              <para>
+              ...
+              </para>
+              </listitem>
+              </varlistentry> -->
+            <varlistentry>
+              <term>SCSIホストアダプター（<guimenu>scsi</guimenu>）</term>
+              <listitem>
+                <para>
+                  SCSIホストアダプターは、iSCSIターゲットとほぼ同じ方法で使用します。<filename>/dev/sd<replaceable>X</replaceable></filename>ではなく<filename>/dev/disk/by-*</filename>のデバイス名を使用することをお勧めします。後者は、例えばハードディスクの追加や取り外しを行った際に変更される可能性があります。iSCSIプールでのボリューム作成はサポートされていません。その代わりに、既存の各 LUN（論理ユニット番号）がボリュームを表します。
+                </para>
+              </listitem>
+            </varlistentry>
+          </variablelist>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+
+    <warning>
+      <title>セキュリティ上の考慮事項</title>
+      <para>
+        データ損失やデータ破損を避けるため、&vmhost;上でストレージプールを構築するために使用されているLVMボリュームグループやiSCSIターゲットなどのリソースを、他の目的で使用しないでください。&vmhost;からこれらのリソースに接続したり、&vmhost;にマウントしたりする必要はありません。&mdash;&libvirt;が自動的に処理します。
+      </para>
+      <para>
+        &vmhost;上のパーティションをラベルでマウントしないでください。状況によっては、&vmguest;内から、&vmhost;上に存在する名前でパーティションにラベルが付けられる可能性があります。
+      </para>
+    </warning>
+
+    <section xml:id="sec-libvirt-storage-virsh">
+      <title><command>virsh</command>を使用したストレージの管理</title>
+      <para>
+        <command>virsh</command>を使用して、コマンドラインからストレージを管理することも可能です。ただし、ストレージプールの作成は現在&suse;ではサポートされていません。そのため、このセクションでは、プールの開始、停止、削除、およびボリューム管理といった機能のドキュメントのみを扱います。
+      </para>
+      <para>
+        プールおよびボリュームを管理するためのすべての<command>virsh</command>サブコマンドのリストは、それぞれ<command>virsh help pool</command>および<command>virsh help volume</command>を実行することで確認できます。
+      </para>
+      <section xml:id="sec-libvirt-storage-virsh-list-pools">
+        <title>プールとボリュームのリスト表示</title>
+        <para>
+          現在アクティブなすべてのプールをリスト表示するには、次のコマンドを実行します。非アクティブなプールもリスト表示するには、オプション<option>--all</option>を追加します。
+        </para>
+<screen>&prompt.user;virsh pool-list --details</screen>
+        <para>
+          特定のプールの詳細情報は、<literal>pool-info</literal>サブコマンドで取得できます。
+        </para>
+<screen>&prompt.user;virsh pool-info <replaceable>POOL</replaceable></screen>
+        <para>
+          デフォルトでは、ボリュームはプールごとにのみリスト表示できます。プール内のすべてのボリュームをリスト表示するには、次のコマンドを入力します。
+        </para>
+<screen>&prompt.user;virsh vol-list --details <replaceable>POOL</replaceable></screen>
+        <para>
+          現時点では、<command>virsh</command>にはボリュームがゲストによって使用されているかどうかを表示するツールはありません。以下の手順では、すべてのプールから、&vmguest;によって現在使用されているボリュームを一覧表示する方法を説明します。
+        </para>
+        <procedure xml:id="pro-libvirt-storage-virsh-list-vols">
+          <title>&vmhost;上で現在使用されているすべてのストレージボリュームの一覧表示</title>
+          <step>
+            <para>
+              以下の内容をファイル（例: ~/libvirt/guest_storage_list.xsl）に保存して、XSLTスタイルシートを作成します。
+            </para>
+<screen>&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;xsl:stylesheet version="1.0"
+  xmlns:xsl="http://www.w3.org/1999/XSL/Transform"&gt;
+  &lt;xsl:output method="text"/&gt;
+  &lt;xsl:template match="text()"/&gt;
+  &lt;xsl:strip-space elements="*"/&gt;
+  &lt;xsl:template match="disk"&gt;
+    &lt;xsl:text&gt;  &lt;/xsl:text&gt;
+    &lt;xsl:value-of select="(source/@file|source/@dev|source/@dir)[1]"/&gt;
+    &lt;xsl:text&gt;&amp;#10;&lt;/xsl:text&gt;
+  &lt;/xsl:template&gt;
+&lt;/xsl:stylesheet&gt;</screen>
+          </step>
+          <step>
+            <para>
+              コンソールで次のコマンドを実行します。ゲストのXML定義はすべてデフォルトの場所（<filename>/etc/libvirt/qemu</filename>）に保存されていると想定しています。<command>xsltproc</command>はパッケージ<systemitem class="resource">libxslt</systemitem>によって提供されます。
+            </para>
+<screen>SSHEET="$HOME/libvirt/guest_storage_list.xsl"
+cd /etc/libvirt/qemu
+for FILE in *.xml; do
+  basename $FILE .xml
+  xsltproc $SSHEET $FILE
+done</screen>
+          </step>
+        </procedure>
+      </section>
+      <section xml:id="sec-libvirt-storage-virsh-start-pools">
+        <title>プールの開始、停止、および削除</title>
+        <para>
+          <command>virsh</command>のプール用サブコマンドを使用して、プールを開始、停止、または削除します。以下の例では、<replaceable>POOL</replaceable>をプールの名前またはUUIDに置き換えてください。
+        </para>
+        <variablelist>
+          <varlistentry>
+            <term>プールの停止</term>
+            <listitem>
+<screen>&prompt.user;virsh pool-destroy <replaceable>POOL</replaceable></screen>
+              <note>
+                <title>プールの状態は、接続されているボリュームには影響しません。</title>
+                <para>
+                  &vmguest;に接続されているプールのボリュームは、プールの状態（<guimenu>Active</guimenu>（停止）または<guimenu>Inactive</guimenu>（開始））に関係なく、常に利用可能です。プールの状態は、リモート管理を介して&vmguest;にボリュームを接続する機能にのみ影響します。
+                </para>
+              </note>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term>プールの削除</term>
+            <listitem>
+<screen>&prompt.user;virsh pool-delete <replaceable>POOL</replaceable></screen>
+              <warning>
+                <title>ストレージプールの削除</title>
+                <para>
+                  <xref linkend="deleting-storage-pools"/>を参照してください。
+                </para>
+              </warning>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term>プールの開始</term>
+            <listitem>
+<screen>&prompt.user;virsh pool-start <replaceable>POOL</replaceable></screen>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term>プールの自動開始を有効にする</term>
+            <listitem>
+<screen>&prompt.user;virsh pool-autostart <replaceable>POOL</replaceable></screen>
+              <para>
+                自動開始するようにマークされたプールのみが、&vmhost;が再起動したときに自動的に開始されます。
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term>プールの自動開始を無効にする</term>
+            <listitem>
+<screen>&prompt.user;virsh pool-autostart <replaceable>POOL</replaceable> --disable</screen>
+            </listitem>
+          </varlistentry>
+        </variablelist>
+      </section>
+      <section xml:id="sec-libvirt-storage-virsh-add-volumes">
+        <title>ストレージプールへのボリュームの追加</title>
+        <para>
+          <command>virsh</command>には、ストレージプールにボリュームを追加する方法が2つあります。<literal>vol-create</literal>と<literal>vol-create-from</literal>を使用したXML定義から追加する方法か、<literal>vol-create-as</literal>を使用したコマンドライン引数から追加する方法です。最初の2つの方法は現在&suse;ではサポートされていないため、このセクションではサブコマンド<literal>vol-create-as</literal>に焦点を当てます。
+        </para>
+        <para>
+          既存のプールにボリュームを追加するには、次のコマンドを入力します。
+        </para>
+<screen>&prompt.user;virsh vol-create-as <replaceable>POOL</replaceable><co xml:id="co-vol-create-as-pool"/><replaceable>NAME</replaceable><co xml:id="co-vol-create-as-name"/> 12G --format<co xml:id="co-vol-create-as-capacity"/><replaceable>raw|qcow2</replaceable><co xml:id="co-vol-create-as-format"/> --allocation 4G<co xml:id="co-vol-create-as-alloc"/></screen>
+        <calloutlist>
+          <callout arearefs="co-vol-create-as-pool">
+            <para>
+              ボリュームを追加するプールの名前
+            </para>
+          </callout>
+          <callout arearefs="co-vol-create-as-name">
+            <para>
+              ボリュームの名前
+            </para>
+          </callout>
+          <callout arearefs="co-vol-create-as-capacity">
+            <para>
+              イメージのサイズ（この例では12ギガバイト）。キロバイト、メガバイト、ギガバイト、テラバイトには、それぞれk、M、G、Tのサフィックスを使用します。
+            </para>
+          </callout>
+          <callout arearefs="co-vol-create-as-format">
+            <para>
+              ボリュームの形式。&suse;は現在<literal>raw</literal>および<literal>qcow2</literal>をサポートしています。
+            </para>
+          </callout>
+          <callout arearefs="co-vol-create-as-alloc">
+            <para>
+              このパラメータはオプションです。デフォルトでは、<command>virsh</command>は要求に応じて拡張されるスパースイメージファイルを作成します。このパラメータで割り当てる容量を指定します（この例では4ギガバイト）。キロバイト、メガバイト、ギガバイト、テラバイトには、それぞれk、M、G、Tのサフィックスを使用します。
+            </para>
+            <para>
+              このパラメータを指定しない場合、割り当てのないスパースイメージファイルが生成されます。非スパースボリュームを作成するには、このパラメータでイメージ全体のサイズを指定します（この例では<literal>12G</literal>になります）。
+            </para>
+          </callout>
+        </calloutlist>
+        <section xml:id="sec-libvirt-storage-virsh-add-volumes-clone">
+          <title>既存ボリュームのクローン作成</title>
+          <para>
+            プールにボリュームを追加する別の方法として、既存のボリュームをクローンする方法があります。新しいインスタンスは、常に元のボリュームと同じプール内に作成されます。
+          </para>
+<screen>&prompt.user;virsh vol-clone <replaceable>NAME_EXISTING_VOLUME</replaceable><co xml:id="co-vol-clone-existing"/><replaceable>NAME_NEW_VOLUME</replaceable><co xml:id="co-vol-clone-new"/> --pool <replaceable>POOL</replaceable><co xml:id="co-vol-clone-pool"/></screen>
+          <calloutlist>
+            <callout arearefs="co-vol-clone-existing">
+              <para>
+                クローンを作成する既存ボリュームの名前
+              </para>
+            </callout>
+            <callout arearefs="co-vol-clone-new">
+              <para>
+                新しいボリュームの名前
+              </para>
+            </callout>
+            <callout arearefs="co-vol-clone-pool">
+              <para>
+                オプションのパラメータです。&libvirt;は既存のボリュームを自動的に検索しようとします。検索に失敗した場合は、このパラメータを指定してください。
+              </para>
+            </callout>
+          </calloutlist>
+        </section>
+      </section>
+      <section xml:id="sec-libvirt-storage-virsh-del-volumes">
+        <title>ストレージプールからのボリュームの削除</title>
+        <para>
+          プールからボリュームを完全に削除するには、サブコマンド<literal>vol-delete</literal>を使用します。
+        </para>
+<screen>&prompt.user;virsh vol-delete <replaceable>NAME</replaceable> --pool <replaceable>POOL</replaceable></screen>
+        <para>
+          <option>--pool</option>はオプションです。&libvirt;はボリュームを自動的に検索しようとします。検索に失敗した場合は、このパラメータを指定してください。
+        </para>
+        <warning>
+          <title>ボリューム削除時のチェックなし</title>
+          <para>
+            ボリュームは、現在アクティブまたは非アクティブな&vmguest;で使用されているかどうかにかかわらず、いずれの場合も削除されます。削除されたボリュームを復旧する方法はありません。
+          </para>
+          <para>
+            ボリュームが&vmguest;によって使用されているかどうかは、<xref linkend="pro-libvirt-storage-virsh-list-vols"/>で説明されている方法を使用することによってのみ検出できます。
+          </para>
+        </warning>
+      </section>
+      <section xml:id="libvirt-storage-virsh-attach-volumes">
+        <title>&vmguest;へのボリュームのアタッチ</title>
+        <para>
+          <xref linkend="sec-libvirt-storage-virsh-add-volumes"/>で説明されているようにボリュームを作成した後、それを仮想マシンにアタッチしてハードディスクとして使用できます。
+        </para>
+<screen>&prompt.user;virsh attach-disk <replaceable>DOMAIN</replaceable> <replaceable>SOURCE_IMAGE_FILE</replaceable> <replaceable>TARGET_DISK_DEVICE</replaceable></screen>
+        <para>
+          次に例を示します。
+        </para>
+<screen>&prompt.user;virsh attach-disk sles12sp3 /virt/images/example_disk.qcow2 sda2</screen>
+        <para>
+          新しいディスクがアタッチされているかどうかを確認するには、<command>virsh dumpxml</command>コマンドの結果を確認します。
+        </para>
+<screen>&prompt.root;virsh dumpxml sles12sp3
+[...]
+&lt;disk type='file' device='disk'&gt;
+ &lt;driver name='qemu' type='raw'/&gt;
+ &lt;source file='/virt/images/example_disk.qcow2'/&gt;
+ &lt;backingStore/&gt;
+ &lt;target dev='sda2' bus='scsi'/&gt;
+ &lt;alias name='scsi0-0-0'/&gt;
+ &lt;address type='drive' controller='0' bus='0' target='0' unit='0'/&gt;
+&lt;/disk&gt;
+[...]</screen>
+        <section>
+          <title>ホットプラグまたは永続的な変更</title>
+          <para>
+            ディスクは、アクティブなドメインと非アクティブなドメインの両方にアタッチできます。アタッチメントは<option>--live</option>および<option>--config</option>オプションによって制御されます。
+          </para>
+          <variablelist>
+            <varlistentry>
+              <term><option>--live</option></term>
+              <listitem>
+                <para>
+                  アクティブなドメインにディスクをホットプラグします。アタッチメントはドメイン設定に保存されません。非アクティブなドメインで<option>--live</option>を使用するとエラーになります。
+                </para>
+              </listitem>
+            </varlistentry>
+            <varlistentry>
+              <term><option>--config</option></term>
+              <listitem>
+                <para>
+                  ドメイン設定を永続的に変更します。アタッチされたディスクは、次回のドメイン起動後に使用可能になります。
+                </para>
+              </listitem>
+            </varlistentry>
+            <varlistentry>
+              <term><option>--live</option><option>--config</option></term>
+              <listitem>
+                <para>
+                  ディスクをホットプラグし、永続的なドメイン設定に追加します。
+                </para>
+              </listitem>
+            </varlistentry>
+          </variablelist>
+          <tip>
+            <title><command>virsh attach-device</command></title>
+            <para>
+              <command>virsh attach-device</command>は<command>virsh attach-disk</command>のより一般的な形式です。これを使用して、他の種類のデバイスをドメインにアタッチできます。
+            </para>
+          </tip>
+        </section>
+      </section>
+      <section xml:id="libvirt-storage-virsh-detach-volumes">
+        <title>&vmguest;からのボリュームのデタッチ</title>
+        <para>
+          ドメインからディスクをデタッチするには、<command>virsh
+          detach-disk</command>を使用します。
+        </para>
+<screen>&prompt.root;virsh detach-disk <replaceable>DOMAIN</replaceable> <replaceable>TARGET_DISK_DEVICE</replaceable></screen>
+        <para>
+          次に例を示します。
+        </para>
+<screen>&prompt.root;virsh detach-disk sles12sp3 sda2</screen>
+        <para>
+          <option>--live</option>および<option>--config</option>オプションを使用して、<xref linkend="libvirt-storage-virsh-attach-volumes"/>で説明されているようにアタッチメントを制御できます。
+        </para>
+      </section>
+    </section>
+
+    <section xml:id="sec-libvirt-storage-vmm">
+      <title>&vmm;を使用したストレージの管理</title>
+      <para>
+        &vmm;は、ストレージボリュームとプールを管理するためのグラフィカルインターフェイス&mdash;であるストレージマネージャー&mdash;を提供します。アクセスするには、接続を右クリックして<guimenu>詳細</guimenu>を選択するか、接続を選択して<menuchoice> <guimenu>編集</guimenu> <guimenu>接続の詳細</guimenu> </menuchoice>を選択します。<guimenu>ストレージ</guimenu>タブを選択します。
+      </para>
+      <informalfigure>
+        <mediaobject>
+          <imageobject role="fo">
+            <imagedata fileref="virt_virt-manager_storage.png" width="60%"/>
+          </imageobject>
+          <imageobject role="html">
+            <imagedata fileref="virt_virt-manager_storage.png" width="60%"/>
+          </imageobject>
+        </mediaobject>
+      </informalfigure>
+      <section xml:id="sec-libvirt-storage-vmm-addpool">
+        <title>ストレージプールの追加</title>
+        <para>
+          ストレージプールを追加するには、次のように操作します。
+        </para>
+        <procedure>
+          <step>
+            <para>
+              左下隅にある<guimenu>追加</guimenu>をクリックします。<guimenu>新しいストレージプールの追加</guimenu>ダイアログが表示されます。
+            </para>
+          </step>
+          <step>
+            <para>
+              プールの<guimenu>名前</guimenu>（英数字と<literal>_</literal>、<literal>-</literal>、または<literal>.</literal>のみで構成）を指定し、<guimenu>タイプ</guimenu>を選択します。
+            </para>
+            <informalfigure>
+              <mediaobject>
+                <imageobject role="fo">
+                  <imagedata fileref="virt_virt-manager_storage_add.png" width="60%"/>
+                </imageobject>
+                <imageobject role="html">
+                  <imagedata fileref="virt_virt-manager_storage_add.png" width="60%"/>
+                </imageobject>
+              </mediaobject>
+            </informalfigure>
+          </step>
+          <step>
+            <para>
+              以下で必要な詳細を指定します。これらは、作成するプールのタイプによって異なります。
+            </para>
+            <important>
+              <para>
+                ZFSプールはサポートされていません。
+              </para>
+            </important>
+            <variablelist>
+              <varlistentry>
+                <term><emphasis role="bold">タイプ</emphasis> <guimenu>dir</guimenu></term>
+                <listitem>
+                  <itemizedlist mark="bullet" spacing="normal">
+                    <listitem>
+                      <para>
+                        <guimenu>ターゲットパス</guimenu>：既存のディレクトリを指定します。
+                      </para>
+                    </listitem>
+                  </itemizedlist>
+                </listitem>
+              </varlistentry>
+              <varlistentry>
+                <term><emphasis role="bold">タイプ</emphasis> <guimenu>disk</guimenu></term>
+                <listitem>
+                  <itemizedlist mark="bullet" spacing="normal">
+                    <listitem>
+                      <para>
+                        <guimenu>フォーマット</guimenu>：デバイスのパーティションテーブルのフォーマット。通常は<guimenu>auto</guimenu>を使用すれば機能します。機能しない場合は、&vmhost;でコマンド<command>parted</command> <option>-l</option>を実行して、必要なフォーマットを取得してください。
+                      </para>
+                    </listitem>
+                    <listitem>
+                      <para>
+                        <guimenu>ソースパス</guimenu>：デバイスへのパス。ハードディスクの追加や取り外しなどで変更される可能性がある単純な<filename>/dev/sd<replaceable>X</replaceable></filename>ではなく、<filename>/dev/disk/by-*</filename>のデバイス名を使用することをお勧めします。ディスク上にパーティションが存在する場合でも、パーティションではなくディスク全体を示すパスを指定する必要があります。
+                      </para>
+                    </listitem>
+                  </itemizedlist>
+                </listitem>
+              </varlistentry>
+              <varlistentry>
+                <term><emphasis role="bold">タイプ</emphasis> <guimenu>fs</guimenu></term>
+                <listitem>
+                  <itemizedlist mark="bullet" spacing="normal">
+                    <listitem>
+                      <para>
+                        <guimenu>ターゲットパス</guimenu>：&vmhost;ファイルシステムのマウントポイント。
+                      </para>
+                    </listitem>
+                    <listitem>
+                      <para>
+                        <guimenu>形式：</guimenu> デバイスのファイルシステム形式。デフォルト値<literal>auto</literal>で動作するはずです。
+                      </para>
+                    </listitem>
+                    <listitem>
+                      <para>
+                        <guimenu>ソースパス</guimenu>：デバイスファイルへのパス。ハードディスクの追加や取り外しなどで変更される可能性がある<filename>/dev/sd<replaceable>X</replaceable></filename>ではなく、<filename>/dev/disk/by-*</filename>のデバイス名を使用することをお勧めします。
+                      </para>
+                    </listitem>
+                  </itemizedlist>
+                </listitem>
+              </varlistentry>
+              <varlistentry>
+                <term><emphasis role="bold">タイプ</emphasis> <guimenu>iscsi</guimenu></term>
+                <listitem>
+                  <para>
+                    &vmhost;で以下のコマンドを実行して、必要なデータを取得します。
+                  </para>
+<screen>&prompt.sudo;iscsiadm --mode node</screen>
+                  <para>
+                    以下の形式でiSCSIボリュームのリストが返されます。太字の要素は必須です。
+                  </para>
+<screen><emphasis role="bold">IP_ADDRESS</emphasis>:PORT,TPGT <emphasis role="bold">TARGET_NAME_(IQN)</emphasis></screen>
+                  <itemizedlist mark="bullet" spacing="normal">
+                    <listitem>
+                      <para>
+                        <guimenu>ターゲットパス</guimenu>：デバイスファイルを含むディレクトリ。<literal>/dev/disk/by-path</literal>（デフォルト）または<literal>/dev/disk/by-id</literal>を使用します。
+                      </para>
+                    </listitem>
+                    <listitem>
+                      <para>
+                        <guimenu>ホスト名</guimenu>：iSCSIサーバのホスト名またはIPアドレス。
+                      </para>
+                    </listitem>
+                    <listitem>
+                      <para>
+                        <guimenu>ソースIQN</guimenu>：iSCSIターゲット名（iSCSI Qualified Name）。
+                      </para>
+                    </listitem>
+                    <listitem>
+                      <para>
+                        <guimenu>イニシエーターIQN</guimenu>：iSCSIイニシエーター名。
+                      </para>
+                    </listitem>
+                  </itemizedlist>
+                </listitem>
+              </varlistentry>
+              <varlistentry>
+                <term><emphasis role="bold">タイプ</emphasis> <guimenu>logical</guimenu></term>
+                <listitem>
+                  <itemizedlist mark="bullet" spacing="normal">
+                    <listitem>
+                      <para>
+                        <guimenu>ボリュームグループ名</guimenu>：既存のボリュームグループのデバイスパスを指定します。
+                      </para>
+                    </listitem>
+                  </itemizedlist>
+                </listitem>
+              </varlistentry>
+              <varlistentry>
+                <term><emphasis role="bold">タイプ</emphasis> <guimenu>mpath</guimenu></term>
+                <listitem>
+                  <itemizedlist mark="bullet" spacing="normal">
+                    <listitem>
+                      <para>
+                        <guimenu>ターゲットパス</guimenu>：マルチパスのサポートは、現在、すべてのマルチパスデバイスを利用可能にすることに限定されています。したがって、ここに任意の文字列を指定します。パスは必須です。指定しないと、XMLパーサでエラーが発生します。
+                      </para>
+                    </listitem>
+                  </itemizedlist>
+                </listitem>
+              </varlistentry>
+              <varlistentry>
+                <term><emphasis role="bold">タイプ</emphasis> <guimenu>netfs</guimenu></term>
+                <listitem>
+                  <itemizedlist mark="bullet" spacing="normal">
+                    <listitem>
+                      <para>
+                        <guimenu>ターゲットパス</guimenu>：&vmhost;ファイルシステムのマウントポイント。
+                      </para>
+                    </listitem>
+                    <listitem>
+                      <para>
+                        <guimenu>ホスト名</guimenu>：ネットワークファイルシステムをエクスポートするサーバのIPアドレスまたはホスト名。
+                      </para>
+                    </listitem>
+                    <listitem>
+                      <para>
+                        <guimenu>ソースパス</guimenu>：エクスポートされるサーバ上のディレクトリ。
+                      </para>
+                    </listitem>
+                  </itemizedlist>
+                </listitem>
+              </varlistentry>
+              <varlistentry>
+                <term><emphasis role="bold">タイプ</emphasis> <guimenu>rbd</guimenu></term>
+                <listitem>
+                  <itemizedlist>
+                    <listitem>
+                      <para>
+                        <guimenu>ホスト名</guimenu>：エクスポートされたRADOSブロックデバイスを持つサーバのホスト名。
+                      </para>
+                    </listitem>
+                    <listitem>
+                      <para>
+                        <guimenu>ソース名</guimenu>：サーバ上のRADOSブロックデバイスの名前。
+                      </para>
+                    </listitem>
+                  </itemizedlist>
+                </listitem>
+              </varlistentry>
+              <varlistentry>
+                <term><emphasis role="bold">タイプ</emphasis> <guimenu>scsi</guimenu></term>
+                <listitem>
+                  <itemizedlist mark="bullet" spacing="normal">
+                    <listitem>
+                      <para>
+                        <guimenu>ターゲットパス</guimenu>：デバイスファイルを含むディレクトリ。<literal>/dev/disk/by-path</literal>（デフォルト）または<literal>/dev/disk/by-id</literal>を使用します。
+                      </para>
+                    </listitem>
+                    <listitem>
+                      <para>
+                        <guimenu>ソースパス</guimenu>：SCSIアダプタの名前。
+                      </para>
+                    </listitem>
+                  </itemizedlist>
+                </listitem>
+              </varlistentry>
+            </variablelist>
+            <note>
+              <title>ファイルブラウジング</title>
+              <para>
+                リモートで操作している場合、<guimenu>参照</guimenu>をクリックしてファイルブラウザを使用することはできません。
+              </para>
+            </note>
+          </step>
+          <step>
+            <para>
+              <guimenu>完了</guimenu>をクリックして、ストレージプールを追加します。
+            </para>
+          </step>
+        </procedure>
+      </section>
+      <section xml:id="sec-libvirt-storage-vmm-manage">
+        <title>ストレージプールの管理</title>
+        <para>
+          &vmm;のストレージマネージャを使用すると、プール内のボリュームを作成または削除できます。既存のストレージプールを一時的に非アクティブ化したり、完全に削除したりすることもできます。プールの基本設定の変更は、現在&suse;ではサポートされていません。
+        </para>
+        <section xml:id="sec-libvirt-storage-vmm-manage-pool">
+          <title>プールの開始、停止、および削除</title>
+          <para>
+            ストレージプールの目的は、リモートから管理する際に&vmguest;に追加できる、&vmhost;上にあるブロックデバイスを提供することです。プールをリモートから一時的にアクセス不能にするには、ストレージマネージャの左下隅にある<guimenu>停止</guimenu>をクリックします。停止中のプールは<guimenu>状態：非アクティブ</guimenu>と表示され、リストペインではグレーアウトされます。デフォルトでは、新しく作成されたプールは&vmhost;の<guimenu>起動時</guimenu>に自動的に開始されます。
+          </para>
+          <para>
+            非アクティブなプールを開始してリモートから再び利用可能にするには、ストレージマネージャの左下隅にある<guimenu>開始</guimenu>をクリックします。
+          </para>
+          <note>
+            <title>プールの状態は、接続されているボリュームには影響しません</title>
+            <para>
+              &vmguest;に接続されているプールのボリュームは、プールの状態（<guimenu>アクティブ</guimenu>（停止中）または<guimenu>非アクティブ</guimenu>（開始済み））に関係なく、常に利用可能です。プールの状態は、リモート管理を介して&vmguest;にボリュームを接続する機能にのみ影響します。
+            </para>
+          </note>
+          <para>
+            プールを恒久的にアクセス不能にするには、ストレージマネージャの左下隅にある<guimenu>削除</guimenu>をクリックします。削除できるのは非アクティブなプールのみです。プールを削除しても&vmhost;上のコンテンツが物理的に消去されることはなく、&mdash;プールの設定のみが削除されます。ただし、プールの削除、特にLVMボリュームグループベースのツールの削除には細心の注意を払う必要があります：
+          </para>
+          <warning xml:id="deleting-storage-pools">
+            <title>ストレージプールの削除</title>
+            <para>
+              <emphasis>ローカル</emphasis>ファイルシステムディレクトリ、ローカルパーティション、またはディスクに基づくストレージプールを削除しても、現在&vmguest;に接続されているこれらのプールのボリュームの可用性には影響しません。
+            </para>
+            <para>
+              iSCSI、SCSI、LVMグループ、またはネットワークエクスポートディレクトリタイプのプールにあるボリュームは、プールが削除されると&vmguest;からアクセスできなくなります。ボリューム自体は削除されませんが、&vmhost;はリソースにアクセスできなくなります。
+            </para>
+            <para>
+              iSCSI/SCSIターゲットまたはネットワークエクスポートディレクトリ上のボリュームは、適切な新しいプールを作成するか、ホストシステムからこれらのリソースを直接マウントするかアクセスすることで、再びアクセス可能になります。
+            </para>
+            <para>
+              LVMグループベースのストレージプールを削除すると、LVMグループの定義が消去され、ホストシステム上にLVMグループは存在しなくなります。設定は復元できず、このプールのすべてのボリュームは失われます。
+            </para>
+          </warning>
+        </section>
+        <section xml:id="sec-libvirt-storage-vmm-manage-volume-add">
+          <title>ストレージプールへのボリュームの追加</title>
+          <para>
+            &vmm;では、マルチパス、iSCSI、またはSCSIタイプのプールを除く、すべてのストレージプール内にボリュームを作成できます。これらのプール内のボリュームはLUNと同等であり、&libvirt;内から変更することはできません。
+          </para>
+          <procedure>
+            <step>
+              <para>
+                新しいボリュームは、ストレージマネージャーを使用して作成するか、&vmguest;に新しいストレージデバイスを追加する際に作成できます。いずれの場合も、左側のパネルからストレージプールを選択し、<guimenu>Create new volume</guimenu>をクリックします。
+              </para>
+            </step>
+            <step>
+              <para>
+                イメージの<guimenu>Name</guimenu>を指定し、イメージ形式を選択します。
+              </para>
+              <para>
+                &suse;は現在、<literal>raw</literal>または<literal>qcow2</literal>イメージのみをサポートしています。後者のオプションは、LVMグループベースのプールでは使用できません。
+              </para>
+              <para>
+                <guimenu>Max Capacity</guimenu>の横に、ディスクイメージの最大サイズを指定します。<literal>qcow2</literal>イメージを使用している場合を除き、最初に割り当てる<guimenu>Allocation</guimenu>の量を設定することもできます。2つの値が異なる場合、スパースイメージファイルが作成され、必要に応じて拡張されます。
+              </para>
+              <para>
+                <literal>qcow2</literal>イメージの場合、ベースイメージとなる<guimenu>Backing Store</guimenu>（<quote>backing file</quote>とも呼ばれます）を使用できます。新しく作成された<literal>qcow2</literal>イメージは、ベースイメージに加えられた変更のみを記録します。
+              </para>
+            </step>
+            <step>
+              <para>
+                <guimenu>Finish</guimenu>をクリックして、ボリュームの作成を開始します。
+              </para>
+            </step>
+          </procedure>
+        </section>
+        <section xml:id="sec-libvirt-storage-vmm-manage-volume-delete">
+          <title>ストレージプールからのボリュームの削除</title>
+          <para>
+            ボリュームの削除は、ストレージマネージャーからボリュームを選択し、<guimenu>Delete Volume</guimenu>をクリックすることによってのみ実行できます。<guimenu>Yes</guimenu>をクリックして、確定します。
+          </para>
+          <warning>
+            <title>ボリュームは、使用中でも削除できます</title>
+            <para>
+              ボリュームは、現在アクティブまたは非アクティブな&vmguest;で使用されている場合でも削除できます。削除されたボリュームを復旧する方法はありません。
+            </para>
+            <para>
+              ボリュームが&vmguest;によって使用されているかどうかは、ストレージマネージャーの<guimenu>Used By</guimenu>列に示されます。
+            </para>
+          </warning>
+        </section>
+      </section>
+    </section>
+  </section>
+</topic>

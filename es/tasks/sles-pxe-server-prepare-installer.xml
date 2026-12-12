@@ -1,0 +1,716 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refer to README.md for file and id naming conventions -->
+<topic xml:id="sles-pxe-server-prepare-installer"
+ role="task" xml:lang="es-es"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Preparación del contenido de la imagen del instalador</title>
+    <meta name="maintainer" content="souvik.sarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        En esta sección se describe cómo extraer y organizar los archivos de instalador de los medios de instalación de &productname; &productnumber; para entornos de arranque PXE. Cubre tanto imágenes <literal>.install.iso</literal> como paquetes RPM, con instrucciones específicas para diferentes arquitecturas y tipos de instalación.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="sles-pxe-server-prepare-installer-intro">
+    <title>Requisitos de archivos de instalador para &agama;</title>
+    <para>
+      &productname; &productnumber; proporciona archivos de instalador en múltiples formatos para admitir diferentes escenarios de arranque PXE. El instalador &agama; requiere tres archivos: la imagen del núcleo de Linux (<filename>linux</filename>), el disco RAM inicial (<filename>initrd</filename>) y el sistema de archivos root comprimido (<filename>squashfs.img</filename>). Estos archivos deben extraerse del medio de instalación y organizarse en una estructura de directorios a la que se pueda acceder a través de TFTP y HTTP.
+    </para>
+    <para>
+      Esta sección cubre los métodos de preparación tanto para imágenes <literal>.install.iso</literal> como para paquetes RPM, lo que asegura la compatibilidad con varias arquitecturas y tipos de instalación compatibles con &productname; &productnumber;.
+    </para>
+  </section>
+  <section xml:id="sles-pxe-server-prepare-installer-reqs">
+    <title>Preparación de fuentes y entorno para la extracción de archivos de instalador</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          Medios de instalación de &productname; &productnumber;, tal como están disponibles en &scc;. Elija entre lo siguiente:
+        </para>
+        <itemizedlist>
+         <listitem>
+          <para>
+           ISO en línea: Solo el instalador para instalaciones en red
+          </para>
+          <itemizedlist>
+           <listitem>
+            <para>
+             Para &x86-64;: <filename>SLES-16.0-Online-x86_64-<replaceable>BUILD</replaceable>.install.iso</filename>
+            </para>
+           </listitem>
+           <listitem os="sles">
+            <para>
+             Para &aarch64;: <filename>SLES-16.0-Online-aarch64-<replaceable>BUILD</replaceable>.install.iso</filename>
+            </para>
+           </listitem>
+           <listitem>
+            <para>
+             Para &ppc64le;: <filename>SLES-16.0-Online-ppc64le-<replaceable>BUILD</replaceable>.install.iso</filename>
+            </para>
+           </listitem>
+          </itemizedlist>
+         </listitem>
+          <listitem>
+           <para>
+            ISO completa: Instalador con repositorio de instalación
+           </para>
+          <itemizedlist>
+           <listitem>
+            <para>
+             Para &x86-64;: <filename>SLES-16.0-Full-x86_64-<replaceable>BUILD</replaceable>.install.iso</filename>
+            </para>
+           </listitem>
+           <listitem os="sles">
+            <para>
+             Para &aarch64;: <filename>SLES-16.0-Full-aarch64-<replaceable>BUILD</replaceable>.install.iso</filename>
+            </para>
+           </listitem>
+           <listitem>
+            <para>
+             Para &ppc64le;: <filename>SLES-16.0-Full-ppc64le-<replaceable>BUILD</replaceable>.install.iso</filename>
+            </para>
+           </listitem>
+          </itemizedlist>
+         </listitem>
+          <listitem>
+            <para>
+              Paquetes RPM:
+            </para>
+            <itemizedlist>
+             <listitem>
+              <para>
+               Para &x86-64;: <package>tftpboot-agama-installer-SUSE_SLE_16_PXE-x86_64</package>
+              </para>
+             </listitem>
+             <listitem os="sles">
+              <para>
+               Para &aarch64;: <package>tftpboot-agama-installer-SUSE_SLE_16_PXE-aarch64</package>
+              </para>
+             </listitem>
+             <listitem>
+              <para>
+               Para &ppc64le;: <package>tftpboot-agama-installer-SUSE_SLE_16_PXE-ppc64le</package>
+              </para>
+             </listitem>
+            </itemizedlist>
+          </listitem>
+        </itemizedlist>
+      </listitem>
+      <listitem>
+        <para>
+          Un punto de montaje temporal, como <filename>/mnt</filename>.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Espacio en disco suficiente en <filename>/srv/tftpboot</filename> y <filename>/srv/www/htdocs/install</filename> para el método de instalación elegido.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Privilegios administrativos para crear directorios y copiar archivos.
+        </para>
+      </listitem>
+    </itemizedlist>
+    <note>
+     <title>El marcador de posición <literal>${BUILD}</literal></title>
+     <para>
+      Tanto los nombres de archivo anteriores como los comandos siguientes hacen referencia a la ISO descargada a través de una variable de shell <literal>${BUILD}</literal>. Expórtela una vez con el identificador de compilación del archivo que descargue; después, podrá copiar y pegar cada nombre de archivo y comando que sigue tal como se muestra:
+     </para>
+<screen>&prompt.user;<command>export BUILD=Build135.5</command>
+&prompt.user;<command>wget https://.../SLES-16.0-Online-x86_64-${BUILD}.install.iso</command></screen>
+     <para>
+      El identificador de compilación es el que ofrezca la fuente de descarga para su versión. En <link xlink:href="https://www.suse.com/download/sles/"></link> es una etiqueta de versión como <literal>GM</literal> (y actualizaciones de mantenimiento posteriores como <literal>QU2</literal> o <literal>QU3</literal>); en el servicio de compilación interno es un número de compilación como <literal>Build135.5</literal>. Cambia con cada nueva compilación, así que establézcalo para que coincida con el archivo que realmente descargue.
+     </para>
+    </note>
+  </section>
+  <section xml:id="sles-pxe-server-prepare-installer-iso">
+    <title>Preparación de archivos de instalador a partir de imágenes ISO</title>
+    <para>
+      Las imágenes ISO proporcionan un método sencillo para extraer archivos de instalador. Los siguientes procedimientos cubren los métodos de ISO en línea y de ISO completa para diferentes arquitecturas.
+    </para>
+    <section xml:id="sles-pxe-server-prepare-installer-iso-online">
+      <title>Uso de imágenes ISO en línea</title>
+      <para>
+        Las imágenes ISO en línea contienen solo los componentes del instalador, por lo que se requiere acceso de red a los repositorios de instalación durante la instalación del sistema. Esto se corresponde con la entrada del menú de arranque <literal>SLES-16.0 Online Installation</literal> en &grub;.
+       </para>
+      <procedure xml:id="proc-prepare-online-iso">
+        <title>Extracción de archivos de la ISO en línea</title>
+        <step>
+          <para>
+            Cree la estructura de directorios para los archivos de instalador.
+          </para>
+          <stepalternatives>
+           <step>
+            <para>
+             En el caso de la &x86-64;,
+            </para>
+<screen>&prompt.sudo;<command>mkdir -p /srv/tftpboot/boot/images/SLES-16.0/x86_64/</command></screen>
+           </step>
+           <step os="sles">
+            <para>
+             En el caso de la &aarch64;,
+            </para>
+<screen>&prompt.sudo;<command>mkdir -p /srv/tftpboot/boot/images/SLES-16.0/aarch64/</command></screen>
+           </step>
+           <step>
+            <para>
+             En el caso de la &ppc64le;,
+            </para>
+ <screen>&prompt.sudo;<command>mkdir -p /srv/tftpboot/boot/images/SLES-16.0/ppc64le/</command></screen>
+           </step>
+          </stepalternatives>
+        </step>
+        <step>
+          <para>
+            Monte la imagen ISO en línea.
+          </para>
+         <stepalternatives>
+           <step>
+            <para>
+             En el caso de la &x86-64;,
+            </para>
+<screen>&prompt.sudo;<command>mount -oro,loop
+/srv/www/htdocs/install/iso/SLES-16.0-Online-x86_64-${<replaceable>BUILD</replaceable>}.install.iso
+/mnt</command></screen>
+           </step>
+           <step os="sles">
+            <para>
+             En el caso de la &aarch64;,
+            </para>
+<screen>&prompt.sudo;<command>mount -oro,loop
+/srv/www/htdocs/install/iso/SLES-16.0-Online-aarch64-${<replaceable>BUILD</replaceable>}.install.iso
+/mnt</command></screen>
+           </step>
+           <step>
+            <para>
+             En el caso de la &ppc64le;,
+            </para>
+<screen>&prompt.sudo;<command>mount -oro,loop
+/srv/www/htdocs/install/iso/SLES-16.0-Online-ppc64le-${<replaceable>BUILD</replaceable>}.install.iso
+/mnt</command></screen>
+           </step>
+          </stepalternatives>
+        </step>
+        <step>
+          <para>
+            Copie los archivos del núcleo de Linux e initrd y el sistema de archivos root comprimido.
+          </para>
+          <stepalternatives>
+           <step>
+            <para>
+             En el caso de la &x86-64;,
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/boot/x86_64/loader/linux
+/srv/tftpboot/boot/images/SLES-16.0/x86_64/</command></screen>
+<screen>&prompt.sudo;<command>cp /mnt/boot/x86_64/loader/initrd
+/srv/tftpboot/boot/images/SLES-16.0/x86_64/</command></screen>
+<screen>&prompt.sudo;<command>cp /mnt/LiveOS/squashfs.img
+/srv/tftpboot/boot/images/SLES-16.0/x86_64/</command></screen>
+           </step>
+           <step os="sles">
+            <para>
+             En el caso de la &aarch64;,
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/boot/aarch64/loader/linux
+/srv/tftpboot/boot/images/SLES-16.0/aarch64/</command></screen>
+<screen>&prompt.sudo;<command>cp /mnt/boot/aarch64/loader/initrd
+/srv/tftpboot/boot/images/SLES-16.0/aarch64/</command></screen>
+<screen>&prompt.sudo;<command>cp /mnt/LiveOS/squashfs.img
+/srv/tftpboot/boot/images/SLES-16.0/aarch64/</command></screen>
+           </step>
+           <step>
+            <para>
+             En el caso de la &ppc64le;,
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/boot/ppc64le/linux
+/srv/tftpboot/boot/images/SLES-16.0/ppc64le/</command></screen>
+<screen>&prompt.sudo;<command>cp /mnt/boot/ppc64le/initrd
+/srv/tftpboot/boot/images/SLES-16.0/ppc64le/</command></screen>
+<screen>&prompt.sudo;<command>cp /mnt/LiveOS/squashfs.img
+/srv/tftpboot/boot/images/SLES-16.0/ppc64le/</command></screen>
+           </step>
+          </stepalternatives>
+          <note>
+           <title>Variación de la vía para el medio de instalación &ppc64le;</title>
+           <para>
+            El subdirectorio <filename>loader</filename> puede estar presente o no en el medio de instalación &ppc64le; dependiendo de la versión. Si <filename>linux</filename> y <filename>initrd</filename> no se encuentran en <filename>/mnt/boot/ppc64le/linux</filename> y <filename>/mnt/boot/ppc64le/initrd</filename>, pruebe con <filename>/mnt/boot/ppc64le/loader/linux</filename> y <filename>/mnt/boot/ppc64le/loader/initrd</filename> en su lugar.
+           </para>
+          </note>
+        </step>
+        <step>
+          <para>
+            Desmonte la imagen ISO:
+          </para>
+<screen>&prompt.sudo;<command>umount /mnt</command></screen>
+        </step>
+      </procedure>
+     </section>
+    <section xml:id="sles-pxe-server-prepare-installer-iso-full">
+      <title>Uso de imágenes ISO completas</title>
+      <para>
+        Las imágenes ISO completas incluyen tanto el instalador como los repositorios de instalación, lo que permite instalaciones locales sin dependencias de red externas. Se corresponde con la entrada del menú de arranque <literal>SLES-16.0 Local Installation</literal> en &grub; con el parámetro <literal>inst.install_url=http://pxe.example.net/install/SLES-16.0/${arch}</literal> adicional.
+      </para>
+      <procedure xml:id="proc-prepare-full-iso">
+        <title>Extracción de archivos de la ISO completa</title>
+        <step>
+          <para>
+            Cree el directorio para los archivos de instalador.
+          </para>
+          <stepalternatives>
+           <step>
+            <para>
+             En el caso de la &x86-64;,
+            </para>
+<screen>&prompt.sudo;<command>mkdir -p /srv/tftpboot/boot/images/SLES-16.0/x86_64/</command></screen>
+           </step>
+           <step os="sles">
+            <para>
+             En el caso de la &aarch64;,
+            </para>
+<screen>&prompt.sudo;<command>mkdir -p /srv/tftpboot/boot/images/SLES-16.0/aarch64/</command></screen>
+           </step>
+           <step>
+            <para>
+             En el caso de la &ppc64le;,
+            </para>
+<screen>&prompt.sudo;<command>mkdir -p /srv/tftpboot/boot/images/SLES-16.0/ppc64le/</command></screen>
+           </step>
+          </stepalternatives>
+        </step>
+        <step>
+         <para>
+          Cree el directorio para el repositorio de instalación:
+         </para>
+<screen>&prompt.sudo;<command>mkdir -p /srv/www/htdocs/install/SLES-16.0</command></screen>
+        </step>
+        <step>
+          <para>
+            Monte la imagen ISO completa:
+          </para>
+         <stepalternatives>
+           <step>
+            <para>
+             En el caso de la &x86-64;,
+            </para>
+<screen>&prompt.sudo;<command>mount -oro,loop
+/srv/www/htdocs/install/iso/SLES-16.0-Full-x86_64-${<replaceable>BUILD</replaceable>}.install.iso
+/mnt</command></screen>
+           </step>
+           <step os="sles">
+            <para>
+             En el caso de la &aarch64;,
+            </para>
+<screen>&prompt.sudo;<command>mount -oro,loop
+/srv/www/htdocs/install/iso/SLES-16.0-Full-aarch64-${<replaceable>BUILD</replaceable>}.install.iso
+/mnt</command></screen>
+           </step>
+           <step>
+            <para>
+             En el caso de la &ppc64le;,
+            </para>
+<screen>&prompt.sudo;<command>mount -oro,loop
+/srv/www/htdocs/install/iso/SLES-16.0-Full-ppc64le-${<replaceable>BUILD</replaceable>}.install.iso
+/mnt</command></screen>
+           </step>
+          </stepalternatives>
+        </step>
+        <step>
+          <para>
+            Copie los archivos del núcleo de Linux.
+          </para>
+          <stepalternatives>
+           <step>
+            <para>
+             En el caso de la &x86-64;,
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/boot/x86_64/loader/linux  /srv/tftpboot/boot/images/SLES-16.0/x86_64/</command></screen>
+           </step>
+           <step os="sles">
+            <para>
+             En el caso de la &aarch64;,
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/boot/aarch64/loader/linux  /srv/tftpboot/boot/images/SLES-16.0/aarch64/</command></screen>
+           </step>
+           <step>
+            <para>
+             En el caso de la &ppc64le;,
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/boot/ppc64le/linux /srv/tftpboot/boot/images/SLES-16.0/ppc64le/</command>
+</screen>
+           </step>
+          </stepalternatives>
+        </step>
+        <step>
+         <para>
+          Copie los archivos initrd.
+         </para>
+         <stepalternatives>
+           <step>
+            <para>
+             En el caso de la &x86-64;,
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/boot/x86_64/loader/initrd /srv/tftpboot/boot/images/SLES-16.0/x86_64/</command></screen>
+           </step>
+           <step os="sles">
+            <para>
+             En el caso de la &aarch64;,
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/boot/aarch64/loader/initrd /srv/tftpboot/boot/images/SLES-16.0/aarch64/</command></screen>
+           </step>
+           <step>
+            <para>
+             En el caso de la &ppc64le;,
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/boot/ppc64le/initrd /srv/tftpboot/boot/images/SLES-16.0/ppc64le/</command></screen>
+           </step>
+          </stepalternatives>
+          <note>
+           <title>Variación de la vía para el medio de instalación &ppc64le;</title>
+           <para>
+            El subdirectorio <filename>loader</filename> puede estar presente o no en el medio de instalación &ppc64le; dependiendo de la versión. Si <filename>linux</filename> y <filename>initrd</filename> no se encuentran en <filename>/mnt/boot/ppc64le/linux</filename> y <filename>/mnt/boot/ppc64le/initrd</filename>, pruebe con <filename>/mnt/boot/ppc64le/loader/linux</filename> y <filename>/mnt/boot/ppc64le/loader/initrd</filename> en su lugar.
+           </para>
+          </note>
+        </step>
+        <step>
+          <para>
+            Copie el sistema de archivos root comprimido.
+          </para>
+         <stepalternatives>
+           <step>
+            <para>
+             En el caso de la &x86-64;,
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/LiveOS/squashfs.img
+/srv/tftpboot/boot/images/SLES-16.0/x86_64/</command></screen>
+           </step>
+           <step os="sles">
+            <para>
+             En el caso de la &aarch64;,
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/LiveOS/squashfs.img
+/srv/tftpboot/boot/images/SLES-16.0/aarch64/</command></screen>
+           </step>
+           <step>
+            <para>
+             En el caso de la &ppc64le;,
+            </para>
+<screen>&prompt.sudo;<command>cp /mnt/LiveOS/squashfs.img
+/srv/tftpboot/boot/images/SLES-16.0/ppc64le/</command></screen>
+           </step>
+          </stepalternatives>
+        </step>
+        <step>
+          <para>
+            Copie el repositorio de instalación para que el servidor HTTP local pueda acceder a él.
+          </para>
+         <stepalternatives>
+           <step>
+            <para>
+             En el caso de la &x86-64;,
+            </para>
+<screen>&prompt.sudo;<command>rsync -avP /mnt/install/
+/srv/www/htdocs/install/SLES-16.0/x86_64/</command></screen>
+           </step>
+           <step os="sles">
+            <para>
+             En el caso de la &aarch64;,
+            </para>
+<screen>&prompt.sudo;<command>rsync -avP /mnt/install/
+/srv/www/htdocs/install/SLES-16.0/aarch64/</command></screen>
+           </step>
+           <step>
+            <para>
+             En el caso de la &ppc64le;,
+            </para>
+<screen>&prompt.sudo;<command>rsync -avP /mnt/install/
+/srv/www/htdocs/install/SLES-16.0/ppc64le/</command></screen>
+           </step>
+          </stepalternatives>
+        </step>
+        <step>
+          <para>
+            Desmonte la imagen ISO:
+          </para>
+<screen>&prompt.sudo;<command>umount /mnt</command></screen>
+        </step>
+      </procedure>
+    </section>
+  </section>
+  <section xml:id="sles-pxe-server-prepare-installer-rpm">
+    <title>Preparación de los archivos de instalador a partir de paquetes RPM</title>
+    <para>
+      Los paquetes RPM proporcionan un método alternativo para obtener archivos de instalador en línea.
+    </para>
+    <procedure xml:id="proc-prepare-rpm-packages">
+      <title>Instalación y uso de paquetes RPM de tftpboot</title>
+      <step>
+        <para>
+          Instale los paquetes necesarios.
+        </para>
+      <stepalternatives>
+           <step>
+            <para>
+             En el caso de la &x86-64;,
+            </para>
+<screen>&prompt.sudo;<command>zypper in
+tftpboot-agama-installer-SUSE_SLE_16-x86_64</command></screen>
+           </step>
+           <step os="sles">
+            <para>
+             En el caso de la &aarch64;,
+            </para>
+<screen>&prompt.sudo;<command>zypper in
+tftpboot-agama-installer-SUSE_SLE_16-aarch64</command></screen>
+           </step>
+           <step>
+            <para>
+             En el caso de la &ppc64le;,
+            </para>
+<screen>&prompt.sudo;<command>zypper in
+tftpboot-agama-installer-SUSE_SLE_16-ppc64le</command></screen>
+           </step>
+          </stepalternatives>
+      </step>
+      <step>
+       <para>
+        Cree el directorio para tftpboot y navegue hasta él.
+       </para>
+       <stepalternatives>
+        <step>
+         <para>
+          En el caso de la &x86-64;,
+         </para>
+<screen>&prompt.sudo;<command>mkdir -p
+/srv/tftpboot/boot/images/SLES-16.0/x86_64</command></screen>
+<screen>&prompt.sudo;<command>cd
+/srv/tftpboot/boot/images/SLES-16.0/x86_64</command></screen>
+        </step>
+        <step os="sles">
+         <para>
+          En el caso de la &aarch64;,
+         </para>
+<screen>&prompt.sudo;<command>mkdir -p
+/srv/tftpboot/boot/images/SLES-16.0/aarch64</command></screen>
+<screen>&prompt.sudo;<command>cd
+/srv/tftpboot/boot/images/SLES-16.0/aarch64</command></screen>
+        </step>
+        <step>
+         <para>
+          En el caso de la &ppc64le;,
+         </para>
+ <screen>&prompt.sudo;<command>mkdir -p
+/srv/tftpboot/boot/images/SLES-16.0/ppc64le</command></screen>
+<screen>&prompt.sudo;<command>cd
+/srv/tftpboot/boot/images/SLES-16.0/ppc64le</command></screen>
+        </step>
+       </stepalternatives>
+      </step>
+      <step>
+        <para>
+          Copie los archivos <filename>linux</filename>, <filename>initrd</filename> y <filename>squashfs.img</filename> en el directorio tftpboot.
+        </para>
+       <stepalternatives>
+           <step>
+            <para>
+             En el caso de la &x86-64;,
+            </para>
+<screen>&prompt.sudo;<command>cp -v \
+/usr/share/tftpboot-installation/agama-installer-SUSE_SLE_16/x86_64/loader/linux \
+/usr/share/tftpboot-installation/agama-installer-SUSE_SLE_16/x86_64/loader/initrd \
+/usr/share/tftpboot-installation/agama-installer-SUSE_SLE_16/x86_64/loader/squashfs.img \
+.</command></screen>
+           </step>
+           <step os="sles">
+            <para>
+             En el caso de la &aarch64;,
+            </para>
+<screen>&prompt.sudo;<command>cp -v \
+/usr/share/tftpboot-installation/agama-installer-SUSE_SLE_16/aarch64/loader/linux \
+/usr/share/tftpboot-installation/agama-installer-SUSE_SLE_16/aarch64/loader/initrd \
+/usr/share/tftpboot-installation/agama-installer-SUSE_SLE_16/aarch64/loader/squashfs.img \
+.</command></screen>
+           </step>
+           <step>
+            <para>
+             En el caso de la &ppc64le;,
+            </para>
+<screen>&prompt.sudo;<command>cp -v \
+/usr/share/tftpboot-installation/agama-installer-SUSE_SLE_16/ppc64le/loader/linux \
+/usr/share/tftpboot-installation/agama-installer-SUSE_SLE_16/ppc64le/loader/initrd \
+/usr/share/tftpboot-installation/agama-installer-SUSE_SLE_16/ppc64le/loader/squashfs.img \
+.</command></screen>
+           </step>
+          </stepalternatives>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="sles-pxe-server-prepare-installer-dir-structure">
+    <title>Estructura de directorios recomendada</title>
+    <para>
+      Organice los archivos extraídos de acuerdo con el siguiente diseño de directorio para garantizar la consistencia y facilidad de mantenimiento. Esta estructura admite múltiples arquitecturas y tipos de instalación.
+    </para>
+    <example xml:id="ex-pxe-directory-layout">
+      <title>Diseño completo del directorio del servidor PXE</title>
+<screen>/srv/tftpboot/
+├── boot/
+│   ├── grub2/
+│   │   ├── x86_64-efi/
+│   │   │   ├── bootx64.efi
+│   │   │   └── grub.cfg
+│   │   ├── i386-pc/
+│   │   │   └── core.0<phrase os="sles">
+│   │   ├── arm64-efi/
+│   │   │   └── bootaa64.efi</phrase>
+│   │   └── powerpc-ieee1275/
+│   │       └── core.elf
+│   └── images/
+│       └── SLES-16.0/
+│           ├── x86_64/
+│           │   ├── linux <co xml:id="co-kernel"/>
+│           │   ├── initrd <co xml:id="co-initrd"/>
+│           │   └── squashfs.img <co xml:id="co-squashfs"/><phrase os="sles">
+│           ├── aarch64/</phrase>
+│           └── ppc64le/
+/srv/www/htdocs/install/
+└── SLES-16.0/
+    ├── x86_64/ <co xml:id="co-install-repo"/><phrase os="sles">
+    ├── aarch64/</phrase>
+    └── ppc64le/</screen>
+    </example>
+    <calloutlist>
+      <callout arearefs="co-kernel">
+        <para>
+          Imagen del kernel extraída del medio de instalación
+        </para>
+      </callout>
+      <callout arearefs="co-initrd">
+        <para>
+          Imagen de disco RAM inicial
+        </para>
+      </callout>
+      <callout arearefs="co-squashfs">
+        <para>
+          Sistema de archivos root comprimido para el instalador &agama;
+        </para>
+      </callout>
+      <callout arearefs="co-install-repo">
+        <para>
+          Repositorio de instalación desde el directorio <filename>install</filename> de la imagen ISO completa (opcional)
+        </para>
+      </callout>
+    </calloutlist>
+  </section>
+  <section xml:id="sles-pxe-server-reset-selinux-labels">
+   <title>Restablecimiento de las etiquetas &selnx;</title>
+   <para>
+    Restablezca las etiquetas &selnx; del directorio <filename>/srv/tftpboot</filename> a las definidas en la directiva.
+   </para>
+<screen>&prompt.sudo;<command>restorecon -Rv /srv/tftpboot</command></screen>
+  </section>
+  <section xml:id="sles-pxe-server-prepare-installer-verify">
+    <title>Verificación de la instalación</title>
+    <para>
+      Después de extraer y organizar los archivos de instalador, compruebe que todos los componentes necesarios están presentes y se puede acceder a ellos.
+    </para>
+    <procedure xml:id="proc-verify-installer-files">
+      <title>Pasos de verificación</title>
+      <step>
+        <para>
+          Compruebe que los archivos necesarios estén presentes.
+        </para>
+        <stepalternatives>
+         <step>
+          <para>
+           En el caso de la &x86-64;,
+          </para>
+<screen>&prompt.user;<command>ls -la
+/srv/tftpboot/boot/images/SLES-16.0/x86_64/*</command></screen>
+         </step>
+         <step os="sles">
+          <para>
+           En el caso de la &aarch64;,
+          </para>
+<screen>&prompt.user;<command>ls -la
+/srv/tftpboot/boot/images/SLES-16.0/aarch64/*</command></screen>
+         </step>
+         <step>
+          <para>
+           En el caso de la &ppc64le;,
+          </para>
+<screen>&prompt.user;<command>ls -la
+/srv/tftpboot/boot/images/SLES-16.0/ppc64le/*</command></screen>
+         </step>
+        </stepalternatives>
+      </step>
+      <step>
+        <para>
+          Asegúrese de que los permisos del archivo sean correctos:
+        </para>
+<screen>&prompt.sudo;<command>find /srv/tftpboot/boot/images/ -type d -exec chmod 0755 {} \;</command></screen>
+<screen>&prompt.sudo;<command>find /srv/tftpboot/boot/images/ -type f -exec chmod 0644 {} \;</command></screen>
+      </step>
+    </procedure>
+    <important>
+      <title>Accesibilidad de los archivos</title>
+      <para>
+        Asegúrese de que los servicios TFTP y HTTP puedan leer todos los archivos extraídos. Los clientes PXE acceden a estos archivos directamente durante el arranque, por lo que unos permisos o una configuración de servicio incorrectos provocarán fallos en el arranque.
+      </para>
+    </important>
+  </section>
+  <section xml:id="sles-pxe-server-prepare-installer-next">
+    <title>Pasos siguientes: configurar los servicios PXE</title>
+    <para>
+      Los archivos del instalador ya están extraídos y organizados. Siguiente:
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          Configure &grub; para el arranque PXE con entradas de menú que hagan referencia a estos archivos.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Configure los servicios HTTP y TFTP para proporcionar el contenido extraído.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Configure DHCP para dirigir a los clientes PXE a los cargadores de inicio apropiados.
+        </para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      En la configuración de &grub; se hará referencia a los archivos extraídos usando vías, tales como:
+    </para>
+    <itemizedlist>
+     <listitem>
+      <para>
+       Para &x86-64;: <literal>root=live:http://pxe.example.net/boot/images/SLES-16.0/x86_64/squashfs.img</literal>
+      </para>
+     </listitem>
+     <listitem os="sles">
+      <para>
+       Para &aarch64;: <literal>root=live:http://pxe.example.net/boot/images/SLES-16.0/aarch64/squashfs.img</literal>
+      </para>
+     </listitem>
+     <listitem>
+      <para>
+       Para &ppc64le;: <literal>root=live:http://pxe.example.net/boot/images/SLES-16.0/ppc64le/squashfs.img</literal>
+      </para>
+     </listitem>
+    </itemizedlist>
+  </section>
+</topic>

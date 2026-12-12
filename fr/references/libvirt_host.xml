@@ -1,0 +1,1433 @@
+<?xml version="1.0"?><!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="libvirt-host"
+       role="reference" xml:lang="fr-fr"
+       xmlns="http://docbook.org/ns/docbook" version="5.2"
+       xmlns:its="http://www.w3.org/2005/11/its"
+       xmlns:xi="http://www.w3.org/2001/XInclude"
+       xmlns:xlink="http://www.w3.org/1999/xlink"
+       xmlns:trans="http://docbook.org/ns/transclusion">
+ <info>
+    <title>Préparation du &vmhost;</title>
+    <dm:docmanager xmlns:dm="urn:x-suse:ns:docmanager">
+      <dm:translation>yes</dm:translation>
+    </dm:docmanager>
+</info>
+  <para>
+    Avant de pouvoir installer des machines virtuelles invitées, vous devez préparer le &vmhost; pour fournir aux invités les ressources dont ils ont besoin pour leur fonctionnement. Plus précisément, vous devez configurer :
+  </para>
+  <itemizedlist>
+    <listitem>
+      <para>
+        <emphasis>Mise en réseau</emphasis> afin que les invités puissent utiliser la connexion réseau fournie par l'hôte.
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        Un <emphasis>pool de stockage</emphasis> accessible depuis l'hôte afin que les invités puissent stocker leurs images disque.
+      </para>
+    </listitem>
+  </itemizedlist>
+  <section xml:id="libvirt-host-network">
+    <title>Configuration des réseaux</title>
+
+    <para>
+      Il existe deux configurations réseau courantes pour fournir à un &vmguest; une connexion réseau :
+    </para>
+
+    <itemizedlist>
+      <listitem>
+        <para>
+          Un <emphasis>pont réseau</emphasis>. Il s'agit du moyen par défaut et recommandé de fournir aux invités une connexion réseau.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Un <emphasis>réseau virtuel</emphasis> avec transfert activé.
+        </para>
+      </listitem>
+    </itemizedlist>
+
+    <section xml:id="libvirt-networks-bridged">
+      <title>Pont réseau</title>
+      <para>
+        La configuration du pont réseau fournit un commutateur de couche 2 pour les &vmguest;, qui commute les paquets Ethernet de couche 2 entre les ports du pont en fonction des adresses MAC associées aux ports. Cela donne au &vmguest; un accès de couche 2 au réseau du &vmhost;. Cette configuration est analogue à la connexion du câble Ethernet virtuel du &vmguest; à un concentrateur partagé avec l'hôte et d'autres &vmguest; exécutés sur l'hôte. Cette configuration est souvent appelée <emphasis>périphérique physique partagé</emphasis>.
+      </para>
+      <para>
+        La configuration du pont réseau est la configuration par défaut de &productname; lorsqu'il est configuré en tant qu'hyperviseur &kvm;. C'est la configuration privilégiée lorsque vous souhaitez simplement connecter des &vmguest; au réseau local du &vmhost;.
+      </para>
+      <section xml:id="libvirt-networks-bridged-add-brctl">
+        <title>Gestion des ponts réseau à partir de la ligne de commande</title>
+        <para>
+          Cette section inclut des procédures pour ajouter ou supprimer des ponts réseau à l'aide de la ligne de commande.
+        </para>
+        <section xml:id="libvirt-networks-bridged-add-brctl-add">
+          <title>Ajout d'un pont réseau</title>
+          <para>
+            Pour ajouter un nouveau périphérique de pont réseau sur &vmhost;, suivez ces étapes :
+          </para>
+          <procedure>
+            <step>
+              <para>
+                Connectez-vous en tant que &rootuser; sur le &vmhost; où vous souhaitez créer un nouveau pont réseau.
+              </para>
+            </step>
+            <step>
+              <para>
+                Choisissez un nom pour le nouveau pont&mdash;<replaceable>virbr_test</replaceable> dans notre exemple&mdash; et exécutez
+              </para>
+<screen>&prompt.root;ip link add name <replaceable>VIRBR_TEST</replaceable> type bridge</screen>
+            </step>
+            <step>
+              <para>
+                Vérifiez si le pont a été créé sur &vmhost; :
+              </para>
+<screen>&prompt.root;bridge vlan
+[...]
+virbr_test  1 PVID Egress Untagged
+</screen>
+              <para>
+                <literal>virbr_test</literal> est présent, mais n'est associé à aucune interface réseau physique.
+              </para>
+            </step>
+            <step>
+              <para>
+                Activez le pont réseau et ajoutez une interface réseau au pont :
+              </para>
+<screen>
+&prompt.root;ip link set virbr_test up
+&prompt.root;ip link set eth1 master virbr_test
+</screen>
+              <important>
+                <title>L'interface réseau doit être inutilisée</title>
+                <para>
+                  Vous pouvez uniquement assigner une interface réseau qui n'est pas encore utilisée par un autre pont réseau.
+                </para>
+              </important>
+            </step>
+            <step>
+              <para>
+                Optionnellement, activez STP (voir <link xlink:href="https://en.wikipedia.org/wiki/Spanning_Tree_Protocol">Spanning Tree Protocol</link>) :
+              </para>
+<screen>&prompt.root;bridge link set dev virbr_test cost 4</screen>
+            </step>
+          </procedure>
+        </section>
+        <section xml:id="libvirt-networks-bridged-add-brctl-del">
+          <title>Suppression d'un pont réseau</title>
+          <para>
+            Pour supprimer un périphérique de pont réseau existant sur &vmhost; à partir de la ligne de commande, suivez ces étapes :
+          </para>
+          <procedure>
+            <step>
+              <para>
+                Connectez-vous en tant que &rootuser; sur le &vmhost; où vous souhaitez supprimer un pont réseau existant.
+              </para>
+            </step>
+            <step>
+              <para>
+                Listez les ponts réseau existants pour identifier le nom du pont à supprimer :
+              </para>
+<screen>&prompt.root;bridge vlan
+[...]
+virbr_test  1 PVID Egress Untagged
+</screen>
+            </step>
+            <step>
+              <para>
+                Supprimez le pont :
+              </para>
+<screen>&prompt.root;ip link delete dev virbr_test</screen>
+            </step>
+          </procedure>
+        </section>
+      </section>
+      <section xml:id="libvirt-networks-bridged-add-nm">
+        <title>Ajout d'un pont réseau avec <command>nmcli</command></title>
+        <para>
+          Cette section inclut des procédures pour ajouter un pont réseau avec l'outil de ligne de commande <command>nmcli</command> de &nm;.
+        </para>
+        <procedure>
+          <step>
+            <para>
+              Listez les connexions réseau actives :
+            </para>
+<screen>
+&prompt.sudo;nmcli connection show --active
+NAME                   UUID                                  TYPE      DEVICE
+Ethernet connection 1  84ba4c22-0cfe-46b6-87bb-909be6cb1214  ethernet  eth0
+</screen>
+          </step>
+          <step>
+            <para>
+              Ajoutez un nouveau périphérique de pont nommé <literal>br0</literal> et vérifiez sa création :
+            </para>
+<screen>
+&prompt.sudo;nmcli connection add type bridge ifname br0
+Connection 'bridge-br0' (36e11b95-8d5d-4a8f-9ca3-ff4180eb89f7) \
+successfully added.
+&prompt.sudo;nmcli connection show --active
+NAME                   UUID                                  TYPE      DEVICE
+bridge-br0             36e11b95-8d5d-4a8f-9ca3-ff4180eb89f7  bridge    br0
+Ethernet connection 1  84ba4c22-0cfe-46b6-87bb-909be6cb1214  ethernet  eth0
+</screen>
+          </step>
+          <step>
+            <para>
+              Optionnellement, vous pouvez afficher les paramètres du pont :
+            </para>
+<screen>
+&prompt.sudo;nmcli -f bridge connection show bridge-br0
+bridge.mac-address:                     --
+bridge.stp:                             yes
+bridge.priority:                        32768
+bridge.forward-delay:                   15
+bridge.hello-time:                      2
+bridge.max-age:                         20
+bridge.ageing-time:                     300
+bridge.group-forward-mask:              0
+bridge.multicast-snooping:              yes
+bridge.vlan-filtering:                  no
+bridge.vlan-default-pvid:               1
+bridge.vlans:                           --
+</screen>
+          </step>
+          <step>
+            <para>
+              Liez le périphérique de pont au périphérique Ethernet physique <literal>eth0</literal> :
+            </para>
+<screen>&prompt.sudo;nmcli connection add type bridge-slave ifname eth0 master br0</screen>
+          </step>
+          <step>
+            <para>
+              Désactivez l'interface <literal>eth0</literal> et activez le nouveau pont :
+            </para>
+<screen>
+&prompt.sudo;nmcli connection down "Ethernet connection 1"
+&prompt.sudo;nmcli connection up bridge-br0
+Connection successfully activated (master waiting for slaves) \
+(D-Bus active path: /org/freedesktop/NetworkManager/ActiveConnection/9)
+</screen>
+          </step>
+        </procedure>
+      </section>
+      <section xml:id="sec-net-vlan">
+        <title>Utilisation des interfaces VLAN</title>
+        <para>
+          Il est parfois nécessaire de créer une connexion privée soit entre deux &vmhost;, soit entre des systèmes &vmguest;. Par exemple, pour migrer un &vmguest; vers des hôtes situés dans un segment réseau différent. Ou pour créer un pont privé auquel seuls les systèmes &vmguest; peuvent se connecter (même lorsqu'ils s'exécutent sur des systèmes &vmhost; différents). Un moyen simple de construire de telles connexions consiste à configurer des réseaux VLAN.
+        </para>
+        <para>
+          Les interfaces VLAN sont généralement configurées sur le &vmhost;. Elles interconnectent soit les différents systèmes &vmhost;, soit sont configurées comme une interface physique vers un pont par ailleurs purement virtuel. Il est même possible de créer un pont avec un VLAN comme interface physique qui n'a pas d'adresse IP dans le &vmhost;. De cette façon, les systèmes invités n'ont aucune possibilité d'accéder à l'hôte via ce réseau.
+        </para>
+        <para>
+          Il est également possible d'utiliser l'interface VLAN comme interface physique d'un pont. Cela permet de connecter plusieurs réseaux exclusivement &vmhost; et autorise la migration à chaud des systèmes &vmguest; connectés à un tel réseau.
+        </para>
+      </section>
+    </section>
+
+    <section xml:id="libvirt-networks-virtual">
+      <title>Réseaux virtuels</title>
+      <para>
+        Les réseaux virtuels gérés par &libvirt; sont similaires aux réseaux pontés, mais n'ont généralement pas de connexion de couche 2 vers le &vmhost;. La connectivité au réseau physique du &vmhost; est assurée par un transfert de couche 3, ce qui introduit un traitement de paquets supplémentaire sur le &vmhost; par rapport à un réseau ponté de couche 2. Les réseaux virtuels fournissent également des services DHCP et DNS pour les &vmguest;. Pour plus d'informations sur les réseaux virtuels &libvirt;, consultez la documentation <citetitle>Format XML réseau</citetitle> sur <link xlink:href="https://libvirt.org/formatnetwork.html"></link>.
+      </para>
+      <para>
+        Une installation standard de &libvirt; sur &productname; est déjà fournie avec un réseau virtuel prédéfini nommé <literal>default</literal>. Il fournit des services DHCP et DNS pour le réseau, ainsi qu'une connectivité au réseau physique du &vmhost; en utilisant le mode de transfert par traduction d'adresses réseau (NAT). Bien qu'il soit prédéfini, le réseau virtuel <literal>default</literal> doit être explicitement activé par l'administrateur. Pour plus d'informations sur les modes de transfert pris en charge par &libvirt;, consultez la section <citetitle>Connectivité</citetitle> de la documentation <citetitle>Format XML réseau</citetitle> sur <link xlink:href="https://libvirt.org/formatnetwork.html#elementsConnect"></link>.
+      </para>
+      <para>
+        Les réseaux virtuels gérés par &libvirt; peuvent être utilisés pour répondre à un large éventail de cas d'utilisation, mais sont couramment utilisés sur des &vmhost; disposant d'une connexion sans fil ou d'une connectivité réseau dynamique/sporadique, comme les ordinateurs portables. Les réseaux virtuels sont également utiles lorsque le réseau de &vmhost; dispose d'un nombre limité d'adresses IP, permettant le transfert de paquets entre le réseau virtuel et le réseau de &vmhost;. Cependant, la plupart des cas d'utilisation sur serveur sont mieux adaptés à la configuration en pont réseau, où les &vmguest; sont connectés au réseau local de &vmhost;.
+      </para>
+      <warning>
+        <title>Activation du mode de transfert</title>
+        <para>
+          L'activation du mode de transfert dans un réseau virtuel &libvirt; active le transfert dans &vmhost; en définissant <filename>/proc/sys/net/ipv4/ip_forward</filename> et <filename>/proc/sys/net/ipv6/conf/all/forwarding</filename> sur 1, ce qui transforme &vmhost; en routeur. Le redémarrage du réseau de &vmhost; peut réinitialiser les valeurs et désactiver le transfert. Pour éviter ce comportement, activez explicitement le transfert dans &vmhost; en modifiant le fichier <filename>/etc/sysctl.conf</filename> et en ajoutant :
+        </para>
+<screen>net.ipv4.ip_forward = 1</screen>
+<screen>net.ipv6.conf.all.forwarding = 1</screen>
+      </warning>
+      <section xml:id="libvirt-networks-virtual-vmm">
+        <title>Gestion des réseaux virtuels avec &vmm;</title>
+        <para>
+          Vous pouvez définir, configurer et exploiter des réseaux virtuels avec &vmm;.
+        </para>
+        <section xml:id="libvirt-networks-virtual-vmm-define">
+          <title>Définition de réseaux virtuels</title>
+          <procedure>
+            <step>
+              <para>
+                Démarrez &vmm;. Dans la liste des connexions disponibles, faites un clic droit sur le nom de la connexion pour laquelle vous devez configurer le réseau virtuel, puis sélectionnez <guimenu>Détails</guimenu>.
+              </para>
+            </step>
+            <step>
+              <para>
+                Dans la fenêtre <guimenu>Détails de la connexion</guimenu>, cliquez sur l'onglet <guimenu>Réseaux virtuels</guimenu>. Vous pouvez voir la liste de tous les réseaux virtuels disponibles pour la connexion actuelle. Sur la droite figurent les détails du réseau virtuel sélectionné.
+              </para>
+              <figure>
+                <title>Détails de la connexion</title>
+                <mediaobject>
+                  <imageobject role="fo">
+                    <imagedata fileref="libvirt_vmm_conndetails.png" width="45%"/>
+                  </imageobject>
+                  <imageobject role="html">
+                    <imagedata fileref="libvirt_vmm_conndetails.png" width="45%"/>
+                  </imageobject>
+                </mediaobject>
+              </figure>
+            </step>
+            <step>
+              <para>
+                Pour ajouter un nouveau réseau virtuel, cliquez sur <guimenu>Ajouter</guimenu>.
+              </para>
+            </step>
+            <step>
+              <para>
+                Indiquez un nom pour le nouveau réseau virtuel.
+              </para>
+              <figure>
+                <title>Créer un réseau virtuel</title>
+                <mediaobject>
+                  <imageobject role="fo">
+                    <imagedata fileref="libvirt_vmm_vnet_ipv4.png" width="45%"/>
+                  </imageobject>
+                  <imageobject role="html">
+                    <imagedata fileref="libvirt_vmm_vnet_ipv4.png" width="45%"/>
+                  </imageobject>
+                </mediaobject>
+              </figure>
+            </step>
+            <step>
+              <para>
+                Indiquez le mode de mise en réseau. Pour les types <guimenu>NAT</guimenu> et <guimenu>Routé</guimenu>, vous pouvez spécifier vers quel périphérique transférer les communications réseau. Alors que <guimenu>NAT</guimenu> (traduction d'adresses réseau) remappe l'espace d'adressage réseau virtuel et permet de partager une seule adresse IP, <guimenu>Routé</guimenu> transfère les paquets du réseau virtuel vers le réseau physique du &vmhost; sans aucune traduction.
+              </para>
+            </step>
+            <step>
+              <para>
+                Si vous avez besoin d'une mise en réseau IPv4, activez <guimenu>Activer IPv4</guimenu> et spécifiez l'adresse réseau IPv4. Si vous avez besoin d'un serveur DHCP, activez <guimenu>Activer DHCPv4</guimenu> et spécifiez la plage d'adresses IP assignables.
+              </para>
+            </step>
+            <step>
+              <para>
+                Si vous avez besoin d'une mise en réseau IPv6, activez <guimenu>Activer IPv6</guimenu> et spécifiez l'adresse réseau IPv6. Si vous avez besoin d'un serveur DHCP, activez <guimenu>Activer DHCPv6</guimenu> et spécifiez la plage d'adresses IP assignables.
+              </para>
+            </step>
+            <step>
+              <para>
+                Pour spécifier un nom de domaine différent du nom du réseau virtuel, sélectionnez <guimenu>Personnalisé</guimenu> sous <guimenu>Nom de domaine DNS</guimenu> et saisissez-le ici.
+              </para>
+            </step>
+            <step>
+              <para>
+                Cliquez sur <guimenu>Terminer</guimenu> pour créer le nouveau réseau virtuel. Sur le &vmhost;, un nouveau pont réseau virtuel <literal>virbr<replaceable>X</replaceable></literal> est disponible, qui correspond au réseau virtuel nouvellement créé. Vous pouvez vérifier avec <command>bridge link</command>. &libvirt; ajoute automatiquement des règles iptables pour autoriser le trafic vers/depuis les invités connectés au nouveau périphérique <emphasis>virbr<replaceable>X</replaceable></emphasis>.
+              </para>
+            </step>
+          </procedure>
+        </section>
+        <section xml:id="libvirt-networks-virtual-vmm-start">
+          <title>Démarrage des réseaux virtuels</title>
+          <para>
+            Pour démarrer un réseau virtuel temporairement arrêté, suivez ces étapes :
+          </para>
+          <procedure>
+            <step>
+              <para>
+                Démarrez &vmm;. Dans la liste des connexions disponibles, faites un clic droit sur le nom de la connexion pour laquelle vous devez configurer le réseau virtuel, puis sélectionnez <guimenu>Détails</guimenu>.
+              </para>
+            </step>
+            <step>
+              <para>
+                Dans la fenêtre <guimenu>Détails de la connexion</guimenu>, cliquez sur l'onglet <guimenu>Réseaux virtuels</guimenu>. Vous pouvez voir la liste de tous les réseaux virtuels disponibles pour la connexion actuelle.
+              </para>
+            </step>
+            <step>
+              <para>
+                Pour démarrer le réseau virtuel, cliquez sur <guimenu>Démarrer</guimenu>.
+              </para>
+            </step>
+          </procedure>
+        </section>
+        <section xml:id="libvirt-networks-virtual-vmm-stop">
+          <title>Interruption des réseaux virtuels</title>
+          <para>
+            Pour interrompre un réseau virtuel actif, suivez ces étapes :
+          </para>
+          <procedure>
+            <step>
+              <para>
+                Démarrez &vmm;. Dans la liste des connexions disponibles, faites un clic droit sur le nom de la connexion pour laquelle vous devez configurer le réseau virtuel, puis sélectionnez <guimenu>Détails</guimenu>.
+              </para>
+            </step>
+            <step>
+              <para>
+                Dans la fenêtre <guimenu>Détails de la connexion</guimenu>, cliquez sur l'onglet <guimenu>Réseaux virtuels</guimenu>. Vous pouvez voir la liste de tous les réseaux virtuels disponibles pour la connexion actuelle.
+              </para>
+            </step>
+            <step>
+              <para>
+                Sélectionnez le réseau virtuel à interrompre, puis cliquez sur <guimenu>Interrompre</guimenu>.
+              </para>
+            </step>
+          </procedure>
+        </section>
+        <section xml:id="libvirt-networks-virtual-vmm-delete">
+          <title>Suppression des réseaux virtuels</title>
+          <para>
+            Pour supprimer un réseau virtuel de &vmhost;, suivez ces étapes :
+          </para>
+          <procedure>
+            <step>
+              <para>
+                Démarrez &vmm;. Dans la liste des connexions disponibles, faites un clic droit sur le nom de la connexion pour laquelle vous devez configurer le réseau virtuel, puis sélectionnez <guimenu>Détails</guimenu>.
+              </para>
+            </step>
+            <step>
+              <para>
+                Dans la fenêtre <guimenu>Détails de la connexion</guimenu>, cliquez sur l'onglet <guimenu>Réseaux virtuels</guimenu>. Vous pouvez voir la liste de tous les réseaux virtuels disponibles pour la connexion actuelle.
+              </para>
+            </step>
+            <step>
+              <para>
+                Sélectionnez le réseau virtuel à supprimer, puis cliquez sur <guimenu>Supprimer</guimenu>.
+              </para>
+            </step>
+          </procedure>
+        </section>
+        <section xml:id="libvirt-networks-virtual-vmm-nsswitch">
+          <!-- fate#316628 -->
+          <title>Obtention d'adresses IP avec <command>nsswitch</command> pour les réseaux NAT (dans KVM)</title>
+          <itemizedlist>
+            <listitem>
+              <para>
+                Sur &vmhost;, installez libvirt-nss, qui fournit la prise en charge NSS pour libvirt :
+              </para>
+<screen>&prompt.sudo;zypper in libvirt-nss</screen>
+            </listitem>
+            <listitem>
+              <para>
+                Ajoutez <literal>libvirt</literal> à <filename>/etc/nsswitch.conf</filename> :
+              </para>
+<screen>...
+hosts:  files libvirt mdns_minimal [NOTFOUND=return] dns
+...</screen>
+            </listitem>
+            <listitem>
+              <para>
+                Si NSCD est en cours d'exécution, redémarrez-le :
+              </para>
+<screen>&prompt.sudo;systemctl restart nscd</screen>
+            </listitem>
+          </itemizedlist>
+          <para>
+            Vous pouvez désormais atteindre le système invité par son nom depuis l'hôte.
+          </para>
+          <para>
+            Le module NSS a des fonctionnalités limitées. Il lit les fichiers <filename>/var/lib/libvirt/dnsmasq/*.status</filename> pour trouver le nom d'hôte et les adresses IP correspondantes dans un enregistrement JSON décrivant chaque bail fourni par <command>dnsmasq</command>. La résolution des noms d'hôte ne peut être effectuée que sur les &vmhost; utilisant un réseau ponté géré par libvirt et pris en charge par <command>dnsmasq</command>.
+          </para>
+        </section>
+      </section>
+      <section xml:id="libvirt-networks-virtual-virsh">
+        <title>Gestion des réseaux virtuels avec <command>virsh</command></title>
+        <para>
+          Vous pouvez gérer les réseaux virtuels fournis par &libvirt; avec l'outil de ligne de commande <command>virsh</command>. Pour afficher toutes les commandes <command>virsh</command> liées au réseau, exécutez
+        </para>
+<screen>&prompt.sudo;virsh help network
+Networking (help keyword 'network'):
+ net-autostart                  autostart a network
+        net-create                     create a network from an XML file
+        net-define                     define (but don't start) a network from an XML file
+        net-destroy                    destroy (stop) a network
+        net-dumpxml                    network information in XML
+        net-edit                       edit XML configuration for a network
+        net-event                      Network Events
+        net-info                       network information
+        net-list                       list networks
+        net-name                       convert a network UUID to network name
+        net-start                      start a (previously defined) inactive network
+        net-undefine                   undefine an inactive network
+        net-update                     update parts of an existing network's configuration
+ net-uuid                       convert a network name to network UUID</screen>
+        <para>
+          Pour afficher une aide succincte pour une commande <command>virsh</command> spécifique, exécutez <command>virsh help
+          <replaceable>VIRSH_COMMAND</replaceable></command> :
+        </para>
+<screen>&prompt.sudo;virsh help net-create
+  NAME
+    net-create - create a network from an XML file
+
+  SYNOPSIS
+    net-create &lt;file&gt;
+
+  DESCRIPTION
+    Create a network.
+
+  OPTIONS
+    [--file] &lt;string&gt;  file containing an XML network description</screen>
+        <section xml:id="libvirt-networks-virtual-virsh-create">
+          <title>Création d'un réseau</title>
+          <!-- 2016-02-25 tbazant
+            https://wiki.libvirt.org/page/VirtualNetworking#Creating_a_virtual_network
+            https://libvirt.org/formatnetwork.html
+            https://libvirt.org/sources/virshcmdref/html/sect-net-create.html
+            https://libvirt.org/sources/virshcmdref/html/
+            -->
+          <para>
+            Pour créer un nouveau réseau virtuel <emphasis>actif</emphasis>, exécutez
+          </para>
+<screen>&prompt.sudo;virsh net-create <replaceable>VNET_DEFINITION.xml</replaceable></screen>
+          <para>
+            Le fichier XML <replaceable>VNET_DEFINITION.xml</replaceable> inclut la définition du réseau virtuel que &libvirt; accepte.
+          </para>
+          <para>
+            Pour définir un nouveau réseau virtuel sans l'activer, exécutez
+          </para>
+<screen>&prompt.sudo;virsh net-define <replaceable>VNET_DEFINITION.xml</replaceable></screen>
+          <para>
+            Les exemples suivants illustrent les définitions de différents types de réseaux virtuels.
+          </para>
+          <example xml:id="ex-libvirt-net-nat">
+            <title>Réseau basé sur NAT</title>
+            <para>
+              La configuration suivante permet aux &vmguest; de disposer d'une connectivité sortante si elle est disponible sur le &vmhost;. Sans mise en réseau &vmhost;, cela permet aux invités de communiquer directement entre eux.
+            </para>
+<screen>
+&lt;network&gt;
+&lt;name&gt;vnet_nated&lt;/name&gt;<co xml:id="vnet-xml-name"/>
+&lt;bridge name="virbr1"/&gt;<co xml:id="vnet-xml-bridge"/>
+ &lt;forward mode="nat"/&gt;<co xml:id="vnet-xml-forward"/>
+ &lt;ip address="192.168.122.1" netmask="255.255.255.0"&gt;<co xml:id="vnet-xml-ip"/>
+  &lt;dhcp&gt;
+   &lt;range start="192.168.122.2" end="192.168.122.254"/&gt;<co xml:id="vnet-xml-dhcp"/>
+   &lt;host mac="52:54:00:c7:92:da" name="host1.testing.com" \
+    ip="192.168.1.101"/&gt;<co xml:id="vnet-xml-dhcp-host"/>
+   &lt;host mac="52:54:00:c7:92:db" name="host2.testing.com" \
+    ip="192.168.1.102"/&gt;
+   &lt;host mac="52:54:00:c7:92:dc" name="host3.testing.com" \
+    ip="192.168.1.103"/&gt;
+  &lt;/dhcp&gt;
+ &lt;/ip&gt;
+&lt;/network&gt;
+</screen>
+            <calloutlist>
+              <callout arearefs="vnet-xml-name">
+                <para>
+                  Le nom du nouveau réseau virtuel.
+                </para>
+              </callout>
+              <callout arearefs="vnet-xml-bridge">
+                <para>
+                  Le nom du périphérique de pont utilisé pour construire le réseau virtuel. Lors de la définition d'un nouveau réseau avec un mode &lt;forward> de <literal>"nat"</literal> ou <literal>"route"</literal> (ou un réseau isolé sans élément &lt;forward>), &libvirt; génère automatiquement un nom unique pour le périphérique de pont si aucun n'est fourni.
+                </para>
+              </callout>
+              <callout arearefs="vnet-xml-forward">
+                <para>
+                  L'inclusion de l'élément &lt;forward> indique que le réseau virtuel est connecté au réseau local physique. L'attribut <literal>mode</literal> spécifie la méthode de transfert. Les modes les plus courants sont <literal>"nat"</literal> (traduction d'adresses réseau, la valeur par défaut), <literal>"route"</literal> (transfert direct vers le réseau physique, sans traduction d'adresse) et <literal>"bridge"</literal> (pont réseau configuré en dehors de &libvirt;). Si l'élément &lt;forward> n'est pas spécifié, le réseau virtuel est isolé des autres réseaux. Pour une liste complète des modes de transfert, voir <link xlink:href="https://libvirt.org/formatnetwork.html#elementsConnect"></link>.
+                </para>
+              </callout>
+              <callout arearefs="vnet-xml-ip">
+                <para>
+                  L'adresse IP et le masque de réseau pour le pont réseau.
+                </para>
+              </callout>
+              <callout arearefs="vnet-xml-dhcp">
+                <para>
+                  Activez le serveur DHCP pour le réseau virtuel, en proposant des adresses IP comprises entre les valeurs spécifiées par les attributs <literal>start</literal> et <literal>end</literal>.
+                </para>
+              </callout>
+              <callout arearefs="vnet-xml-dhcp-host">
+                <para>
+                  Les éléments &lt;host> optionnels spécifient les hôtes auxquels des noms et des adresses IP prédéfinies sont attribués par le serveur DHCP intégré. Tout élément hôte IPv4 doit spécifier les éléments suivants : l'adresse MAC de l'hôte auquel un nom donné doit être attribué, l'adresse IP à attribuer à cet hôte et le nom à donner à cet hôte par le serveur DHCP. Un élément hôte IPv6 diffère légèrement de celui pour IPv4 : il n'y a pas d'attribut <literal>mac</literal> car une adresse MAC n'a aucune signification définie en IPv6. À la place, l'attribut <literal>name</literal> est utilisé pour identifier l'hôte auquel l'adresse IPv6 doit être attribuée. Pour DHCPv6, le <literal>name</literal> est le nom simple de l'hôte client envoyé par le client au serveur. Cette méthode d'attribution d'une adresse IP spécifique peut également être utilisée à la place de l'attribut <literal>mac</literal> pour IPv4.
+                </para>
+              </callout>
+            </calloutlist>
+          </example>
+          <example>
+            <title>Réseau routé</title>
+            <para>
+              La configuration suivante achemine le trafic du réseau virtuel vers le réseau local sans appliquer de NAT. La plage d'adresses IP doit être préconfigurée dans les tables de routage du routeur sur le réseau &vmhost;.
+            </para>
+<screen>
+&lt;network&gt;
+ &lt;name&gt;vnet_routed&lt;/name&gt;
+ &lt;bridge name="virbr1"/&gt;
+ &lt;forward mode="route" dev="eth1"/&gt;<co xml:id="vnet-xml-route"/>
+ &lt;ip address="192.168.122.1" netmask="255.255.255.0"&gt;
+  &lt;dhcp&gt;
+   &lt;range start="192.168.122.2" end="192.168.122.254"/&gt;
+  &lt;/dhcp&gt;
+ &lt;/ip&gt;
+&lt;/network&gt;
+</screen>
+            <calloutlist>
+              <callout arearefs="vnet-xml-route">
+                <para>
+                  Le trafic des invités ne peut sortir que via le périphérique réseau <systemitem>eth1</systemitem> sur le &vmhost;.
+                </para>
+              </callout>
+            </calloutlist>
+          </example>
+          <example>
+            <title>Réseau isolé</title>
+            <para>
+              Cette configuration fournit un réseau privé isolé. Les invités peuvent communiquer entre eux et avec &vmhost;, mais ne peuvent accéder à aucune autre machine sur le réseau local, car l'élément &lt;forward> est absent de la description XML.
+            </para>
+<screen>&lt;network&gt;
+ &lt;name&gt;vnet_isolated&lt;/name&gt;
+ &lt;bridge name="virbr3"/&gt;
+ &lt;ip address="192.168.152.1" netmask="255.255.255.0"&gt;
+  &lt;dhcp&gt;
+   &lt;range start="192.168.152.2" end="192.168.152.254"/&gt;
+  &lt;/dhcp&gt;
+ &lt;/ip&gt;
+ &lt;/network&gt;
+</screen>
+          </example>
+          <example>
+            <title>Utilisation d'un pont existant sur &vmhost;</title>
+            <para>
+              Cette configuration montre comment utiliser le pont réseau <literal>br0</literal> d'un &vmhost; existant. Les &vmguest; sont directement connectés au réseau physique. Leurs adresses IP sont toutes sur le sous-réseau du réseau physique, et il n'y a aucune restriction sur les connexions entrantes ou sortantes.
+            </para>
+<screen>&lt;network&gt;
+        &lt;name&gt;host-bridge&lt;/name&gt;
+        &lt;forward mode="bridge"/&gt;
+        &lt;bridge name="br0"/&gt;
+&lt;/network&gt;
+</screen>
+          </example>
+        </section>
+        <section xml:id="libvirt-networks-virtual-virsh-list">
+          <title>Liste des réseaux</title>
+          <para>
+            Pour lister tous les réseaux virtuels disponibles pour &libvirt;, exécutez :
+          </para>
+<screen>&prompt.sudo;virsh net-list --all
+
+ Name                 State      Autostart     Persistent
+----------------------------------------------------------
+ crowbar              active     yes           yes
+ vnet_nated           active     yes           yes
+ vnet_routed          active     yes           yes
+ vnet_isolated        inactive   yes           yes</screen>
+          <!-- fate#316628: Tool to obtain IP address allocated (DHCP)
+            for bridged network in KVM -->
+          <para>
+            Pour lister les domaines disponibles, exécutez :
+          </para>
+<screen>&prompt.sudo;virsh list
+ Id    Name                           State
+----------------------------------------------------
+ 1     nated_sles12sp3                running
+ ...</screen>
+          <para>
+            Pour obtenir une liste des interfaces d'un domaine en cours d'exécution, exécutez <option>domifaddr <replaceable>DOMAIN</replaceable></option>, ou spécifiez éventuellement l'interface pour limiter la sortie à cette interface. Par défaut, cela affiche également leurs adresses IP et leurs adresses MAC :
+          </para>
+<screen>&prompt.sudo;virsh domifaddr nated_sles12sp3 --interface vnet0 --source lease
+ Name       MAC address          Protocol     Address
+-------------------------------------------------------------------------------
+ vnet0      52:54:00:9e:0d:2b    ipv6         fd00:dead:beef:55::140/64
+ -          -                    ipv4         192.168.100.168/24</screen>
+          <para>
+            Pour afficher des informations succinctes sur toutes les interfaces virtuelles associées au domaine spécifié, exécutez :
+          </para>
+<screen>&prompt.sudo;virsh domiflist nated_sles12sp3
+Interface  Type       Source       Model       MAC
+---------------------------------------------------------
+vnet0      network    vnet_nated   virtio      52:54:00:9e:0d:2b</screen>
+        </section>
+        <section xml:id="libvirt-networks-virtual-virsh-info">
+          <title>Obtention de détails sur un réseau</title>
+          <para>
+            Pour obtenir des informations détaillées sur un réseau, exécutez :
+          </para>
+<screen>&prompt.sudo;virsh net-info vnet_routed
+Name:           vnet_routed
+UUID:           756b48ff-d0c6-4c0a-804c-86c4c832a498
+Active:         yes
+Persistent:     yes
+Autostart:      yes
+Bridge:         virbr5</screen>
+        </section>
+        <section xml:id="libvirt-networks-virtual-virsh-start">
+          <title>Démarrage d'un réseau</title>
+          <para>
+            Pour démarrer un réseau inactif qui a déjà été défini, trouvez son nom (ou son identifiant unique, UUID) avec :
+          </para>
+<screen>&prompt.sudo;virsh net-list --inactive
+ Name                 State      Autostart     Persistent
+----------------------------------------------------------
+ vnet_isolated        inactive   yes           yes</screen>
+          <para>
+            Exécutez ensuite :
+          </para>
+<screen>&prompt.sudo;virsh net-start vnet_isolated
+Network vnet_isolated started</screen>
+        </section>
+        <section xml:id="libvirt-networks-virtual-virsh-stop">
+          <title>Interruption d'un réseau</title>
+          <para>
+            Pour interrompre un réseau actif, trouvez son nom (ou son identifiant unique, UUID) avec :
+          </para>
+<screen>&prompt.sudo;virsh net-list --inactive
+ Name                 State      Autostart     Persistent
+----------------------------------------------------------
+ vnet_isolated        active     yes           yes</screen>
+          <para>
+            Exécutez ensuite :
+          </para>
+<screen>&prompt.sudo;virsh net-destroy vnet_isolated
+Network vnet_isolated destroyed</screen>
+        </section>
+        <section xml:id="libvirt-networks-virtual-virsh-undefine">
+          <title>Suppression d'un réseau</title>
+          <para>
+            Pour supprimer définitivement la définition d'un réseau inactif de &vmhost;, exécutez :
+          </para>
+<screen>&prompt.sudo;virsh net-undefine vnet_isolated
+Network vnet_isolated has been undefined</screen>
+        </section>
+      </section>
+    </section>
+  </section>
+  <section xml:id="libvirt-host-storage">
+    <title>Configuration d'un pool de stockage</title>
+
+    <para>
+      Lors de la gestion d'un &vmguest; sur le &vmhost; lui-même, vous pouvez accéder au système de fichiers complet du &vmhost; pour attacher ou créer des disques durs virtuels ou pour attacher des images existantes au &vmguest;. Cependant, cela n'est pas possible lors de la gestion de &vmguest;s depuis un hôte distant. Pour cette raison, &libvirt; prend en charge ce que l'on appelle des <quote>pools de stockage</quote>, qui peuvent être accessibles depuis des machines distantes.
+    </para>
+
+    <tip>
+      <title>Images ISO CD/DVD</title>
+      <para>
+        Pour pouvoir accéder aux images ISO CD/DVD sur le &vmhost; depuis des clients distants, elles doivent également être placées dans un pool de stockage.
+      </para>
+    </tip>
+
+    <para>
+      &libvirt; connaît deux types de stockage différents : les volumes et les pools.
+    </para>
+
+    <variablelist>
+      <varlistentry>
+        <term>Volume de stockage</term>
+        <listitem>
+          <para>
+            Un volume de stockage est un périphérique de stockage qui peut être affecté à un invité&mdash;un disque virtuel ou une image CD/DVD/disquette. Physiquement, il peut s'agir d'un périphérique de bloc, par exemple, une partition ou un volume logique, ou d'un fichier sur le &vmhost;.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Pool de stockage</term>
+        <listitem>
+          <para>
+            Un pool de stockage est une ressource de stockage sur le &vmhost; qui peut être utilisée pour stocker des volumes, similaire au stockage réseau pour une machine de bureau. Physiquement, il peut être de l'un des types suivants :
+          </para>
+          <variablelist>
+            <varlistentry>
+              <term>Répertoire du système de fichiers (<guimenu>dir</guimenu>)</term>
+              <listitem>
+                <para>
+                  Un répertoire pour héberger des fichiers image. Les fichiers peuvent être à l'un des formats de disque pris en charge (raw ou qcow2) ou être des images ISO.
+                </para>
+              </listitem>
+            </varlistentry>
+            <varlistentry>
+              <term>Périphérique de disque physique (<guimenu>disk</guimenu>)</term>
+              <listitem>
+                <para>
+                  Utilisez un disque physique complet comme stockage. Une partition est créée pour chaque volume ajouté au pool.
+                </para>
+              </listitem>
+            </varlistentry>
+            <varlistentry>
+              <term>Périphérique de bloc préformaté (<guimenu>fs</guimenu>)</term>
+              <listitem>
+                <para>
+                  Spécifiez une partition à utiliser de la même manière qu'un pool de type répertoire du système de fichiers (un répertoire pour héberger des fichiers image). La seule différence par rapport à l'utilisation d'un répertoire de système de fichiers est que &libvirt; se charge de monter le périphérique.
+                </para>
+              </listitem>
+            </varlistentry>
+            <varlistentry>
+              <term>Cible iSCSI (iscsi)</term>
+              <listitem>
+                <para>
+                  Configurez un pool sur une cible iSCSI. Vous devez vous être connecté au volume une fois auparavant pour l'utiliser avec &libvirt;. La création de volumes sur des pools iSCSI n'est pas prise en charge ; à la place, chaque numéro d'unité logique (LUN) existant représente un volume. Chaque volume/LUN nécessite également une table de partitions ou une étiquette de disque valide (vide) avant que vous puissiez l'utiliser. Si elle manque, utilisez <command>fdisk</command> pour l'ajouter :
+                </para>
+<screen>&prompt.sudo;fdisk -cu /dev/disk/by-path/ip-&wsIip;:3260-iscsi-iqn.2010-10.com.example:[...]-lun-2
+Device contains neither a valid DOS partition table, nor Sun, SGI
+or OSF disklabel
+Building a new DOS disklabel with disk identifier 0xc15cdc4e.
+Changes will remain in memory only, until you decide to write them.
+After that, of course, the previous content won't be recoverable.
+
+Warning: invalid flag 0x0000 of partition table 4 will be corrected by w(rite)
+
+Command (m for help): w
+The partition table has been altered!
+
+Calling ioctl() to re-read partition table.
+Syncing disks.</screen>
+              </listitem>
+            </varlistentry>
+            <varlistentry>
+              <term>Groupe de volumes LVM (logical)</term>
+              <listitem>
+                <para>
+                  Utilisez un groupe de volumes LVM comme pool. Vous pouvez soit utiliser un groupe de volumes prédéfini, soit créer un groupe en spécifiant les périphériques à utiliser. Les volumes de stockage sont créés en tant que partitions sur le volume.
+                </para>
+                <warning>
+                  <title>Suppression du pool basé sur LVM</title>
+                  <para>
+                    Lorsque le pool basé sur LVM est supprimé dans le gestionnaire de stockage, le groupe de volumes est également supprimé. Cela entraîne une perte irrécupérable de toutes les données stockées dans le pool.
+                  </para>
+                </warning>
+              </listitem>
+            </varlistentry>
+            <varlistentry>
+              <term>Périphériques multipath (<guimenu>mpath</guimenu>)</term>
+              <listitem>
+                <para>
+                  Pour le moment, la prise en charge du multichemin est limitée à l'affectation de périphériques existants aux invités. La création de volumes ou la configuration du multipath depuis &libvirt; n'est pas prise en charge.
+                </para>
+              </listitem>
+            </varlistentry>
+            <varlistentry>
+              <term>Répertoire exporté par le réseau (<guimenu>netfs</guimenu>)</term>
+              <listitem>
+                <para>
+                  Spécifiez un répertoire réseau à utiliser de la même manière qu'un pool de type répertoire du système de fichiers (un répertoire destiné à héberger des fichiers image). La seule différence par rapport à l'utilisation d'un répertoire de système de fichiers est que &libvirt; se charge de monter le répertoire. Le protocole pris en charge est NFS.
+                </para>
+              </listitem>
+            </varlistentry>
+            <!-- <varlistentry>
+              <term>Rados block device (<guimenu>rbd</guimenu>)</term>
+              <listitem>
+              <para>
+              ...
+              </para>
+              </listitem>
+              </varlistentry> -->
+            <!-- <varlistentry>
+              <term>Sheepdog distributed storage system (<guimenu>sheepdog</guimenu>)</term>
+              <listitem>
+              <para>
+              ...
+              </para>
+              </listitem>
+              </varlistentry> -->
+            <varlistentry>
+              <term>Adaptateur hôte SCSI (<guimenu>scsi</guimenu>)</term>
+              <listitem>
+                <para>
+                  Utilisez un adaptateur hôte SCSI presque de la même manière qu'une cible iSCSI. Nous recommandons d'utiliser un nom de périphérique provenant de <filename>/dev/disk/by-*</filename> plutôt que de <filename>/dev/sd<replaceable>X</replaceable></filename>. Ce dernier peut changer, par exemple, lors de l'ajout ou du retrait de disques durs. La création de volumes sur des pools iSCSI n'est pas prise en charge. Au lieu de cela, chaque LUN (numéro d'unité logique) existant représente un volume.
+                </para>
+              </listitem>
+            </varlistentry>
+          </variablelist>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+
+    <warning>
+      <title>Considérations relatives à la sécurité</title>
+      <para>
+        Pour éviter toute perte ou corruption de données, n'essayez pas d'utiliser des ressources telles que des groupes de volumes LVM, des cibles iSCSI, etc., qui sont également utilisées pour créer des pools de stockage sur le &vmhost;. Il n'est pas nécessaire de se connecter à ces ressources depuis le &vmhost; ou de les monter sur le &vmhost;&mdash;&libvirt; s'en charge.
+      </para>
+      <para>
+        Ne montez pas les partitions sur le &vmhost; par étiquette. Dans certaines circonstances, il est possible qu'une partition soit étiquetée depuis un &vmguest; avec un nom existant sur le &vmhost;.
+      </para>
+    </warning>
+
+    <section xml:id="sec-libvirt-storage-virsh">
+      <title>Gestion du stockage avec <command>virsh</command></title>
+      <para>
+        La gestion du stockage depuis la ligne de commande est également possible en utilisant <command>virsh</command>. Cependant, la création de pools de stockage n'est actuellement pas prise en charge par &suse;. Par conséquent, cette section se limite à documenter des fonctions telles que le démarrage, l'arrêt et la suppression de pools, ainsi que la gestion des volumes.
+      </para>
+      <para>
+        Une liste de toutes les sous-commandes <command>virsh</command> pour la gestion des pools et des volumes est disponible en exécutant respectivement <command>virsh help pool</command> et <command>virsh help volume</command>.
+      </para>
+      <section xml:id="sec-libvirt-storage-virsh-list-pools">
+        <title>Lister les pools et les volumes</title>
+        <para>
+          Listez tous les pools actuellement actifs en exécutant la commande suivante. Pour lister également les pools inactifs, ajoutez l'option <option>--all</option> :
+        </para>
+<screen>&prompt.user;virsh pool-list --details</screen>
+        <para>
+          Des détails sur un pool spécifique peuvent être obtenus avec la sous-commande <literal>pool-info</literal> :
+        </para>
+<screen>&prompt.user;virsh pool-info <replaceable>POOL</replaceable></screen>
+        <para>
+          Par défaut, les volumes ne peuvent être listés que par pool. Pour lister tous les volumes d'un pool, entrez la commande suivante.
+        </para>
+<screen>&prompt.user;virsh vol-list --details <replaceable>POOL</replaceable></screen>
+        <para>
+          Pour le moment, <command>virsh</command> n'offre aucun outil permettant de savoir si un volume est utilisé par un invité ou non. La procédure suivante décrit un moyen de lister les volumes de tous les pools actuellement utilisés par un &vmguest;.
+        </para>
+        <procedure xml:id="pro-libvirt-storage-virsh-list-vols">
+          <title>Lister tous les volumes de stockage actuellement utilisés sur un &vmhost;</title>
+          <step>
+            <para>
+              Créez une feuille de style XSLT en enregistrant le contenu suivant dans un fichier, par exemple, ~/libvirt/guest_storage_list.xsl :
+            </para>
+<screen>&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;xsl:stylesheet version="1.0"
+  xmlns:xsl="http://www.w3.org/1999/XSL/Transform"&gt;
+  &lt;xsl:output method="text"/&gt;
+  &lt;xsl:template match="text()"/&gt;
+  &lt;xsl:strip-space elements="*"/&gt;
+  &lt;xsl:template match="disk"&gt;
+    &lt;xsl:text&gt;  &lt;/xsl:text&gt;
+    &lt;xsl:value-of select="(source/@file|source/@dev|source/@dir)[1]"/&gt;
+    &lt;xsl:text&gt;&amp;#10;&lt;/xsl:text&gt;
+  &lt;/xsl:template&gt;
+&lt;/xsl:stylesheet&gt;</screen>
+          </step>
+          <step>
+            <para>
+              Exécutez les commandes suivantes dans un shell. Il est supposé que les définitions XML de l'invité sont toutes stockées à l'emplacement par défaut (<filename>/etc/libvirt/qemu</filename>). <command>xsltproc</command> est fourni par le paquet <systemitem class="resource">libxslt</systemitem>.
+            </para>
+<screen>SSHEET="$HOME/libvirt/guest_storage_list.xsl"
+cd /etc/libvirt/qemu
+for FILE in *.xml; do
+  basename $FILE .xml
+  xsltproc $SSHEET $FILE
+done</screen>
+          </step>
+        </procedure>
+      </section>
+      <section xml:id="sec-libvirt-storage-virsh-start-pools">
+        <title>Démarrage, arrêt et suppression de pools</title>
+        <para>
+          Utilisez les sous-commandes de pool de <command>virsh</command> pour démarrer, arrêter ou supprimer un pool. Remplacez <replaceable>POOL</replaceable> par le nom du pool ou son UUID dans les exemples suivants :
+        </para>
+        <variablelist>
+          <varlistentry>
+            <term>Arrêt d'un pool</term>
+            <listitem>
+<screen>&prompt.user;virsh pool-destroy <replaceable>POOL</replaceable></screen>
+              <note>
+                <title>L'état d'un pool n'affecte pas les volumes attachés</title>
+                <para>
+                  Les volumes d'un pool attachés à des &vmguest; sont toujours disponibles, quel que soit l'état du pool (<guimenu>Active</guimenu> (arrêté) ou <guimenu>Inactive</guimenu> (démarré)). L'état du pool affecte uniquement la possibilité d'attacher des volumes à un &vmguest; via la gestion à distance.
+                </para>
+              </note>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term>Suppression d'une réserve</term>
+            <listitem>
+<screen>&prompt.user;virsh pool-delete <replaceable>POOL</replaceable></screen>
+              <warning>
+                <title>Suppression des pools de stockage</title>
+                <para>
+                  Reportez-vous à la <xref linkend="deleting-storage-pools"/>
+                </para>
+              </warning>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term>Démarrage d'un pool</term>
+            <listitem>
+<screen>&prompt.user;virsh pool-start <replaceable>POOL</replaceable></screen>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term>Activer le démarrage automatique d'un pool</term>
+            <listitem>
+<screen>&prompt.user;virsh pool-autostart <replaceable>POOL</replaceable></screen>
+              <para>
+                Seuls les pools marqués pour un démarrage automatique sont démarrés automatiquement si le &vmhost; redémarre.
+              </para>
+            </listitem>
+          </varlistentry>
+          <varlistentry>
+            <term>Désactiver le démarrage automatique d'un pool</term>
+            <listitem>
+<screen>&prompt.user;virsh pool-autostart <replaceable>POOL</replaceable> --disable</screen>
+            </listitem>
+          </varlistentry>
+        </variablelist>
+      </section>
+      <section xml:id="sec-libvirt-storage-virsh-add-volumes">
+        <title>Ajout de volumes à un pool de stockage</title>
+        <para>
+          <command>virsh</command> propose deux façons d'ajouter des volumes aux pools de stockage : soit à partir d'une définition XML avec <literal>vol-create</literal> et <literal>vol-create-from</literal>, soit via des arguments de ligne de commande avec <literal>vol-create-as</literal>. Les deux premières méthodes ne sont actuellement pas prises en charge par &suse;, cette section se concentre donc sur la sous-commande <literal>vol-create-as</literal>.
+        </para>
+        <para>
+          Pour ajouter un volume à un pool existant, entrez la commande suivante :
+        </para>
+<screen>&prompt.user;virsh vol-create-as <replaceable>POOL</replaceable><co xml:id="co-vol-create-as-pool"/><replaceable>NAME</replaceable><co xml:id="co-vol-create-as-name"/> 12G --format<co xml:id="co-vol-create-as-capacity"/><replaceable>raw|qcow2</replaceable><co xml:id="co-vol-create-as-format"/> --allocation 4G<co xml:id="co-vol-create-as-alloc"/></screen>
+        <calloutlist>
+          <callout arearefs="co-vol-create-as-pool">
+            <para>
+              Nom du pool auquel le volume doit être ajouté
+            </para>
+          </callout>
+          <callout arearefs="co-vol-create-as-name">
+            <para>
+              Nom du volume
+            </para>
+          </callout>
+          <callout arearefs="co-vol-create-as-capacity">
+            <para>
+              Taille de l'image, dans cet exemple 12 gigaoctets. Utilisez les suffixes k, M, G, T pour kilo-octet, méga-octet, gigaoctet et téraoctet, respectivement.
+            </para>
+          </callout>
+          <callout arearefs="co-vol-create-as-format">
+            <para>
+              Format du volume. &suse; prend actuellement en charge <literal>raw</literal> et <literal>qcow2</literal>.
+            </para>
+          </callout>
+          <callout arearefs="co-vol-create-as-alloc">
+            <para>
+              Paramètre facultatif. Par défaut, <command>virsh</command> crée un fichier image creux qui s'agrandit à la demande. Spécifiez la quantité d'espace qui doit être allouée avec ce paramètre (4 gigaoctets dans cet exemple). Utilisez les suffixes k, M, G, T pour kilooctet, mégaoctet, gigaoctet et téraoctet, respectivement.
+            </para>
+            <para>
+              Si ce paramètre n'est pas spécifié, un fichier image creux sans allocation est généré. Pour créer un volume non creux, spécifiez la taille totale de l'image avec ce paramètre (ce serait <literal>12G</literal> dans cet exemple).
+            </para>
+          </callout>
+        </calloutlist>
+        <section xml:id="sec-libvirt-storage-virsh-add-volumes-clone">
+          <title>Clonage de volumes existants</title>
+          <para>
+            Une autre façon d'ajouter des volumes à un pool consiste à cloner un volume existant. La nouvelle instance est toujours créée dans le même pool que l'original.
+          </para>
+<screen>&prompt.user;virsh vol-clone <replaceable>NAME_EXISTING_VOLUME</replaceable><co xml:id="co-vol-clone-existing"/><replaceable>NAME_NEW_VOLUME</replaceable><co xml:id="co-vol-clone-new"/> --pool <replaceable>POOL</replaceable><co xml:id="co-vol-clone-pool"/></screen>
+          <calloutlist>
+            <callout arearefs="co-vol-clone-existing">
+              <para>
+                Nom du volume existant qui doit être cloné
+              </para>
+            </callout>
+            <callout arearefs="co-vol-clone-new">
+              <para>
+                Nom du nouveau volume
+              </para>
+            </callout>
+            <callout arearefs="co-vol-clone-pool">
+              <para>
+                Paramètre facultatif. &libvirt; tente de localiser automatiquement le volume existant. Si cela échoue, spécifiez ce paramètre.
+              </para>
+            </callout>
+          </calloutlist>
+        </section>
+      </section>
+      <section xml:id="sec-libvirt-storage-virsh-del-volumes">
+        <title>Suppression de volumes d'un pool de stockage</title>
+        <para>
+          Pour supprimer définitivement un volume d'un pool, utilisez la sous-commande <literal>vol-delete</literal> :
+        </para>
+<screen>&prompt.user;virsh vol-delete <replaceable>NAME</replaceable> --pool <replaceable>POOL</replaceable></screen>
+        <para>
+          <option>--pool</option> est facultatif. &libvirt; tente de localiser le volume automatiquement. Si cela échoue, spécifiez ce paramètre.
+        </para>
+        <warning>
+          <title>Aucune vérification lors de la suppression du volume</title>
+          <para>
+            Un volume est supprimé dans tous les cas, qu'il soit actuellement utilisé ou non dans un &vmguest; actif ou inactif. Il n'y a aucun moyen de récupérer un volume supprimé.
+          </para>
+          <para>
+            Le fait qu'un volume soit utilisé par un &vmguest; ne peut être détecté qu'en utilisant la méthode décrite dans <xref linkend="pro-libvirt-storage-virsh-list-vols"/>.
+          </para>
+        </warning>
+      </section>
+      <section xml:id="libvirt-storage-virsh-attach-volumes">
+        <title>Attachement de volumes à un &vmguest;</title>
+        <para>
+          Après avoir créé un volume comme décrit dans <xref linkend="sec-libvirt-storage-virsh-add-volumes"/>, vous pouvez l'attacher à une machine virtuelle et l'utiliser comme disque dur :
+        </para>
+<screen>&prompt.user;virsh attach-disk <replaceable>DOMAIN</replaceable> <replaceable>SOURCE_IMAGE_FILE</replaceable> <replaceable>TARGET_DISK_DEVICE</replaceable></screen>
+        <para>
+          Par exemple :
+        </para>
+<screen>&prompt.user;virsh attach-disk sles12sp3 /virt/images/example_disk.qcow2 sda2</screen>
+        <para>
+          Pour vérifier si le nouveau disque est attaché, inspectez le résultat de la commande <command>virsh dumpxml</command> :
+        </para>
+<screen>&prompt.root;virsh dumpxml sles12sp3
+[...]
+&lt;disk type='file' device='disk'&gt;
+ &lt;driver name='qemu' type='raw'/&gt;
+ &lt;source file='/virt/images/example_disk.qcow2'/&gt;
+ &lt;backingStore/&gt;
+ &lt;target dev='sda2' bus='scsi'/&gt;
+ &lt;alias name='scsi0-0-0'/&gt;
+ &lt;address type='drive' controller='0' bus='0' target='0' unit='0'/&gt;
+&lt;/disk&gt;
+[...]</screen>
+        <section>
+          <title>Ajout à chaud ou modification persistante</title>
+          <para>
+            Vous pouvez attacher des disques à des domaines actifs et inactifs. L'attachement est contrôlé par les options <option>--live</option> et <option>--config</option> :
+          </para>
+          <variablelist>
+            <varlistentry>
+              <term><option>--live</option></term>
+              <listitem>
+                <para>
+                  Ajoute le disque à chaud à un domaine actif. L'attachement n'est pas enregistré dans la configuration du domaine. L'utilisation de <option>--live</option> sur un domaine inactif est une erreur.
+                </para>
+              </listitem>
+            </varlistentry>
+            <varlistentry>
+              <term><option>--config</option></term>
+              <listitem>
+                <para>
+                  Modifie la configuration du domaine de manière persistante. Le disque attaché est alors disponible après le prochain démarrage du domaine.
+                </para>
+              </listitem>
+            </varlistentry>
+            <varlistentry>
+              <term><option>--live</option><option>--config</option></term>
+              <listitem>
+                <para>
+                  Ajoute le disque à chaud et l'inscrit dans la configuration persistante du domaine.
+                </para>
+              </listitem>
+            </varlistentry>
+          </variablelist>
+          <tip>
+            <title><command>virsh attach-device</command></title>
+            <para>
+              <command>virsh attach-device</command> est une forme plus générique de <command>virsh attach-disk</command>. Vous pouvez l'utiliser pour attacher d'autres types de périphériques à un domaine.
+            </para>
+          </tip>
+        </section>
+      </section>
+      <section xml:id="libvirt-storage-virsh-detach-volumes">
+        <title>Détachement de volumes d'un &vmguest;</title>
+        <para>
+          Pour détacher un disque d'un domaine, utilisez <command>virsh
+          detach-disk</command> :
+        </para>
+<screen>&prompt.root;virsh detach-disk <replaceable>DOMAIN</replaceable> <replaceable>TARGET_DISK_DEVICE</replaceable></screen>
+        <para>
+          Par exemple :
+        </para>
+<screen>&prompt.root;virsh detach-disk sles12sp3 sda2</screen>
+        <para>
+          Vous pouvez contrôler le rattachement avec les options <option>--live</option> et <option>--config</option>, comme décrit dans <xref linkend="libvirt-storage-virsh-attach-volumes"/>.
+        </para>
+      </section>
+    </section>
+
+    <section xml:id="sec-libvirt-storage-vmm">
+      <title>Gestion du stockage avec &vmm;</title>
+      <para>
+        Le &vmm; fournit une interface graphique&mdash;le Gestionnaire de stockage&mdash;pour gérer les volumes et les pools de stockage. Pour y accéder, faites un clic droit sur une connexion et choisissez <guimenu>Détails</guimenu>, ou mettez en surbrillance une connexion et choisissez <menuchoice> <guimenu>Modifier</guimenu> <guimenu>Détails de la connexion</guimenu> </menuchoice>. Sélectionnez l'onglet <guimenu>Stockage</guimenu>.
+      </para>
+      <informalfigure>
+        <mediaobject>
+          <imageobject role="fo">
+            <imagedata fileref="virt_virt-manager_storage.png" width="60%"/>
+          </imageobject>
+          <imageobject role="html">
+            <imagedata fileref="virt_virt-manager_storage.png" width="60%"/>
+          </imageobject>
+        </mediaobject>
+      </informalfigure>
+      <section xml:id="sec-libvirt-storage-vmm-addpool">
+        <title>Ajout d'un pool de stockage</title>
+        <para>
+          Pour ajouter un pool de stockage, procédez comme suit :
+        </para>
+        <procedure>
+          <step>
+            <para>
+              Cliquez sur <guimenu>Ajouter</guimenu> dans le coin inférieur gauche. La boîte de dialogue <guimenu>Ajouter un nouveau pool de stockage</guimenu> s'affiche.
+            </para>
+          </step>
+          <step>
+            <para>
+              Indiquez un <guimenu>Nom</guimenu> pour le pool (composé uniquement de caractères alphanumériques et de <literal>_</literal>, <literal>-</literal> ou <literal>.</literal>) et sélectionnez un <guimenu>Type</guimenu>.
+            </para>
+            <informalfigure>
+              <mediaobject>
+                <imageobject role="fo">
+                  <imagedata fileref="virt_virt-manager_storage_add.png" width="60%"/>
+                </imageobject>
+                <imageobject role="html">
+                  <imagedata fileref="virt_virt-manager_storage_add.png" width="60%"/>
+                </imageobject>
+              </mediaobject>
+            </informalfigure>
+          </step>
+          <step>
+            <para>
+              Spécifiez les détails requis ci-dessous. Ils dépendent du type de pool que vous créez.
+            </para>
+            <important>
+              <para>
+                Les pools ZFS ne sont pas pris en charge.
+              </para>
+            </important>
+            <variablelist>
+              <varlistentry>
+                <term><emphasis role="bold">Type</emphasis> <guimenu>dir</guimenu></term>
+                <listitem>
+                  <itemizedlist mark="bullet" spacing="normal">
+                    <listitem>
+                      <para>
+                        <guimenu>Chemin cible</guimenu> : spécifiez un répertoire existant.
+                      </para>
+                    </listitem>
+                  </itemizedlist>
+                </listitem>
+              </varlistentry>
+              <varlistentry>
+                <term><emphasis role="bold">Type</emphasis> <guimenu>disk</guimenu></term>
+                <listitem>
+                  <itemizedlist mark="bullet" spacing="normal">
+                    <listitem>
+                      <para>
+                        <guimenu>Format</guimenu> : format de la table de partition du périphérique. L'utilisation de <guimenu>auto</guimenu> devrait normalement fonctionner. Si ce n'est pas le cas, obtenez le format requis en exécutant la commande <command>parted</command> <option>-l</option> sur le &vmhost;.
+                      </para>
+                    </listitem>
+                    <listitem>
+                      <para>
+                        <guimenu>Chemin source</guimenu> : chemin d'accès au périphérique. Il est recommandé d'utiliser un nom de périphérique provenant de <filename>/dev/disk/by-*</filename> plutôt que le simple <filename>/dev/sd<replaceable>X</replaceable></filename>, car ce dernier peut changer, par exemple, lors de l'ajout ou du retrait de disques durs. Vous devez spécifier le chemin qui correspond au disque entier, et non à une partition sur le disque (si elle existe).
+                      </para>
+                    </listitem>
+                  </itemizedlist>
+                </listitem>
+              </varlistentry>
+              <varlistentry>
+                <term><emphasis role="bold">Type</emphasis> <guimenu>fs</guimenu></term>
+                <listitem>
+                  <itemizedlist mark="bullet" spacing="normal">
+                    <listitem>
+                      <para>
+                        <guimenu>Chemin cible</guimenu> : point de montage sur le système de fichiers &vmhost;.
+                      </para>
+                    </listitem>
+                    <listitem>
+                      <para>
+                        <guimenu>Format : </guimenu> format du système de fichiers du périphérique. La valeur par défaut <literal>auto</literal> devrait fonctionner.
+                      </para>
+                    </listitem>
+                    <listitem>
+                      <para>
+                        <guimenu>Chemin source</guimenu> : chemin d'accès au fichier de périphérique. Il est recommandé d'utiliser un nom de périphérique provenant de <filename>/dev/disk/by-*</filename> plutôt que <filename>/dev/sd<replaceable>X</replaceable></filename>, car ce dernier peut changer, par exemple, lors de l'ajout ou du retrait de disques durs.
+                      </para>
+                    </listitem>
+                  </itemizedlist>
+                </listitem>
+              </varlistentry>
+              <varlistentry>
+                <term><emphasis role="bold">Type</emphasis> <guimenu>iscsi</guimenu></term>
+                <listitem>
+                  <para>
+                    Obtenez les données nécessaires en exécutant la commande suivante sur le &vmhost; :
+                  </para>
+<screen>&prompt.sudo;iscsiadm --mode node</screen>
+                  <para>
+                    Il renvoie une liste de volumes iSCSI avec le format suivant. Les éléments en gras sont requis :
+                  </para>
+<screen><emphasis role="bold">IP_ADDRESS</emphasis>:PORT,TPGT <emphasis role="bold">TARGET_NAME_(IQN)</emphasis></screen>
+                  <itemizedlist mark="bullet" spacing="normal">
+                    <listitem>
+                      <para>
+                        <guimenu>Chemin cible</guimenu> : le répertoire contenant le fichier de périphérique. Utilisez <literal>/dev/disk/by-path</literal> (valeur par défaut) ou <literal>/dev/disk/by-id</literal>.
+                      </para>
+                    </listitem>
+                    <listitem>
+                      <para>
+                        <guimenu>Nom d'hôte</guimenu> : nom d'hôte ou adresse IP du serveur iSCSI.
+                      </para>
+                    </listitem>
+                    <listitem>
+                      <para>
+                        <guimenu>Source IQN</guimenu> : le nom de la cible iSCSI (iSCSI Qualified Name).
+                      </para>
+                    </listitem>
+                    <listitem>
+                      <para>
+                        <guimenu>IQN de l'initiateur</guimenu> : le nom de l'initiateur iSCSI.
+                      </para>
+                    </listitem>
+                  </itemizedlist>
+                </listitem>
+              </varlistentry>
+              <varlistentry>
+                <term><emphasis role="bold">Type</emphasis> <guimenu>logical</guimenu></term>
+                <listitem>
+                  <itemizedlist mark="bullet" spacing="normal">
+                    <listitem>
+                      <para>
+                        <guimenu>Nom du groupe de volumes</guimenu> : spécifiez le chemin d'accès au périphérique d'un groupe de volumes existant.
+                      </para>
+                    </listitem>
+                  </itemizedlist>
+                </listitem>
+              </varlistentry>
+              <varlistentry>
+                <term><emphasis role="bold">Type</emphasis> <guimenu>mpath</guimenu></term>
+                <listitem>
+                  <itemizedlist mark="bullet" spacing="normal">
+                    <listitem>
+                      <para>
+                        <guimenu>Chemin cible</guimenu> : la prise en charge du multipath est actuellement limitée à la mise à disposition de tous les périphériques multipath. Par conséquent, spécifiez une chaîne arbitraire ici. Le chemin est requis, sinon l'analyseur XML échoue.
+                      </para>
+                    </listitem>
+                  </itemizedlist>
+                </listitem>
+              </varlistentry>
+              <varlistentry>
+                <term><emphasis role="bold">Type</emphasis> <guimenu>netfs</guimenu></term>
+                <listitem>
+                  <itemizedlist mark="bullet" spacing="normal">
+                    <listitem>
+                      <para>
+                        <guimenu>Chemin cible</guimenu> : point de montage sur le système de fichiers &vmhost;.
+                      </para>
+                    </listitem>
+                    <listitem>
+                      <para>
+                        <guimenu>Nom d'hôte</guimenu> : Adresse IP ou nom d'hôte du serveur exportant le système de fichiers réseau.
+                      </para>
+                    </listitem>
+                    <listitem>
+                      <para>
+                        <guimenu>Chemin source</guimenu> : répertoire sur le serveur qui est exporté.
+                      </para>
+                    </listitem>
+                  </itemizedlist>
+                </listitem>
+              </varlistentry>
+              <varlistentry>
+                <term><emphasis role="bold">Type</emphasis> <guimenu>rbd</guimenu></term>
+                <listitem>
+                  <itemizedlist>
+                    <listitem>
+                      <para>
+                        <guimenu>Nom d'hôte</guimenu> : nom d'hôte du serveur avec un périphérique bloc RADOS exporté.
+                      </para>
+                    </listitem>
+                    <listitem>
+                      <para>
+                        <guimenu>Nom source</guimenu> : nom du périphérique bloc RADOS sur le serveur.
+                      </para>
+                    </listitem>
+                  </itemizedlist>
+                </listitem>
+              </varlistentry>
+              <varlistentry>
+                <term><emphasis role="bold">Type</emphasis> <guimenu>scsi</guimenu></term>
+                <listitem>
+                  <itemizedlist mark="bullet" spacing="normal">
+                    <listitem>
+                      <para>
+                        <guimenu>Chemin cible</guimenu> : répertoire contenant le fichier de périphérique. Utilisez <literal>/dev/disk/by-path</literal> (valeur par défaut) ou <literal>/dev/disk/by-id</literal>.
+                      </para>
+                    </listitem>
+                    <listitem>
+                      <para>
+                        <guimenu>Chemin source</guimenu> : nom de l'adaptateur SCSI.
+                      </para>
+                    </listitem>
+                  </itemizedlist>
+                </listitem>
+              </varlistentry>
+            </variablelist>
+            <note>
+              <title>Parcours de fichiers</title>
+              <para>
+                L'utilisation du navigateur de fichiers en cliquant sur <guimenu>Parcourir</guimenu> n'est pas possible lors d'une utilisation à distance.
+              </para>
+            </note>
+          </step>
+          <step>
+            <para>
+              Cliquez sur <guimenu>Terminer</guimenu> pour ajouter le pool de stockage.
+            </para>
+          </step>
+        </procedure>
+      </section>
+      <section xml:id="sec-libvirt-storage-vmm-manage">
+        <title>Gestion des pools de stockage</title>
+        <para>
+          Le gestionnaire de stockage de &vmm; vous permet de créer ou de supprimer des volumes dans un pool. Vous pouvez également désactiver temporairement ou supprimer définitivement les pools de stockage existants. La modification de la configuration de base d'un pool n'est actuellement pas prise en charge par &suse;.
+        </para>
+        <section xml:id="sec-libvirt-storage-vmm-manage-pool">
+          <title>Démarrage, arrêt et suppression de pools</title>
+          <para>
+            L'objectif des pools de stockage est de fournir des périphériques de bloc situés sur le &vmhost; qui peuvent être ajoutés à un &vmguest; lors de sa gestion à distance. Pour rendre un pool temporairement inaccessible à distance, cliquez sur <guimenu>Arrêter</guimenu> dans le coin inférieur gauche du Gestionnaire de stockage. Les pools arrêtés sont marqués avec <guimenu>État : Inactif</guimenu> et sont grisés dans le volet de liste. Par défaut, un pool nouvellement créé est automatiquement démarré <guimenu>Au démarrage</guimenu> du &vmhost;.
+          </para>
+          <para>
+            Pour démarrer un pool inactif et le rendre à nouveau disponible à distance, cliquez sur <guimenu>Démarrer</guimenu> dans le coin inférieur gauche du Gestionnaire de stockage.
+          </para>
+          <note>
+            <title>L'état d'un pool n'affecte pas les volumes attachés</title>
+            <para>
+              Les volumes d'un pool attachés à des &vmguest; sont toujours disponibles, quel que soit l'état du pool (<guimenu>Actif</guimenu> (arrêté) ou <guimenu>Inactif</guimenu> (démarré)). L'état du pool affecte uniquement la possibilité d'attacher des volumes à un &vmguest; via la gestion à distance.
+            </para>
+          </note>
+          <para>
+            Pour rendre un pool définitivement inaccessible, cliquez sur <guimenu>Supprimer</guimenu> dans le coin inférieur gauche du Gestionnaire de stockage. Vous ne pouvez supprimer que les pools inactifs. La suppression d'un pool n'efface pas physiquement son contenu sur &vmhost;&mdash;elle supprime uniquement la configuration du pool. Cependant, vous devez être extrêmement prudent lors de la suppression de pools, en particulier lors de la suppression d'outils basés sur des groupes de volumes LVM :
+          </para>
+          <warning xml:id="deleting-storage-pools">
+            <title>Suppression des pools de stockage</title>
+            <para>
+              La suppression de pools de stockage basés sur des répertoires de systèmes de fichiers <emphasis>locaux</emphasis>, des partitions ou des disques locaux n'a aucun effet sur la disponibilité des volumes de ces pools actuellement attachés à des &vmguest;.
+            </para>
+            <para>
+              Les volumes situés dans des pools de type iSCSI, SCSI, groupe de volumes LVM ou répertoire exporté sur le réseau deviennent inaccessibles depuis le &vmguest; si le pool est supprimé. Bien que les volumes eux-mêmes ne soient pas supprimés, le &vmhost; ne peut plus accéder aux ressources.
+            </para>
+            <para>
+              Les volumes sur des cibles iSCSI/SCSI ou un répertoire exporté sur le réseau redeviennent accessibles lors de la création d'un nouveau pool adéquat ou lors du montage/de l'accès à ces ressources directement depuis le système hôte.
+            </para>
+            <para>
+              Lors de la suppression d'un pool de stockage basé sur un groupe de volumes LVM, la définition du groupe de volumes LVM est effacée et ce groupe n'existe plus sur le système hôte. La configuration n'est pas récupérable et tous les volumes de ce pool sont perdus.
+            </para>
+          </warning>
+        </section>
+        <section xml:id="sec-libvirt-storage-vmm-manage-volume-add">
+          <title>Ajout de volumes à un pool de stockage</title>
+          <para>
+            &vmm; vous permet de créer des volumes dans tous les pools de stockage, sauf dans les pools de types multipath, iSCSI ou SCSI. Un volume dans ces pools est équivalent à une LUN et ne peut pas être modifié depuis &libvirt;.
+          </para>
+          <procedure>
+            <step>
+              <para>
+                Un nouveau volume peut être créé soit à l'aide du Gestionnaire de stockage, soit lors de l'ajout d'un nouveau périphérique de stockage à un &vmguest;. Dans les deux cas, sélectionnez un pool de stockage dans le panneau de gauche, puis cliquez sur <guimenu>Créer un nouveau volume</guimenu>.
+              </para>
+            </step>
+            <step>
+              <para>
+                Spécifiez un <guimenu>Nom</guimenu> pour l'image et choisissez un format d'image.
+              </para>
+              <para>
+                &suse; prend actuellement uniquement en charge les images <literal>raw</literal> ou <literal>qcow2</literal>. Cette dernière option n'est pas disponible sur les pools basés sur des groupes de volumes LVM.
+              </para>
+              <para>
+                À côté de <guimenu>Capacité maximale</guimenu>, spécifiez la taille maximale que peut atteindre l'image disque. À moins que vous ne travailliez avec une image <literal>qcow2</literal>, vous pouvez également définir dans <guimenu>Allocation</guimenu> la quantité à allouer initialement. Si les deux valeurs diffèrent, un fichier image creux est créé, lequel augmente à la demande.
+              </para>
+              <para>
+                Pour les images <literal>qcow2</literal>, vous pouvez utiliser un <guimenu>stockage sous-jacent</guimenu> (également appelé <quote>fichier sous-jacent</quote>), qui constitue une image de base. L'image <literal>qcow2</literal> nouvellement créée enregistre alors uniquement les modifications apportées à l'image de base.
+              </para>
+            </step>
+            <step>
+              <para>
+                Lancez la création du volume en cliquant sur <guimenu>Terminer</guimenu>.
+              </para>
+            </step>
+          </procedure>
+        </section>
+        <section xml:id="sec-libvirt-storage-vmm-manage-volume-delete">
+          <title>Suppression de volumes d'un pool de stockage</title>
+          <para>
+            La suppression d'un volume ne peut être effectuée qu'à partir du Gestionnaire de stockage, en sélectionnant un volume et en cliquant sur <guimenu>Supprimer le volume</guimenu>. Cliquez sur <guimenu>Oui</guimenu> pour confirmer.
+          </para>
+          <warning>
+            <title>Les volumes peuvent être supprimés même lorsqu'ils sont utilisés</title>
+            <para>
+              Les volumes peuvent être supprimés même s'ils sont actuellement utilisés dans un &vmguest; actif ou inactif. Il n'y a aucun moyen de récupérer un volume supprimé.
+            </para>
+            <para>
+              Le fait qu'un volume soit utilisé par un &vmguest; est indiqué dans la colonne <guimenu>Utilisé par</guimenu> du Gestionnaire de stockage.
+            </para>
+          </warning>
+        </section>
+      </section>
+    </section>
+  </section>
+</topic>

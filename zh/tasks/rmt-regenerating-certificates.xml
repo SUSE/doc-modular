@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/rmt_certificates.xml -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="rmt-regenerating-certificates"
+ role="task" xml:lang="zh-cn"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>管理 TLS/SSL 证书</title>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        当 &rmt; 服务器的 TLS/SSL 证书过期时，请使用 &ansible; playbook 重新生成它们。
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="rmt-configuration-files-ssl">
+    <title>SSL 证书和 HTTPS</title>
+    <para>
+      默认情况下，仅允许通过 HTTPS 访问 <command>&suse;Connect</command> 所使用的 API 端点。nginx 配置为使用来自以下位置的 SSL 证书和私钥：
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>证书：<filename>/etc/rmt/ssl/rmt-server.crt</filename></para>
+      </listitem>
+      <listitem>
+        <para>私用密钥：<filename>/etc/rmt/ssl/rmt-server.key</filename></para>
+      </listitem>
+    </itemizedlist>
+    <para>
+      &ansible; playbook 会生成一个自定义证书颁发机构，用于签发 HTTPS 证书。要进行注册，客户端计算机必须信任该证书颁发机构：
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          从媒体安装期间注册或使用 &yast; 注册模块进行注册时，系统会显示一条消息，提示您信任服务器证书。
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          通过命令行注册客户端系统时，请使用 <command>rmt-client-setup</command> 脚本。</para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="rmt-regenerating-certificates-https">
+    <title>重新生成 HTTPS 证书</title>
+
+    <para>
+      HTTPS 证书必须在过期前重新生成。如果只是重新生成 HTTPS 证书，则无需在已注册到 &rmt; 服务器的客户端计算机上执行其他操作。
+    </para>
+
+    <note>
+      <title>由 playbook 生成的证书是自签名的</title>
+      <para>
+        该 playbook 生成的自签名服务器证书既不包含通用名称，也不包含使用者可选名称，且未由 <filename>/etc/rmt/ssl/rmt-ca.crt</filename> 中的 CA 证书签名。验证主机名的客户端会拒绝此类证书。如果您的客户端验证服务器证书，请自行签发一个包含通用名称、所需使用者可选名称并由您的 CA 签名的证书，然后将证书保存为 <filename>/etc/rmt/ssl/rmt-server.crt</filename>，并将其密钥存储在 <filename>/etc/rmt/ssl/rmt-server.key</filename> 中。</para>
+    </note>
+    <warning>
+      <title>覆盖现有证书</title>
+      <para>
+        后续运行 playbook 时会覆盖现有的服务器证书。
+      </para>
+    </warning>
+
+    <procedure>
+      <step>
+        <para>
+          停止 nginx 和 rmt-server 服务。
+        </para>
+<screen>&prompt.root;<command>systemctl stop nginx</command>
+&prompt.root;<command>systemctl stop rmt-server</command></screen>
+      </step>
+      <step>
+        <para>
+          去除之前生成的证书。
+        </para>
+<screen>&prompt.root;<command>rm /etc/rmt/ssl/rmt-server.*</command></screen>
+      </step>
+      <step>
+        <para>
+          使用 &ansible; playbook 重新生成证书：
+        </para>
+<screen>&prompt.root;<command>cd /usr/share/ansible/rmt</command>
+&prompt.root;<command>ansible-playbook site.yml</command></screen>
+      </step>
+    </procedure>
+  </section>
+  <section xml:id="rmt-regenerating-certificates-ca">
+    <title>重新生成 CA 证书和 HTTPS 证书</title>
+
+    <para>
+      CA 证书失效后或者发生安全问题时，可以重新生成该证书。
+    </para>
+
+    <warning>
+      <title>在所有客户端上导入 CA 证书</title>
+      <para>
+        必须在已注册到 &rmt; 服务器的所有客户端上导入新生成的 CA 证书。如果未导入该证书，客户端将无法与 &rmt; 服务器建立安全连接，并且所有后续的软件包更新和注册请求都将因 SSL/TLS 验证错误而失败。</para>
+   <para>
+        要导入证书，请在客户端计算机上运行 <command>rmt-client-setup</command> 脚本。</para>
+    </warning>
+    <procedure>
+      <step>
+        <para>
+          停止 nginx 服务。停止 rmt-server 服务。
+        </para>
+<screen>&prompt.root;<command>systemctl stop nginx</command></screen>
+</step>
+<step>
+<para>停止 rmt-server 服务。</para>
+<screen>&prompt.root;<command>systemctl stop rmt-server</command></screen>
+      </step>
+      <step>
+        <para>
+          去除之前生成的 CA 和 HTTPS 证书。
+        </para>
+<screen>&prompt.root;<command>rm /etc/rmt/ssl/rmt-ca.*
+  rm /etc/rmt/ssl/rmt-server.*</command>
+</screen>
+      </step>
+      <step>
+        <para>
+          使用 &ansible; playbook 重新生成证书：
+        </para>
+<screen>&prompt.root;<command>cd /usr/share/ansible/rmt</command>
+&prompt.root;<command>ansible-playbook site.yml</command></screen>
+      </step>
+    </procedure>
+  </section>
+</topic>

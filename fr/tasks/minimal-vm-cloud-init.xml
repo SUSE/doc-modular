@@ -1,0 +1,255 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<topic xml:id="minimal-vm-cloud-init"
+role="task" xml:lang="fr-fr"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Déploiement d'une image avec <literal>cloud-init</literal></title>
+    <meta name="maintainer" content="eliska.romanova@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+        Apprenez à rédiger un fichier de configuration <filename>user-data</filename> et à le fournir en tant que source de données pour déployer une image &minimalvm; avec <literal>cloud-init</literal>
+      </para>
+    </abstract>
+  </info>
+  <para>
+    Les images cloud, &vmware; et &ppc64le; &minimalvm; peuvent utiliser <literal>cloud-init</literal> pour configurer le système au premier démarrage à partir d'un fichier <filename>user-data</filename>. Le déploiement avec <literal>cloud-init</literal> comporte deux parties : la rédaction de la configuration et sa mise à disposition à la machine virtuelle via une source de données.
+  </para>
+  <para>
+    Si aucune source de données n'est fournie, le système utilise &jeosfirstboot; par défaut au démarrage initial.
+  </para>
+  <note>
+    <title>Champ d'application de la section <literal>cloud-init</literal></title>
+    <para>
+      Cette section s'applique aux images sur un hyperviseur local, où <literal>cloud-init</literal> utilise la source de données <literal>NoCloud</literal>.
+    </para>
+    <para>
+      Sur &vmware; et sur les plateformes cloud telles que &ostack;, fournissez votre <filename>user-data</filename> via l'interface de la plateforme. Pour les sources de données prises en charge par <literal>cloud-init</literal>, consultez <link xlink:href="https://docs.cloud-init.io/en/latest/reference/datasources.html#datasources-supported"></link>.
+    </para>
+  </note>
+  <section xml:id="how-to-write-user-data">
+    <title>Comment rédiger le fichier <filename>user-data</filename></title>
+    <para>
+      Pour déployer l'image avec <literal>cloud-init</literal>, vous devez d'abord créer le fichier <filename>user-data</filename>. La première ligne du fichier doit être <literal>#cloud-config</literal>.
+    </para>
+    <para>
+      Pour afficher la configuration &suse; par défaut pour <literal>cloud-init</literal>, consultez le fichier <filename>/etc/cloud/cloud.cfg</filename> fourni par le paquet <package>cloud-init-config-suse</package>.
+    </para>
+    <para>
+      Par défaut, <literal>cloud-init</literal> ne définit pas de mot de passe &rootuser;. Au lieu de cela, il crée un compte utilisateur appelé <systemitem class="username">sles</systemitem> qui agit en tant qu'utilisateur par défaut et dispose des droits &sudo;. Utilisez l'exemple suivant pour créer des mots de passe pour les deux utilisateurs.
+    </para>
+    <example xml:id="cloud-init-passwd">
+      <title>Ajouter des mots de passe</title>
+<screen>
+#cloud-config
+chpasswd:
+  list: |
+    root:$6$HdJCmMKHZT2NLcwv$4cRJ4yGGmDpPIvt0pqSa3KeEOKMKT8vR4DrYX23LlYrvM6suF79CzWomCFyreiT645fWVaFXMtyUM5zFOJMa9/
+    sles:$6$HdJCmMKHZT2NLcwv$4cRJ4yGGmDpPIvt0pqSa3KeEOKMKT8vR4DrYX23LlYrvM6suF79CzWomCFyreiT645fWVaFXMtyUM5zFOJMa9/
+  expire: False</screen>
+    </example>
+    <para>
+      Pour créer les hachages SHA-512 utilisés dans l'exemple, exécutez la commande : <command>openssl passwd
+      -6</command>.
+    </para>
+    <warning>
+      <title>Mots de passe utilisateur</title>
+      <para>
+        Pour éviter les risques de sécurité potentiels, évitez d'utiliser des mots de passe dans les environnements de production. Lorsque vous utilisez des mots de passe hachés, vous êtes exposé aux attaques par dictionnaire. Pour une meilleure sécurité, utilisez plutôt l'authentification SSH.
+      </para>
+      <para>
+        Cependant, les connexions locales, par exemple dans un scénario de récupération, nécessitent toujours un mot de passe. C'est pourquoi la définition d'un mot de passe &rootuser;, comme indiqué dans l'exemple précédent, peut rester nécessaire même lorsque vous utilisez des clés SSH pour un accès régulier.
+      </para>
+    </warning>
+    <para>
+      Lors de la création d'utilisateurs, gardez à l'esprit que la connexion avec un mot de passe est désactivée par défaut (<literal>lock_passwd: true</literal>) et que les utilisateurs nouvellement créés ne disposent pas des droits &sudo;.
+    </para>
+    <para>
+      Les exemples suivants montrent des configurations pour la création de différents utilisateurs.
+    </para>
+    <example xml:id="cloud-init-user1">
+      <title>Nouvel utilisateur avec mot de passe et &sudo;</title>
+<screen>#cloud-config
+users:
+  - default
+  - name: <replaceable>USER</replaceable>
+    shell: /bin/bash
+    groups: users
+    # lock_passwd: Disable password login. Defaults to true
+    lock_passwd: false
+    passwd: <replaceable>HASH</replaceable>
+    sudo: ALL=(ALL) NOPASSWD:ALL</screen>
+    </example>
+    <example xml:id="cloud-init-user2">
+      <title>Nouvel utilisateur avec clés SSH et &sudo;</title>
+<screen>#cloud-config
+users:
+  - name: <replaceable>USER</replaceable>
+    shell: /bin/bash
+    groups: users
+    ssh_import_id: None
+    lock_passwd: true
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    ssh_authorized_keys:
+      - <replaceable>SSH_PUBLIC_KEY_1</replaceable>
+      - <replaceable>SSH_PUBLIC_KEY_2</replaceable></screen>
+    </example>
+    <para>
+      Pour vous connecter et vous enregistrer auprès de &smlm;, &rmt; ou &suseconnect;, utilisez <literal>runcmd</literal> pour exécuter les commandes souhaitées, par exemple :
+    </para>
+    <example xml:id="suseconnect">
+      <title>Configuration &suseconnect;</title>
+<screen>#cloud-config
+runcmd:
+  - SUSEConnect -r <replaceable>REGISTRATION_CODE</replaceable> -e <replaceable>EMAIL_ADDRESS</replaceable></screen>
+    </example>
+    <example xml:id="rmt">
+      <title>Configuration &rmt;</title>
+<screen>#cloud-config
+runcmd:
+ - curl --output rmt-client-setup http://<replaceable>RMT_SERVER</replaceable>/tools/rmt-client-setup
+ - sh rmt-client-setup --host <replaceable>RMT_SERVER</replaceable>
+     --regcert http://<replaceable>RMT_SERVER</replaceable>/rmt.crt
+     --fingerprint <replaceable>FINGERPRINT</replaceable> --yes
+    </screen>
+      <para>
+        Remplacez <replaceable>FINGERPRINT</replaceable> par la sortie de la commande suivante que vous exécutez sur votre serveur &rmt; :
+      </para>
+<screen>&prompt.sudo;openssl x509 -noout -fingerprint -in /etc/rmt/ssl/rmt-ca.crt</screen>
+      <para>
+        Par exemple : <literal>0F:1F:2F:3F:4F:5F:6F:7F:8F:9F:AF:BF:CF:DF:EF:FF</literal>.
+      </para>
+      <para>
+        Pour plus d'informations, reportez-vous à la section <link xlink:href="https://documentation.suse.com/sles-15/html/SLES-all/cha-rmt-client.html"></link>.
+      </para>
+    </example>
+    <example xml:id="smlm">
+      <title>Configuration &smlm;</title>
+<screen>#cloud-config
+runcmd:
+  - curl -SksO https://<replaceable>SERVER_HOSTNAME</replaceable>/pub/bootstrap/bootstrap.sh
+  - /bin/bash bootstrap.sh</screen>
+      <para>
+        Pour plus d'informations, reportez-vous à la section <link xlink:href="https://documentation.suse.com/multi-linux-manager/en/docs/client-configuration/registration-bootstrap.html"></link>.
+      </para>
+    </example>
+    <para>
+      L'exemple suivant montre une configuration qui installe un paquet et démarre un service lors du premier démarrage.
+    </para>
+    <example xml:id="cloud-init-package-service">
+      <title>Ajouter <replaceable>PACKAGE</replaceable> et démarrer un service</title>
+<screen>#cloud-config
+packages:
+  - <replaceable>PACKAGE</replaceable>
+runcmd:
+  - systemctl enable <replaceable>SERVICE</replaceable>.service
+  - systemctl start --no-block <replaceable>SERVICE</replaceable>.service</screen>
+    </example>
+    <note>
+      <title>Fichiers de configuration facultatifs</title>
+      <para>
+        Vous pouvez éventuellement créer d'autres fichiers de configuration, appelés <filename>meta-data</filename>, <filename>network-config</filename> et <filename>vendor-data</filename>. Pour plus d'informations, consultez <link xlink:href="https://docs.cloud-init.io/en/latest/reference/datasources/nocloud.html"></link>.
+      </para>
+    </note>
+    <para>
+      Après avoir rédigé le fichier <filename>user-data</filename>, fournissez-le à la machine virtuelle, comme décrit dans la section suivante.
+    </para>
+  </section>
+  <section xml:id="providing-user-data-to-vm">
+    <title>Fourniture du fichier user-data à la machine virtuelle</title>
+    <para>
+      Choisissez la méthode qui correspond à vos outils.
+    </para>
+    <section xml:id="qemu">
+      <title>Déploiement avec &qemu;</title>
+      <para>
+        Il existe deux manières de fournir la configuration : sur une image de départ attachée en tant que CD-ROM ou à partir d'un serveur Web.
+      </para>
+      <important>
+        <title>Fichier <filename>meta-data</filename> requis</title>
+        <para>
+          Contrairement aux outils automatisés tels que <command>virt-install</command>, le déploiement avec &qemu; nécessite un fichier <filename>meta-data</filename> aux côtés de <filename>user-data</filename> pour que la source de données <literal>NoCloud</literal> reconnaisse la configuration. Si vous n'avez pas besoin de configurer <filename>meta-data</filename>, créez un fichier vide.
+        </para>
+      </important>
+      <procedure>
+        <step>
+          <para>
+            Rendez la configuration disponible pour la machine virtuelle. Utilisez soit une image de départ, soit un serveur Web :
+          </para>
+          <itemizedlist>
+            <listitem>
+              <para>
+                <emphasis role="bold">Image de départ :</emphasis> Créez l'image de départ contenant les fichiers de configuration :
+              </para>
+<screen>&prompt.user;mkisofs \
+    -output seed.iso \
+    -volid cidata -rational-rock -joliet \
+    user-data meta-data</screen>
+            </listitem>
+            <listitem>
+              <para>
+                <emphasis role="bold">Serveur Web :</emphasis> Copiez les fichiers de configuration dans un répertoire hébergé sur un serveur Web, par exemple <literal>/srv/www/htdocs/cloud-init/</literal>, accessible à l'adresse <uri>http://www.example.com/cloud-init/</uri>.
+              </para>
+            </listitem>
+          </itemizedlist>
+        </step>
+        <step>
+          <para>
+            Démarrez la machine virtuelle.
+          </para>
+<screen>&prompt.user;qemu-system-<replaceable>ARCH</replaceable> \
+    -enable-kvm \
+    -cpu host \
+    -m 1G \
+    -smp 1 \
+    -drive if=virtio,format=qcow2,file=<replaceable>IMAGE</replaceable>.qcow2 \
+    -nographic \
+    -netdev user,id=net0,hostfwd=tcp::2222-:22 \
+    -device virtio-net,netdev=net0 \
+    <replaceable>DATA_SOURCE_OPTION</replaceable></screen>
+          <para>
+            Remplacez <replaceable>DATA_SOURCE_OPTION</replaceable> en fonction de la méthode choisie à l'étape précédente :
+          </para>
+          <itemizedlist>
+            <listitem>
+              <para>
+                Si vous utilisez la source de données d'image de départ :
+              </para>
+<screen>-drive file=seed.iso,media=cdrom</screen>
+            </listitem>
+            <listitem>
+              <para>
+                Si vous utilisez la source de données de serveur Web :
+              </para>
+<screen>-smbios 'type=1,serial=ds=nocloud-net;s=http://www.example.com/cloud-init/'</screen>
+            </listitem>
+          </itemizedlist>
+        </step>
+      </procedure>
+    </section>
+    <section xml:id="libvirt">
+      <title>Déploiement avec <command>virt-install</command></title>
+      <para>
+        Si vous déployez avec &libvirt;, <command>virt-install</command> peut générer la source de données pour vous :
+      </para>
+<screen>&prompt.user;virt-install \
+    --name <replaceable>VM_NAME</replaceable> \
+    --memory 1024 \
+    --vcpus 1 \
+    --import \
+    --disk <replaceable>IMAGE</replaceable>.qcow2,bus=virtio \
+    --cloud-init user-data=./user-data \
+    --osinfo detect=on,require=off</screen>
+    </section>
+  </section>
+</topic>

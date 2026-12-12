@@ -1,0 +1,254 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="deploy-sap-ansible-aws"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>AWS上に&ha;分散&s4h;システムをデプロイする</title>
+    <!-- can be changed via merge in the assembly -->
+    <!--add author's email address-->
+    <meta name="maintainer" content="amrita.sakthivel" its:translate="no"/>
+    <abstract>
+  <para>これは、Amazon Web Services（AWS）上に&ha;および分散&s4h;システムをデプロイするための詳細な手順です。<literal>ansible-sap-playbooks</literal>パッケージは、インフラストラクチャのプロビジョニングとSAPソフトウェアのインストールを自動化するために使用され、回復力があり、スケーラブルでエンタープライズグレードの環境を作成します。この手順では、&suse;オペレーティングシステムに対して従量課金制（PAYG）モデルを使用します。このモデルでは、サブスクリプションコストがAWSインスタンスの価格に含まれています。
+  </para>
+    </abstract>
+  </info>
+  <para>この手順は、AWS、Ansible、および&sap;の原則に関する実用的な知識を持つシステム管理者、DevOpsエンジニア、およびSAP Basisコンサルタントを対象としています。
+  </para>
+  <para>この手順により、以下のことが可能になります。</para>
+<itemizedlist>
+  <listitem><para>自動化のためにコントロールノードとAWSクラウド環境を準備します。</para></listitem>
+  <listitem><para>カスタムデプロイメント用にAnsible変数を構成します。</para></listitem>
+  <listitem><para>単一のプレイブックを実行して、&s4h;システム全体をプロビジョニングおよび構成します。</para></listitem>
+  <listitem><para>インストール後のアクティビティに対応できる、完全に機能する高可用性システムを実現します。</para></listitem>
+   </itemizedlist>
+
+  <para> 結果として得られる&ha;分散&s4h;システムは、以下のコンポーネントで構成されます。</para>
+  <itemizedlist>
+    <listitem><para>&ha;クラスター内の2台の&s4h;スケールアップサーバー</para></listitem>
+    <listitem><para>&ha;クラスター内の2台のASCS/ERSサーバー</para></listitem>
+    <listitem><para>1台のプライマリアプリケーションサーバー（PAS）</para></listitem>
+    <listitem><para>1台の追加アプリケーションサーバー（AAS）</para></listitem>
+     </itemizedlist>
+  <procedure><title>AWSクラウド環境へのデプロイメント</title>
+   <para>Ansibleを使用したプロビジョニングには、既存の環境と必要な権限を持つサービスユーザーが必要です。</para>
+    <step><para>AWSクラウド環境を以下のように準備します。</para>
+    <itemizedlist>
+      <listitem><para>VPC:</para>
+      <itemizedlist>
+       <listitem><para>VPCアクセス制御リスト（ACL）</para></listitem>
+       <listitem><para>VPCサブネット</para></listitem>
+       <listitem><para>VPCセキュリティグループ</para></listitem>
+      </itemizedlist>
+      </listitem>
+      <listitem><para>Route 53（プライベートDNS）</para></listitem>
+      <listitem><para>インターネットゲートウェイ（SNAT）</para></listitem>
+      <listitem><para>Elastic File System（EFS）ネットワークファイルシステム（NFS）</para></listitem>
+      <listitem><para>踏み台ホスト（AWS EC2 VS）</para></listitem>
+      <listitem><para>ホスト用キーペア</para></listitem>
+ </itemizedlist>
+ <para>インフラストラクチャの前提条件の詳細については、<link xlink:href="https://github.com/SUSE/community.sap_infrastructure/blob/main/roles/sap_vm_provision/PLATFORM_GUIDANCE.md#infrastructure-prerequisites-for-ansible-provisioning-method">インフラストラクチャの前提条件</link>を参照してください。</para>
+ </step>
+    <step><para>次のいずれかのオプションを使用して、適切なアクセス権を持つ新しいIAMロールまたはポリシーを作成します。</para>
+    <itemizedlist><listitem><para>アクセス制限については、<link xlink:href="https://github.com/SUSE/community.sap_infrastructure/blob/main/roles/sap_vm_provision/PLATFORM_GUIDANCE.md#recommended-infrastructure-platform-authorizations"> 認可の前提条件</link>を参照してください。</para></listitem>
+      <listitem><para>フルアクセス（推奨されません）：</para>
+      <itemizedlist><listitem><para><literal>arn:aws:iam::aws:policy/AmazonVPCFullAccess</literal></para></listitem>
+        <listitem><para><literal>arn:aws:iam::aws:policy/AmazonEC2FullAccess</literal></para></listitem>
+        <listitem><para><literal>arn:aws:iam::aws:policy/AmazonRoute53FullAccess</literal></para></listitem>
+      </itemizedlist>
+      </listitem>
+    </itemizedlist>
+    <note><para>外部からプライベートクラウドにプロビジョニングする場合は踏み台ホストが必要ですが、コントロールノードがクラウドアカウントとVPCに直接アクセスできる場合は無視できます。これは、変数<literal>sap_vm_provision_bastion_execution</literal>を<literal>false</literal>に設定することで実現されます。
+      </para></note>
+    </step>
+    <step><para>コントロールノードを準備します。</para>
+   <substeps>
+    <step>
+   <para>自動化に推奨されるすべてのパッケージが含まれる<literal>sles_sap_automation</literal>パターンをインストールします。</para>
+   <screen>&prompt.sudo; <command>zypper install --type pattern sles_sap_automation</command></screen>
+    </step>
+   <step>
+  <para>パターンとすべてのパッケージがインストールされていることを確認します。</para>
+  <screen>&prompt.sudo; <command>zypper info --type pattern sles_sap_automation</command>
+
+    Refreshing service 'SUSE_Linux_Enterprise_Server_for_SAP_Applications_x86_64'.
+    Retrieving repository 'SLE-Product-SLES_SAP-16.0' metadata .........................................................................[done]
+    Building repository 'SLE-Product-SLES_SAP-16.0' cache ..............................................................................[done]
+    Loading repository data...
+    Reading installed packages...
+
+
+    Information for pattern sles_sap_automation:
+    --------------------------------------------
+    Repository      : SLE-Product-SLES_SAP-16.0
+    Name            : sles_sap_automation
+    Version         : 16.0-160000.2.2
+    Arch            : x86_64
+    Vendor          : SUSE LLC &lt;https://www.suse.com/>
+    Installed       : Yes
+    Visible to User : Yes
+    Summary         : automation deployment
+    Description     :
+        ansible playbooks and roles
+    Contents        :
+        S  | Name                         | Type    | Dependency
+        ---+------------------------------+---------+-----------
+        i  | ansible                      | package | Required
+        i  | ansible-linux-system-roles   | package | Required
+        i  | ansible-sap-infrastructure   | package | Required
+        i  | ansible-sap-install          | package | Required
+        i  | ansible-sap-operations       | package | Required
+        i  | ansible-sap-playbooks        | package | Required
+        i+ | patterns-sap-automation      | package | Required
+        i+ | patterns-sap-base_sap_server | package | Required</screen>
+  </step>
+ <step><para>AWSの要件をインストールします。<link xlink:href="https://github.com/SUSE/community.sap_infrastructure/tree/main/roles/sap_vm_provision#amazon-web-services-aws-prerequisites"> 前提条件</link>を参照してください。</para>
+   <screen>&prompt.sudo; <command> ansible-galaxy collection install amazon.aws</command></screen>
+   <screen>&prompt.sudo; <command> zypper install python313-boto3</command></screen>
+   </step>
+ </substeps>
+  </step>
+<step>
+<para>Ansibleプレイブックは<literal>/usr/share/ansible/playbooks</literal>にインストールされます。将来のパッケージ更新によって変更が上書きされないように、これらのファイルは直接変更しないでください。この手順では：</para>
+ <substeps>
+ <step><para>シナリオディレクトリ<literal>/usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_s4hana_distributed_ha</literal>を使用してください。</para></step>
+ <step><para>簡潔にするため、この手順ではすべてのカスタマイズを<literal>/playbooks</literal>ディレクトリに保存します。具体的には、システム専用のディレクトリとして<literal> /playbooks/S01</literal>を使用します。</para></step>
+ <step><para>最小限の必須変数を定義し、設定を簡略化するために事前定義された変数はそのままにしておきます。</para></step>
+</substeps>
+</step>
+<step>
+  <para>セキュリティコンプライアンスを確保するために、さまざまな方法でプレイブックの変数を暗号化できます。</para>
+   <substeps>
+   <step><para>シナリオ内のすべての変数を暗号化してください。</para></step>
+   <step><para>再利用性を高めるために変数を分割し、必要なものだけを暗号化してください。例:</para>
+  <itemizedlist>
+    <listitem><para>Ansible vaultで暗号化されたクラウドの認証情報と情報。</para></listitem>
+    <listitem><para>Ansible vaultで暗号化されたシナリオのパスワード。</para></listitem>
+    <listitem><para>Ansible vaultを使用しない、シナリオの機密性のない変数。</para></listitem>
+  </itemizedlist>
+  <para>この手順では、ファイル全体を暗号化する簡易的な方法を使用します。</para>
+  </step>
+    </substeps>
+  </step>
+<step><para>ソースから変数ファイルをコピーしてください。この手順ではAWSで新しいサーバーをプロビジョニングするため、必要な変数ファイルは2つだけです。</para>
+<itemizedlist><listitem><para><literal>ansible_extravars.yml</literal>にはシナリオ固有の変数が含まれています。</para></listitem>
+  <listitem><para><literal>ansible_extravars_aws_ec2_vs.yml</literal>にはプラットフォーム固有の変数が含まれています。</para></listitem>
+</itemizedlist>
+<screen>cp /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_s4hana_distributed_ha/ansible_extravars.yml /playbooks/S01/</screen>
+<screen>cp /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_s4hana_distributed_ha/ansible_extravars_aws_ec2_vs.yml /playbooks/S01/</screen>
+</step>
+<step><para>変数ファイル<literal>ansible_extravars.yml</literal>を更新してください。</para>
+<substeps>
+  <step><para>次の変数は、プロビジョニング方法とプラットフォームを定義します。</para>
+ <screen>sap_vm_provision_iac_type: "ansible"</screen>
+ </step>
+<step><para>次の変数は、<literal>sap_vm_provision_aws_ec2_vs_host_specifications_dictionary</literal>ディクショナリから目的のトポロジを選択します。</para>
+<itemizedlist>
+ <listitem><para>&sap;システムをホストするために推奨される最小限のインスタンスで事前定義されています。</para></listitem>
+ <listitem><para>既存のエントリを編集したり、新しいプランを定義したりできるため、カスタマイズ可能です。</para></listitem>
+</itemizedlist>
+  <screen>sap_vm_provision_host_specification_plan: "xsmall_256gb"</screen>
+   </step>
+ <step><para>変数<literal>sap_software_product</literal>の値は、<literal> sap_software_install_dictionary</literal>ディクショナリで定義済みのキーです。このディクショナリは、上記のものと同じ規則に従います。既存のエントリを編集するか、新しいエントリを作成できます。</para>
+<screen>sap_software_product: "sap_s4hana_2023_distributed"</screen>
+<screen>sap_install_media_detect_source_directory: "/software"</screen>
+<important><para>オプションのパッケージ<literal>ansible-sap-launchpad</literal>が存在しないため、デフォルトの実行では<literal>sap_software_install_dictionary</literal>ディクショナリ内の&sap;メディアファイルのリストが無視されます。このパッケージはPackage Hubで入手可能であり、適切なダウンロード権限を持つ有効なS-User資格情報が提供されている場合に、SAP Media Softwareをダウンロードできます。</para>
+  <para>このパッケージがインストールされていない場合、プレイブックは<literal>sap_install_media_detect_source_directory</literal>ディレクトリで定義されたパスに必要なすべてのファイルが存在することを前提としています。<literal>sap_launchpad</literal>ロールで使用される変数は<literal>sap_id_user</literal>と<literal>sap_id_user_password</literal>です。</para></important>
+<para>パスワード変数は簡素化されており、マスターパスワードを使用します。この手順にはプレーンテキストのパスワードは含まれていないため、変数ファイルを更新する際にそれらを定義する必要があります。</para>
+<screen>sap_hana_install_use_master_password: "y"  # Use a master password for SAP HANA installation (y/n) (String).</screen>
+<screen>sap_hana_install_master_password: ''  # The master password for SAP HANA (String).</screen>
+<screen>sap_swpm_master_password: ''  # Master password for the SAP system (String).</screen>
+<screen>sap_swpm_ddic_000_password: '' # Password for the DDIC user in client 000 (String).</screen>
+<screen>sap_swpm_db_schema_abap_password: ''  # Password for the ABAP schema user (String).</screen>
+<screen>sap_swpm_db_sidadm_password: ''  # Password for the sid adm user in the database (String).</screen>
+<screen>sap_swpm_db_system_password: ''  # Password for the SYSTEM user in the SAP HANA database (String).</screen>
+<screen>sap_swpm_db_systemdb_password: ''  # Password for the SYSTEM user in the SAP HANA system database (String).</screen>
+</step>
+<step><para>仮想オーバーレイIPアドレスの変数は、特定のプラットフォームの規則に従う必要があります。</para>
+<screen>AWS:                  the VIP must be **outside** of any VPC Subnet ranges (e.g. 192.168.100.102/32)</screen>
+<screen>sap_vm_provision_ha_vip_hana_primary: "ENTER_STRING_VALUE_HERE"</screen>
+<screen>sap_vm_provision_ha_vip_nwas_abap_ascs: "ENTER_STRING_VALUE_HERE"</screen>
+<screen>sap_vm_provision_ha_vip_nwas_abap_ers: "ENTER_STRING_VALUE_HERE"</screen>
+</step>
+</substeps>
+</step>
+<step><para>変数ファイル<literal> ansible_extravars_aws_ec2_vs.yml</literal>を更新してください。</para>
+<substeps>
+<step>
+ <para>踏み台ホスト経由で接続するための変数です。</para>
+ <screen>sap_vm_provision_bastion_user: "ENTER_STRING_VALUE_HERE"  # Bastion user name (String).</screen>
+ <screen>sap_vm_provision_bastion_ssh_port: "ENTER_STRING_VALUE_HERE"  # Bastion user password (String).</screen>
+ <screen>sap_vm_provision_bastion_public_ip: "ENTER_STRING_VALUE_HERE"  # Public IP of the bastion server (String).</screen>
+<screen>sap_vm_provision_ssh_bastion_private_key_file_path: "ENTER_STRING_VALUE_HERE"  # Path to bastion server's SSH private key on the execution node (String).</screen>
+<screen>sap_vm_provision_ssh_host_private_key_file_path: "ENTER_STRING_VALUE_HERE"  # Path to target host's SSH private key on the execution node (String).</screen>
+</step>
+<step>
+  <para>クラウド環境に接続するための変数です。</para>
+  <screen>sap_vm_provision_aws_access_key: "ENTER_STRING_VALUE_HERE"  # Access key ID (String).</screen>
+  <screen>sap_vm_provision_aws_secret_access_key: "ENTER_STRING_VALUE_HERE"  # Secret access key (String).</screen>
+  <screen>sap_vm_provision_aws_vpc_availability_zone: "ENTER_STRING_VALUE_HERE"  # Availability zone (String).</screen>
+  <screen>sap_vm_provision_aws_vpc_subnet_id: "ENTER_STRING_VALUE_HERE" </screen>
+  <screen>sap_vm_provision_dns_root_domain: "ENTER_STRING_VALUE_HERE"  # Root domain for DNS entries (e.g., example.com) (String).</screen>
+ <screen>sap_vm_provision_aws_key_pair_name_ssh_host_public_key: "ENTER_STRING_VALUE_HERE"  # SSH Key name in AWS Console (String).</screen>
+ <screen>sap_vm_provision_aws_vpc_sg_names: "ENTER_STRING_VALUE_HERE"  # Comma separated list of AWS VPC Service Group names (String).</screen>
+</step>
+<step>
+  <para>プロビジョニングされたインスタンスに使用するOSイメージを選択するための変数は<literal>sap_vm_provision_aws_ec2_vs_host_os_image_dictionary </literal>ディクショナリで定義されており、ここでイメージの検索パターンが定義されます。この手順では、PAYGイメージを使用します。クラウドイメージが利用可能になると、&sles; 16イメージがディクショナリ内で更新されます。</para>
+  <screen>sap_vm_provision_aws_ec2_vs_host_os_image: "sles-15-6-sap-ha"</screen>
+ </step>
+ <step><para>&ha;の構成に必要な、シナリオ固有のプラットフォーム変数です。</para>
+<screen>sap_vm_provision_nfs_mount_point: "ENTER_STRING_VALUE_HERE" # e.g. fs-0000.efs.eu-west-2.amazonaws.com:/ </screen>
+<screen>sap_vm_provision_nfs_mount_point_separate_sap_transport_dir: "ENTER_STRING_VALUE_HERE" # e.g. fs-0000.efs.eu-west-2.amazonaws.com:/</screen>
+<screen>sap_vm_provision_nfs_mount_point_type: nfs4  # NFS version (String).</screen>
+<screen>sap_vm_provision_nfs_mount_point_opts:
+  nfsvers=4.1,rsize=1048576,wsize=1048576,hard,timeo=600,retrans=2,noresvport,acl  # NFS Mount options (String).</screen>
+  <screen>sap_ha_pacemaker_cluster_aws_vip_update_rt: "ENTER_STRING_VALUE_HERE"  # AWS Routing Table ID (String).</screen>
+</step>
+</substeps>
+</step>
+<step><para>Ansible Vaultを使用してファイルを暗号化します。ファイルは、プロンプトを使用するか、パスワードファイルを使用して暗号化できます。これは、再利用性の観点から、より大規模な環境で容易になります。</para>
+<para>プロンプトを使用した暗号化:</para>
+<screen>&prompt.sudo;<command>ansible-vault encrypt ansible_extravars.yml ansible_extravars_aws_ec2_vs.yml</command></screen>
+<para>パスワードファイルを使用した暗号化（セキュリティ要件を満たすために適切な権限設定と保護が必要）:</para>
+<screen>&prompt.sudo;<command>ansible-vault encrypt --vault-password-file password.key ansible_extravars.yml ansible_extravars_aws_ec2_vs.yml</command></screen>
+</step>
+<step><para><literal>/usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_s4hana_distributed_ha</literal>からプレイブックを編集せずに直接使用してください。プレイブックを調整する必要がある場合は、パッケージディレクトリの外にコピーすることをお勧めします。Ansible vaultキーファイルを使用してAnsibleプレイブックを実行します。</para>
+
+<screen>&prompt.sudo;<command> ansible-playbook /usr/share/ansible/playbooks/ansible.playbooks_for_sap/deploy_scenarios/sap_s4hana_distributed_ha/ansible_playbook.yml \
+	--extra-vars "@./ansible_extravars.yml" \
+	--extra-vars "@./ansible_extravars_aws_ec2_vs.yml" \
+	--vault-password-file password.key</command></screen>
+</step>
+ </procedure>
+ <para><emphasis role="bold">Outcome</emphasis></para>
+ <para>これで、AWS上に完全に動作する&ha;および分散型の&s4h;ランドスケープが構築されました。</para>
+ <para>新しい環境には以下が含まれます。</para>
+<itemizedlist>
+ <listitem><para><emphasis role="bold">クラスタ化された&hana;データベース:</emphasis>継続的な可用性を確保するための自動フェールオーバーを備えています。</para></listitem>
+ <listitem><para><emphasis role="bold">クラスタ化されたASCS/ERSインスタンス：</emphasis>システム運用に不可欠なセントラルサービスを保護します。</para></listitem>
+ <listitem><para><emphasis role="bold">複数のアプリケーションサーバー：</emphasis>ワークロードを分散し、スケーラビリティを提供します。</para></listitem>
+ <listitem><para><emphasis role="bold">共有ストレージ：</emphasis>ランドスケープ全体からアクセス可能なバイナリおよびトランスポートファイル用。</para></listitem>
+</itemizedlist>
+<para><emphasis role="bold">次のステップ</emphasis></para>
+ <para>これで、以下のようなインストール後のタスクに進むことができます。</para>
+ <itemizedlist>
+ <listitem><para><emphasis role="bold">システム検証：</emphasis>ヘルスチェックの実行と&ha;機能の検証。</para></listitem>
+ <listitem><para><emphasis role="bold">SAP設定：</emphasis>SAP Transport Management System (STMS)やプロファイルパラメータの調整など、初期のSAP基盤設定を適用します。</para></listitem>
+ <listitem><para><emphasis role="bold">バックアップと復元：</emphasis>&hana;データベースおよびアプリケーションサーバーのための堅牢なバックアップおよび復元戦略を実装します。</para></listitem>
+ <listitem><para><emphasis role="bold">監視:</emphasis>新しいランドスケープを、お客様の既存の監視ソリューションと統合します。</para></listitem>
+ </itemizedlist>
+ </topic>

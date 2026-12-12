@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sleha/blob/main/xml/ha_fencing.xml -->
+
+<topic xml:id="ha-fencing-creating-resources-for-physical-device"
+ role="task" xml:lang="ja-jp"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>物理デバイス用のフェンシングリソースの作成</title>
+    <meta name="maintainer" content="tahlia.richardson@suse.com" its:translate="no"/>
+    <abstract>
+      <xi:include href="../snippets/ha-fence-agent.xml"/>
+    </abstract>
+  </info>
+
+  <para>
+    ノードをフェンスする必要がある場合、フェンシングアクションは通常、クラスター内の別のノードによって実行されます。そのため、この手順では、それぞれ特定のノードをターゲットとする複数のフェンシングリソースを作成します。各フェンシングリソースは、ターゲットとするノード以外のクラスター内の任意のノードで実行できます。
+  </para>
+  <itemizedlist>
+    <title>前提条件</title>
+    <listitem>
+      <para>
+        既存の&ha;クラスターがすでに実行されています。
+      </para>
+    </listitem>
+    <listitem>
+      <para>
+        すべてのクラスターノードが物理フェンシングデバイスにアクセスできます。
+      </para>
+    </listitem>
+  </itemizedlist>
+  <para>
+    この手順は、クラスタ内の1つのノードに対してのみ実行します。
+  </para>
+  <procedure>
+    <step>
+      <para>
+        &rootuser;ユーザまたは<command>sudo</command>特権を持つユーザとしてログインします。
+      </para>
+    </step>
+    <step>
+      <para>
+        利用可能なフェンスエージェントのリストを表示します。
+      </para>
+  <screen>&prompt.user;<command>sudo crm ra list stonith</command></screen>
+    </step>
+    <step>
+      <para>
+        デバイスに必要なパラメーターとオプションのパラメーターのリストを表示し、特定のセットアップに必要なパラメーターをメモします。
+      </para>
+<screen>&prompt.user;<command>sudo crm ra info fence_<replaceable>AGENT</replaceable></command></screen>
+    </step>
+    <step>
+      <para>
+        &crmsh;のインタラクティブモードを開始します。
+      </para>
+<screen>&prompt.user;<command>sudo crm configure</command></screen>
+      <para>
+        このモードでは、すべての変更を一度にコミットする前に、複数の設定変更を行うことができます。
+      </para>
+    </step>
+    <step>
+      <para>
+        クラスター内のすべてのノードに対してフェンシングリソースを作成します。デバイスタイプ、そのデバイスタイプのパラメーター、およびモニター操作を指定します。
+      </para>
+<screen>&prompt.crm.conf;<command>primitive <replaceable>RESOURCE-NAME</replaceable> fence_<replaceable>AGENT</replaceable> \
+  params <replaceable>KEY=VALUE</replaceable> <replaceable>KEY=VALUE</replaceable> <replaceable>KEY=VALUE</replaceable> [...] \
+  op monitor interval=<replaceable>INTEGER</replaceable> timeout=<replaceable>INTEGER</replaceable></command></screen>
+      <example xml:id="ha-fencing-creating-resources-for-physical-device-primitives">
+        <title>&ibm; RSAデバイスを使用した2つのノードのフェンシングリソース</title>
+        <para>
+          この例は、2つのノード<systemitem>&node1;</systemitem>および<systemitem>&node2;</systemitem>における&ibm; RSA lights-outデバイスの基本的なリソース設定を示しています。
+      </para>
+<screen>&prompt.crm.conf;<command>primitive fence-rsa-&node1; fence_rsa \
+  params pcmk_host_list=&node1; \</command><co xml:id="co-ha-fence-node"/>
+  <command>ip=&subnetI;.101 username=root password=secret \</command><co xml:id="co-ha-fence-login"/>
+  <command>op monitor interval=30m timeout=120s</command><co xml:id="co-ha-fence-monitorr"/>
+&prompt.crm.conf;<command>primitive fence-rsa-&node2; fence_rsa \
+  params pcmk_host_list=&node2; \
+  ip=&subnetI;.102 username=root password=secret \
+  op monitor interval=30m timeout=120s</command></screen>
+        <calloutlist>
+          <callout arearefs="co-ha-fence-node">
+            <para>
+              <literal>pcmk_host_list</literal>を使用して、このリソースがターゲットとするノードを指定します。この例では、リソース<literal>fence-rsa-&node1;</literal>がノード<systemitem>&node1;</systemitem>をフェンスします。
+            </para>
+         </callout>
+         <callout arearefs="co-ha-fence-login">
+            <para>
+              フェンシングデバイスのログイン情報を入力します。必要なパラメーターは、特定のデバイスによって異なります。
+            </para>
+            <para>
+              <literal>password</literal>パラメーターを使用すると、パスワードは<command>crm configure show</command>の出力では隠蔽されますが、CIBおよびコマンド履歴にはプレーンテキストとして保存されます。あるいは、<literal>identity_file</literal>などの別のパラメーターを使用することもできます。
+            </para>
+          </callout>
+          <callout arearefs="co-ha-fence-monitorr">
+            <para>
+              デバイスの状態を確認するために、モニター操作を含めます。理想的には、フェンシングデバイスが必要になることはそれほど多くなく、フェンシング操作中に故障する可能性も低いです。したがって、ほとんどのデバイスでは30分以上の監視間隔で十分です。
+            </para>
+          </callout>
+        </calloutlist>
+      </example>
+    </step>
+    <step>
+      <para>
+        各フェンシングリソースがターゲットとするノード上で<emphasis>実行できない</emphasis>ように、場所の制約を追加します:
+      </para>
+<screen>&prompt.crm.conf;<command>location <replaceable>CONSTRAINT-NAME</replaceable> <replaceable>RESOURCE-NAME</replaceable> -inf: <replaceable>NODE-NAME</replaceable></command></screen>
+      <example xml:id="ha-fencing-creating-resources-for-physical-device-constraints">
+        <title>2つのノード上の&ibm; RSAリソースに対する場所の制約</title>
+        <para>
+          この例は、<systemitem>&node1;</systemitem>と<systemitem>&node2;</systemitem>の2つのノードに対する場所の制約を示しています:
+        </para>
+<screen>&prompt.crm.conf;<command>location loc-rsa-&node1; fence-rsa-&node1; -inf: &node1;</command>
+&prompt.crm.conf;<command>location loc-rsa-&node2; fence-rsa-&node2; -inf: &node2;</command></screen>
+        <para>
+          リソース<literal>fence-rsa-&node1;</literal>は<systemitem>&node1;</systemitem>上で<emphasis>実行してはならず</emphasis>、リソース<literal>fence-rsa-&node2;</literal>は<systemitem>&node2;</systemitem>上で<emphasis>実行してはなりません</emphasis>。2ノードクラスターでは、これは<literal>fence-rsa-&node1;</literal>が常に<systemitem>&node2;</systemitem>上で実行されることを意味します。より多くのノードを持つクラスターでは、これは<literal>fence-rsa-&node1;</literal>が<systemitem>&node1;</systemitem>を除く<emphasis>どの</emphasis>ノード上でも実行できることを意味します。
+        </para>
+      </example>
+    </step>
+    <step>
+      <para>
+        クラスター全体でノードフェンシングを有効にします:
+      </para>
+<screen>&prompt.crm.conf;<command>property fencing-enabled=true</command></screen>
+    </step>
+    <step>
+      <para>
+        フェンシング操作の完了を待機する時間を定義するために、フェンシングタイムアウトを追加します:
+      </para>
+<screen>&prompt.crm.conf;<command>property fencing-timeout=60</command></screen>
+      <para>
+        デフォルトは<literal>60</literal>秒ですが、特定のセットアップやインフラストラクチャに合わせて変更する必要がある場合があります。
+      </para>
+    </step>
+    <step>
+      <para>
+        更新されたクラスター設定を確認します:
+      </para>
+<screen>&prompt.crm.conf;<command>show</command></screen>
+    </step>
+    <step>
+      <para>
+        変更をコミットします。
+      </para>
+<screen>&prompt.crm.conf;<command>commit</command></screen>
+    </step>
+    <step>
+      <para>
+        インタラクティブモードを終了します:
+      </para>
+<screen>&prompt.crm.conf;<command>quit</command></screen>
+    </step>
+    <step>
+      <para>
+        フェンシングリソースが開始できることを確認するために、クラスターの状態を確認します:
+      </para>
+<screen>&prompt.user;<command>sudo crm status</command></screen>
+    </step>
+  </procedure>
+  <para>
+    フェンシングリソースの状態が<literal>Stopped</literal>である場合、ノードがフェンシングデバイスへの接続に失敗した可能性があります。特定のフェンスエージェントのコマンドラインツールを使用して、接続を確認できます。詳細については、<command>man fence_<replaceable>AGENT</replaceable></command>コマンドを実行してください。
+  </para>
+  <example xml:id="ha-fencing-creating-resources-for-physical-device-troubleshooting">
+    <title>&ibm; RSAデバイスへのノードの接続のテスト</title>
+    <para>
+      このコマンドは、前の手順で示した例の情報を使用して、ノード<systemitem>&node2;</systemitem>の状態を確認します。このコマンドをご利用の設定とデバイスに合わせて調整してください。
+    </para>
+<screen><prompt xmlns="http://docbook.org/ns/docbook">&node1;> </prompt><command>sudo fence_rsa -a &subnetI;.102 -l root -p secret -n &node2; -o status</command></screen>
+    <para>
+      接続が成功した場合、出力には<literal>Status: ON</literal>が表示されます。接続が成功しなかった場合、出力には問題を説明するエラーメッセージが表示されます。
+    </para>
+  </example>
+</topic>

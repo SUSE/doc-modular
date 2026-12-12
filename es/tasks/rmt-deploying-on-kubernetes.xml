@@ -1,0 +1,278 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: https://github.com/SUSE/doc-sle/blob/main/xml/rmt_install.xml -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="rmt-deploying-on-kubernetes"
+ role="task" xml:lang="es-es"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Despliegue de &rmt; sobre el clúster &kube;</title>
+    <meta name="maintainer" content="amrita.sakthivel@suse.com" its:translate="no"/>
+    <abstract>
+      <para>
+       Esta sección describe cómo desplegar &rmt; en un clúster &kube;. Utiliza <productname>Helm</productname> como gestor de paquetes para interactuar con el clúster &kube;. Para obtener más información acerca del uso de <productname>Helm</productname>, consulte <link xlink:href="https://helm.sh/docs/intro/using_helm/"></link>.
+      </para>
+    </abstract>
+  </info>
+
+  <section xml:id="rmt-deploying-on-kubernetes-prerequisites">
+    <title>Requisitos previos</title>
+    <itemizedlist>
+      <listitem>
+        <para>
+          Ejecución del clúster &kube;
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Comando <command>helm</command> configurado para interactuar con el clúster
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          Una clase de almacenamiento para los volúmenes persistentes de &rmt; y &mariadb;. El ejemplo en <xref linkend="rmt-deploying-on-kubernetes-values"/> utiliza la clase de almacenamiento <literal>local-path</literal>, que solo está disponible en cargas de trabajo de Rancher. En otros clústeres, instale el aprovisionador de almacenamiento <literal>local-path</literal>:
+        </para>
+<screen>&prompt.user;kubectl apply -f \
+https://raw.githubusercontent.com/rancher/local-path-provisioner/\
+v0.0.26/deploy/local-path-storage.yaml</screen>
+       <para>
+          Alternativamente, configure <literal>app.storage.class</literal> y <literal>db.storage.class</literal> para que utilicen una clase de almacenamiento que ya exista en su clúster.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+
+  <section xml:id="rmt-deploying-on-kubernetes-components">
+    <title>Componentes de la aplicación</title>
+    <para>
+      Cada componente de la aplicación &rmt; se despliega en su propio contenedor. &rmt; consta de los siguientes componentes:
+    </para>
+    <variablelist>
+      <varlistentry>
+        <term>Servidor &rmt;</term>
+        <listitem>
+          <para>
+            Versión en contenedores del servidor de aplicaciones &rmt; que permite configurar el servidor mediante valores de Helm. El almacenamiento se realiza en un volumen asignado al clúster &kube;. Ajuste el tamaño del almacenamiento en función del número de repositorios que necesite replicar.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>&mariadb;</term>
+        <listitem>
+          <para>
+            El sistema secundario de base de datos para &rmt;. No se necesita ninguna tarea posterior a la instalación, ya que &rmt; crea la base de datos y las tablas necesarias al iniciarse. Si no se especifican contraseñas en el archivo <filename>values.yaml</filename>, se generan automáticamente.
+          </para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>nginx</term>
+        <listitem>
+          <para>
+            Un servidor web configurado para rutas &rmt;. Tener un servidor web configurado correctamente le permite dirigir su tráfico de Ingress (para &rmt;) directamente a este servicio nginx. No necesita configurar Ingress para el manejo de rutas específico de &rmt;, ya que nginx gestiona el enrutamiento de rutas automáticamente.
+          </para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+
+  <section xml:id="rmt-deploying-on-kubernetes-values">
+    <title>El archivo <filename>values.yaml</filename></title>
+    <para>
+      El chart &rmt; incluye el archivo <filename>values.yaml</filename> donde se documentan todos los parámetros y se definen sus valores por defecto. Puede anular estos valores proporcionando su propio archivo de valores, por ejemplo:
+    </para>
+<screen>&prompt.user;cat &lt;&lt; EOF &gt; rmt-config.yaml
+---
+app:
+  storage:
+    class: local-path<co xml:id="co-kubernetes-values-appstorage"/>
+  scc:
+    enabled: false
+    username: "UXXXXXXX"
+    password: "PASSXXXX"
+    products_enable:
+      - SLES/15.3/x86_64
+      - sle-module-python2/15.3/x86_64
+    products_disable:
+      - sle-module-legacy/15.3/x86_64
+      - sle-module-cap-tools/15.3/x86_64
+db:
+  storage:
+    class: local-path<co xml:id="co-kubernetes-values-dbstorage"/>
+ingress:
+  enabled: true
+  hosts:
+    - host: chart-example.local
+      paths:
+        - path: "/"
+          pathType: Prefix
+  tls:
+    - secretName: rmt-cert
+      hosts:
+        - chart-example.local
+EOF
+</screen>
+    <calloutlist>
+      <callout arearefs="co-kubernetes-values-appstorage co-kubernetes-values-dbstorage">
+        <para>
+          La clase de almacenamiento para los volúmenes persistentes &rmt; y &mariadb;. La clase de almacenamiento debe existir en el clúster. Para obtener más información, consulte el <xref linkend="rmt-deploying-on-kubernetes-prerequisites"/>.
+        </para>
+      </callout>
+    </calloutlist>
+    <para>
+      Y para instalar &rmt;, ejecute:
+    </para>
+<screen>&prompt.user;helm install rmtsle oci://registry.suse.com/suse/rmt-helm -f rmt-config.yaml</screen>
+   <variablelist xml:id="rmt-deploying-on-kubernetes-required-values">
+            <title>Valores requeridos</title>
+            <varlistentry>
+          <term><emphasis role="strong">Clave</emphasis>: app.scc.password</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">Tipo</emphasis>: cadena
+            </para>
+            <para>
+              <emphasis role="strong">Por defecto</emphasis>: <literal>nil</literal>
+            </para>
+            <para>
+              <emphasis role="strong">Descripción</emphasis>: contraseña del proxy <link xlink:href="&sccurl;">&scc;</link>. La cadena de la contraseña debe ponerse entre comillas. Si el carácter de comilla <literal>"</literal> forma parte de la cadena, debe escaparse con <literal>\</literal>.
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Clave</emphasis>: app.scc.username</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">Tipo</emphasis>: cadena
+            </para>
+            <para>
+              <emphasis role="strong">Por defecto</emphasis>: <literal>nil</literal>
+            </para>
+            <para>
+              <emphasis role="strong">Descripción</emphasis>: nombre de usuario del proxy <link xlink:href="&sccurl;">&scc;</link>. La cadena del nombre de usuario debe ponerse entre comillas. Si el carácter de comilla <literal>"</literal> forma parte de la cadena, debe escaparse con <literal>\</literal>.
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Clave</emphasis>: app.scc.products_enable</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">Tipo</emphasis>: lista
+            </para>
+            <para>
+              <emphasis role="strong">Por defecto</emphasis>: <literal>[]</literal>
+            </para>
+            <para>
+              <emphasis role="strong">Descripción</emphasis>: lista de productos a habilitar para la duplicación
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Clave</emphasis>: app.scc.products_disable</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">Tipo</emphasis>: lista
+            </para>
+            <para>
+              <emphasis role="strong">Por defecto</emphasis>: <literal>[]</literal>
+            </para>
+            <para>
+              <emphasis role="strong">Descripción</emphasis>: lista de productos a deshabilitar para la duplicación
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Clave</emphasis>: app.storage.class</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">Tipo</emphasis>: cadena
+            </para>
+            <para>
+              <emphasis role="strong">Por defecto</emphasis>: <literal>""</literal>
+            </para>
+            <para>
+              <emphasis role="strong">Descripción</emphasis>: Kubernetes <literal>storageclass</literal>.
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Clave</emphasis>: db.storage.class</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">Tipo</emphasis>: cadena
+            </para>
+            <para>
+              <emphasis role="strong">Por defecto</emphasis>: <literal>""</literal>
+            </para>
+            <para>
+              <emphasis role="strong">Descripción</emphasis>: Kubernetes <literal>storageclass</literal>.
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Clave</emphasis>: ingress.enabled</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">Tipo</emphasis>: booleano
+            </para>
+            <para>
+              <emphasis role="strong">Por defecto</emphasis>: <literal>false</literal>
+            </para>
+            <para>
+              <emphasis role="strong">Descripción</emphasis>: Ingress habilitado
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Clave</emphasis>: ingress.hosts[0]</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">Tipo</emphasis>: objeto
+            </para>
+            <para>
+              <emphasis role="strong">Por defecto</emphasis>: <literal>{"host":"chart-example.local","paths":[{"path":"/","pathType":"Prefix"}]}</literal>
+            </para>
+            <para>
+              <emphasis role="strong">Descripción</emphasis>: Nombre DNS en el que el servicio &rmt; será accesible desde los clientes
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Clave</emphasis>: ingress.tls[0].hosts[0]</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">Tipo</emphasis>: cadena
+            </para>
+            <para>
+              <emphasis role="strong">Por defecto</emphasis>: <literal>"chart-example.local"</literal>
+            </para>
+            <para>
+              <emphasis role="strong">Descripción</emphasis>: Nombre DNS en el que el servicio &rmt; será accesible desde los clientes
+            </para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><emphasis role="strong">Key</emphasis>: ingress.tls[0].secretName</term>
+          <listitem>
+            <para>
+              <emphasis role="strong">Tipo</emphasis>: cadena
+            </para>
+            <para>
+              <emphasis role="strong">Por defecto</emphasis>: <literal>"rmt-cert"</literal>
+            </para>
+            <para>
+              <emphasis role="strong">Descripción</emphasis>: Certificado TLS de Ingress
+            </para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+   </section>
+</topic>
