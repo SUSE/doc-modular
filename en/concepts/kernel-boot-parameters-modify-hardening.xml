@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This file originates from the project https://github.com/openSUSE/doc-kit -->
+<!-- This file can be edited downstream. -->
+<!DOCTYPE topic
+[
+  <!ENTITY % entities SYSTEM "../common/generic-entities.ent">
+    %entities;
+]>
+<!-- refers to legacy doc: <add github link to legacy doc piece, if applicable> -->
+<!-- point back to this document with a similar comment added to your legacy doc piece -->
+<!-- refer to README.md for file and id naming conventions -->
+<!-- metadata is dealt with on the assembly level -->
+<topic xml:id="kernel-boot-parameters-modify-hardening"
+ role="concept" xml:lang="en"
+ xmlns="http://docbook.org/ns/docbook" version="5.2"
+ xmlns:its="http://www.w3.org/2005/11/its"
+ xmlns:xi="http://www.w3.org/2001/XInclude"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:trans="http://docbook.org/ns/transclusion">
+  <info>
+    <title>Kernel hardening with boot parameters</title>
+    <!-- can be changed via merge in the assembly -->
+    <!--add author's email address-->
+    <meta name="maintainer" content="ssarkar@suse.com" its:translate="no"/>
+    <abstract>
+      <!-- can be changed via merge in the assembly -->
+      <para>
+        The &productnameshort; 16 kernel includes hardening features that are disabled by
+        default because they reduce performance. Kernel boot parameters turn them on. &suse;
+        recommends enabling all these features. Hardened usercopy blocks attacks that read or
+        overwrite kernel memory through the routines that copy data between kernel space and
+        user space. Page poisoning overwrites memory pages that the kernel frees and detects
+        later writes to them.
+      </para>
+    </abstract>
+  </info>
+  <section xml:id="kernel-boot-parameters-modify-hardening-usercopy-what-is">
+    <title>What is hardened usercopy?</title>
+    <para>
+      Hardened usercopy (<literal>CONFIG_HARDENED_USERCOPY</literal>) enforces strict bounds and
+      slab allowlist checking on memory copied between kernel space and user space. When active,
+      the kernel validates that the kernel memory involved in each copy resides within the
+      bounds of a legitimate object. For memory from a slab cache, the copy must also stay
+      within the part of the object that the cache allows to be copied, its allowlist.
+    </para>
+    <para>
+      On &productnameshort; 16, hardened usercopy is built into the kernel but disabled by
+      default. Setting the boot parameter <parameter>hardened_usercopy=on</parameter> enables the
+      runtime validation. Without the parameter, the kernel skips the checks.
+    </para>
+  </section>
+  <section xml:id="kernel-boot-parameters-modify-hardening-usercopy-why">
+    <title>Why enable hardened usercopy?</title>
+    <para>
+      A common exploitation vector against the Linux kernel involves tricking kernel copy
+      routines into reading or writing beyond allocated object boundaries. Such an attack allows
+      unprivileged attackers to leak sensitive kernel memory, for example to bypass kernel
+      address space layout randomization (KASLR) or to extract credentials. Attackers can also
+      overwrite adjacent kernel data structures to achieve local privilege escalation.
+    </para>
+    <para>
+      Hardened usercopy detects such out-of-bounds operations, including those outside a slab
+      allowlist, and blocks them before any data is copied. The attack therefore fails before it
+      can leak credentials or run arbitrary code.
+    </para>
+  </section>
+  <section xml:id="kernel-boot-parameters-modify-hardening-usercopy-check-fails">
+    <title>What happens when a hardened usercopy check fails?</title>
+    <para>
+      The kernel terminates the thread that attempted the copy and reports a kernel oops. The
+      kernel log, which <command>journalctl -k</command> shows, then contains entries similar to
+      the following:
+    </para>
+<screen>Dec 11 05:13:32 sles16 kernel: usercopy: Kernel memory exposure attempt detected from SLUB object 'kmalloc-rnd-13-1k' (offset 16, size 1024)!
+Dec 11 05:13:32 sles16 kernel: kernel BUG at mm/usercopy.c:102!</screen>
+    <para>
+      If the <varname>kernel.panic_on_oops</varname> setting is <literal>1</literal>, the failed
+      check crashes the whole system instead. &kdump; sets this value when it is active, so that
+      an oops produces a crash dump. The system then reboots, and the log entries are in the
+      kernel log that &kdump; saves with the crash dump.
+    </para>
+  </section>
+  <section xml:id="kernel-boot-parameters-modify-hardening-usercopy-performance">
+    <title>How does hardened usercopy affect performance?</title>
+    <para>
+      The checks add overhead to copies between kernel space and user space. I/O-intensive and
+      network-intensive workloads are affected the most. Measure the effect on your workload
+      before you enable hardened usercopy on production systems.
+    </para>
+  </section>
+  <section xml:id="kernel-boot-parameters-modify-hardening-poisoning-what-is">
+    <title>What is page poisoning?</title>
+    <para>
+      Page poisoning (<literal>CONFIG_PAGE_POISONING</literal>) fills every memory page that the
+      kernel frees with the byte pattern <literal>0xAA</literal>. When the kernel allocates the
+      page again, it checks that the pattern is still intact. Both steps happen in the page
+      allocator, the part of the kernel that hands out physical memory in pages.
+    </para>
+    <para>
+      On &productnameshort; 16, page poisoning is built into the kernel but disabled by default.
+      Setting the boot parameter <parameter>page_poison=on</parameter> enables it.
+    </para>
+    <para>
+      Page poisoning takes precedence over the <parameter>init_on_alloc=1</parameter> and
+      <parameter>init_on_free=1</parameter> parameters, which fill memory with zeros. If you set
+      either of them together with <parameter>page_poison=on</parameter>, the kernel turns them
+      off. The kernel log then contains entries similar to the following:
+    </para>
+<screen>Dec 18 09:40:21 localhost kernel: mem auto-init: CONFIG_PAGE_POISONING is on, will take precedence over init_on_alloc and init_on_free
+Dec 18 09:40:21 localhost kernel: mem auto-init: stack:off, heap alloc:off, heap free:off</screen>
+    <para>
+      In the second entry, <literal>heap alloc:off</literal> and <literal>heap free:off</literal>
+      confirm that <parameter>init_on_alloc</parameter> and <parameter>init_on_free</parameter>
+      are off.
+    </para>
+  </section>
+  <section xml:id="kernel-boot-parameters-modify-hardening-poisoning-why">
+    <title>Why enable page poisoning?</title>
+    <para>
+      Use-after-free bugs and race conditions in the kernel can leave a pointer to a memory page
+      after the kernel has freed the page. Attackers exploit such dangling pointers to read data
+      that remains in the freed page. They can also write to the page after the kernel has
+      reused it for other data.
+    </para>
+    <para>
+      Page poisoning counters these attacks in two ways:
+    </para>
+    <itemizedlist>
+      <listitem>
+        <para>
+          It overwrites freed pages immediately. Confidential data, such as cryptographic keys,
+          authentication tokens or the memory of ended processes, does not remain in them.
+        </para>
+      </listitem>
+      <listitem>
+        <para>
+          It detects writes to freed pages. Such a write changes the pattern, and the kernel
+          reports the change when it allocates the page again.
+        </para>
+      </listitem>
+    </itemizedlist>
+  </section>
+  <section xml:id="kernel-boot-parameters-modify-hardening-poisoning-corruption">
+    <title>What happens when page poisoning detects memory corruption?</title>
+    <para>
+      The kernel logs an error, a hex dump of the changed bytes, a call trace and details about
+      the page. It does not stop any process, and it hands out the page as usual. The kernel log,
+      which <command>journalctl -k</command> shows, then contains entries similar to the
+      following:
+    </para>
+<screen>Dec 18 09:30:22 sles16 kernel: pagealloc: memory corruption
+Dec 18 09:30:22 sles16 kernel: 000000000df2328e: 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78  xxxxxxxxxxxxxxxx
+...
+Dec 18 09:30:22 sles16 kernel: page dumped because: pagealloc: corrupted page details</screen>
+    <para>
+      If only a single bit changed, the first entry reads <literal>pagealloc: single bit
+      error</literal> instead. A detected change does not cause a kernel oops, so the system keeps
+      running even when &kdump; is active.
+    </para>
+  </section>
+  <section xml:id="kernel-boot-parameters-modify-hardening-poisoning-performance">
+    <title>How does page poisoning affect performance?</title>
+    <para>
+      The kernel writes the pattern into every page it frees and checks every page it
+      allocates. Workloads that allocate and free memory at a high rate are affected the most.
+      For example, writing and deleting large files in a RAM-based file system, such as tmpfs,
+      takes longer. Measure the effect on your workload before you enable page poisoning on
+      production systems.
+    </para>
+  </section>
+</topic>
